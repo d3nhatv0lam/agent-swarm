@@ -1,0 +1,90 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { normalize, patchPaths } from "../scripts/lib/normalize.mjs";
+
+const agyRecords = fs
+  .readFileSync(new URL("./fixtures/agy/cli-probe-main-and-subagent.jsonl", import.meta.url), "utf8")
+  .trim()
+  .split("\n")
+  .map((l) => JSON.parse(l).payload);
+const agy = (name) => agyRecords.find((p) => p.hookEventName === "PreToolUse" && p.toolCall?.name === name);
+
+test("agy: real run_command payload", () => {
+  const ctx = normalize("agy", agy("run_command"));
+  assert.equal(ctx.harness, "agy");
+  assert.equal(ctx.event, "PreToolUse");
+  assert.deepEqual(ctx.commands, ["git status --short"]);
+  assert.deepEqual(ctx.editPaths, []);
+  assert.ok(ctx.sessionId && ctx.rootSessionId);
+  assert.equal(ctx.repoRoot, "D:\\Code\\swarm-probe");
+});
+
+test("agy: real write_file payload gives absolute edit path", () => {
+  const ctx = normalize("agy", agy("write_file"));
+  assert.deepEqual(ctx.editPaths, [path.resolve("D:\\Code\\swarm-probe\\probe.txt")]);
+  assert.deepEqual(ctx.commands, []);
+});
+
+test("agy: subagent read_file keeps own session and root", () => {
+  const p = agy("read_file");
+  const ctx = normalize("agy", p);
+  assert.notEqual(ctx.sessionId, ctx.rootSessionId);
+  assert.deepEqual(ctx.editPaths, []);
+});
+
+test("agy: MCP apply_edits and run_checks (synthetic, names from probe)", () => {
+  const cwd = path.resolve("/repo");
+  const edits = normalize("agy", {
+    cwd,
+    toolCall: {
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: { cwd: path.join(cwd, "sub"), edits: [{ path: "a.cs" }, { path: "../b.cs" }], verify: "dotnet test" }
+    }
+  });
+  assert.deepEqual(edits.editPaths, [path.join(cwd, "sub", "a.cs"), path.join(cwd, "b.cs")]);
+  assert.deepEqual(edits.commands, ["dotnet test"]);
+
+  const checks = normalize("agy", {
+    cwd,
+    toolCall: { name: "mcp_agy-fast_fast_run_checks", args: { commands: [{ command: "npm test" }, { command: 1 }] } }
+  });
+  assert.deepEqual(checks.commands, ["npm test"]);
+});
+
+test("claude: Bash, Edit, NotebookEdit (UNVERIFIED shape)", () => {
+  const env = { CLAUDE_PROJECT_DIR: path.resolve("/proj") };
+  const bash = normalize("claude", { session_id: "s1", hook_event_name: "PreToolUse", cwd: "/proj", tool_name: "Bash", tool_input: { command: "git push" } }, env);
+  assert.deepEqual(bash.commands, ["git push"]);
+  assert.equal(bash.sessionId, "s1");
+  assert.equal(bash.repoRoot, env.CLAUDE_PROJECT_DIR);
+
+  const edit = normalize("claude", { session_id: "s1", agent_id: "a7", cwd: path.resolve("/proj"), tool_name: "Edit", tool_input: { file_path: "src/a.ts" } }, env);
+  assert.deepEqual(edit.editPaths, [path.resolve("/proj/src/a.ts")]);
+  assert.equal(edit.sessionId, "a7");
+  assert.equal(edit.rootSessionId, "s1");
+
+  const nb = normalize("claude", { cwd: "/proj", tool_name: "NotebookEdit", tool_input: { notebook_path: "/proj/n.ipynb" } }, {});
+  assert.equal(nb.editPaths.length, 1);
+});
+
+test("codex: argv command and apply_patch paths (UNVERIFIED shape)", () => {
+  const cwd = path.resolve("/c");
+  const sh = normalize("codex", { cwd, tool_name: "shell", tool_input: { command: ["bash", "-lc", "npm publish"] } });
+  assert.deepEqual(sh.commands, ["bash -lc npm publish"]);
+
+  const patch = "*** Begin Patch\n*** Update File: src/a.py\n@@\n*** Add File: tests/t.py\n*** End Patch";
+  const ap = normalize("codex", { cwd, tool_name: "apply_patch", tool_input: { input: patch } });
+  assert.deepEqual(ap.editPaths, [path.join(cwd, "src/a.py"), path.join(cwd, "tests/t.py")]);
+  assert.deepEqual(ap.commands, []);
+});
+
+test("patchPaths handles move and non-strings", () => {
+  assert.deepEqual(patchPaths("*** Delete File: x\n*** Move to: y"), ["x", "y"]);
+  assert.deepEqual(patchPaths(undefined), []);
+});
+
+test("unknown harness throws", () => {
+  assert.throws(() => normalize("other", {}), /Unknown harness/);
+});
