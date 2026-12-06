@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Hook payload probe (P0). Appends every hook payload it receives to
- * `<agent cwd>/.swarm/hook-probe.jsonl` and returns a no-opinion result.
+ * `<agent cwd>/.swarm/hook-probe.jsonl` and writes NOTHING to stdout.
+ * Probe 2026-12-06 (Antigravity CLI): stdout `{}` is treated as DENY with an empty
+ * reason; empty stdout is the only verified pass-through.
  * Harness-neutral: works for Antigravity, Claude Code and Codex hook payloads.
  * Usage in hook config: `node ./scripts/hook-probe.mjs <EventName>`
  */
@@ -65,7 +67,7 @@ function main() {
   } catch {
     // Probe must never break the agent loop.
   }
-  process.stdout.write("{}");
+  // Empty stdout = pass-through. Do NOT print "{}" (Antigravity denies it).
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

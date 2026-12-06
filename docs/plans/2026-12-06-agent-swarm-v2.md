@@ -24,7 +24,7 @@ Done when:
 | # | Decision |
 |---|---|
 | D1 | **Hybrid spawning (Antigravity):** read-only roles (security, ui, exec) via `invoke_subagent(TypeName)` so `agents/*.md` allowlists apply; write roles (code, test, docs) via `/swarm` with brief mandating "read and follow `agents/<role>.md`". |
-| D2 | **Pass-through = `{}`** (no opinion). Fallback to `"ask"` only if the probe proves the host requires `decision`. Parse errors also → `{}`. |
+| D2 | **Pass-through = empty stdout** (revised after probe: Antigravity treats `{}` as **deny** with empty reason). Parse errors also → empty stdout. Never emit `allow`. |
 | D3 | **Activation gate:** swarm rules active only when `.swarm/SHARED_MEMORY.md` exists with `Status: ACTIVE`; Orchestrator sets `CLOSED` at the end. Law #5 always on. |
 | D4 | **Single-flight via wrapper** `scripts/run-locked.mjs -- <cmd>`: atomic `wx` lock file with PID + harness + role; stale = PID dead (no TTL); released on child exit. Hook only denies heavy commands not routed through the wrapper. |
 | D5 | **Ecosystem presets** `presets/<eco>.json` = `{detect, heavyPatterns, safeFlags, uiGlobs, serialize}`. Orchestrator detects (multi-preset merge for polyglot repos) and writes `.swarm/swarm.config.json`; repo may hand-edit. |
@@ -58,8 +58,8 @@ agent-swarm/
 ## 3. Ordered Atomic Sub-Tasks
 
 ### P0 — Probe & fixtures
-- [ ] **0.1** `scripts/hook-probe.mjs` + probe entries in `hooks.json` (gated by `SWARM_HOOK_PROBE=1`, writes `.swarm/hook-probe.jsonl`, returns `{}`). Commit: `feat(hooks): add payload probe mode`
-- [ ] **0.2** USER-ASSISTED: run probe on Antigravity (main + `/swarm` worker + `invoke_subagent`, incl. MCP tool, background command), Claude Code (main + subagent), Codex. Answer: Q-A1..A6 below. Save sanitized fixtures to `tests/fixtures/`. Commit: `test(fixtures): capture real hook payloads`
+- [x] **0.1** `scripts/hook-probe.mjs` + probe entries in `hooks.json` (gated by `SWARM_HOOK_PROBE=1`, writes `.swarm/hook-probe.jsonl`, returns `{}`). Commit: `feat(hooks): add payload probe mode`
+- [~] **0.2** Antigravity CLI probe done (fixtures + contract tests). Remaining USER-ASSISTED: Antigravity Desktop `/swarm` worker (Q-A2b), permission prompt with empty stdout (Q-A1b), Claude Code, Codex. Commit: `test(fixtures): capture real hook payloads`
 
 ### P1 — Policy core
 - [ ] **1.1** `package.json` (`"test": "node --test"`, `engines.node >=22`), `scripts/lib/glob.mjs` + tests. Commit: `feat(core): add glob matcher`
@@ -95,6 +95,21 @@ agent-swarm/
 - [ ] **7.1** Delete `docs/plans/swarm-starter-kit/` + zip; optionally install v2 globally. Commit: `chore(docs): remove swarm starter kit moved to agent-swarm repo`
 
 ## 4. Risks & Open Questions (resolved by P0 probe)
+
+### Probe results — Antigravity CLI, 2026-12-06
+
+| ID | Answer | Evidence |
+|---|---|---|
+| Q-A1 | **`{}` = DENY** (`tool call denied by pre-tool hook: `). Empty stdout and `{"decision":"ask"}` both let tools run. | run 2 vs run 3 |
+| Q-A1b | OPEN: does empty stdout still trigger the normal permission prompt? CLI print mode runs in its own sandbox, inconclusive. | needs Desktop |
+| Q-A2 | Hooks **fire inside `invoke_subagent`** conversations. `/swarm` workers: OPEN (Desktop only). | fixture |
+| Q-A3 | MCP tools appear with full name, e.g. `mcp_agy-fast_fast_batch_search` → `.*apply_edits` matcher works. | run 2 |
+| Q-A4 | `conversationId` = the worker's own id (matches `invoke_subagent` result); new field **`rootConversationId`** = top-level parent. Role registry can key on `conversationId`. | fixture |
+| Q-A5 (agy) | Hook process **inherits harness env** (`SWARM_ROLE` visible). | fixture |
+| extra | PostToolUse for a background command fired ~5.5 s after Pre (ping 6 ≈ 5 s) → fires on completion, not on early return. One sample; wrapper (D4) still preferred. | fixture |
+| extra | Hooks only load when the folder is a workspace (`agy -p ... --add-dir <repo>`); `agy plugin validate` recognises `agents 7 · rules 1 · hooks 2`. | runs 1–2 |
+
+### Remaining questions
 
 | ID | Question | Impact if wrong |
 |---|---|---|

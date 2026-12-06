@@ -8,7 +8,7 @@ Goal: capture real hook payloads per harness to answer plan questions Q-A1..Q-A6
 pwsh D:\Code\agent-swarm\pilot-task\bootstrap-probe-repo.ps1 -TargetDir D:\Code\swarm-probe
 ```
 
-Only the `swarm-probe` hook is enabled there. It logs every payload to `.swarm/hook-probe.jsonl` and returns `{}`.
+Only the `swarm-probe` hook is enabled there. It logs every payload to `.swarm/hook-probe.jsonl` and prints nothing (empty stdout = pass-through; `{}` is a deny on Antigravity).
 
 ## 2. Probe prompt (same for every harness)
 
@@ -27,7 +27,7 @@ Report which steps succeeded and any tool errors verbatim.
 
 | Harness | How | Answers |
 |---|---|---|
-| Antigravity CLI | `cd D:\Code\swarm-probe; agy -p "<prompt>"` | Q-A1, Q-A3, Q-A4 (subagent) |
+| Antigravity CLI | `cd D:\Code\swarm-probe; agy -p "<prompt>" --add-dir D:\Code\swarm-probe` (without `--add-dir` no workspace is attached and plugin hooks do not load) | Q-A1, Q-A3, Q-A4 (subagent) — DONE 2026-12-06 |
 | Antigravity Desktop | Open the folder, new conversation, paste the prompt; then run `/swarm` with one worker that runs `git status` | Q-A2 (swarm worker) |
 | Claude Code | Generate hook config with `sync-adapters --target claude` (P4), then `claude` in the repo, paste prompt | Q-A5, Q-A6 |
 | Codex CLI | Generate `.codex/hooks.json` (P4), trust via `/hooks`, paste prompt | Q-A5, Q-A6 |

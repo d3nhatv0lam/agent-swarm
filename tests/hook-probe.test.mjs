@@ -9,13 +9,13 @@ import { buildRecord, truncate } from "../scripts/hook-probe.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/hook-probe.mjs", import.meta.url));
 
-test("appends payload to <cwd>/.swarm/hook-probe.jsonl and prints {}", () => {
+test("appends payload to <cwd>/.swarm/hook-probe.jsonl and prints nothing", () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "probe-"));
   try {
     const payload = { hookEventName: "PreToolUse", cwd: repo, toolCall: { id: "t1", name: "run_command" } };
     const run = spawnSync(process.execPath, [SCRIPT, "PreToolUse"], { input: JSON.stringify(payload), encoding: "utf8" });
     assert.equal(run.status, 0);
-    assert.equal(run.stdout, "{}");
+    assert.equal(run.stdout, "");
     const lines = fs.readFileSync(path.join(repo, ".swarm", "hook-probe.jsonl"), "utf8").trim().split("\n");
     assert.equal(lines.length, 1);
     const record = JSON.parse(lines[0]);
@@ -30,7 +30,7 @@ test("survives empty and malformed stdin", () => {
   for (const input of ["", "not json"]) {
     const run = spawnSync(process.execPath, [SCRIPT], { input, encoding: "utf8", cwd: os.tmpdir() });
     assert.equal(run.status, 0);
-    assert.equal(run.stdout, "{}");
+    assert.equal(run.stdout, "");
   }
   fs.rmSync(path.join(os.tmpdir(), ".swarm", "hook-probe.jsonl"), { force: true });
 });
