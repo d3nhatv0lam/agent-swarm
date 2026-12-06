@@ -46,3 +46,17 @@ test("PostToolUse for a background command fires after it finishes", () => {
 test("hook process inherits harness environment", () => {
   assert.ok(records.every((r) => r.env.SWARM_ROLE === "probe-role"));
 });
+
+// Antigravity Desktop, 2026-12-06: coordinator spawned `/swarm` worker exec-1 which ran
+// `git status` and posted [done], yet no hook record exists for any worker conversation.
+test("Desktop: plugin hooks do NOT fire inside /swarm worker conversations", () => {
+  const desktop = fs
+    .readFileSync(new URL("./fixtures/agy/desktop-probe-swarm.jsonl", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const conversations = new Set(desktop.map((r) => r.payload.conversationId));
+  assert.equal(conversations.size, 1, "only the coordinator conversation is hooked");
+  assert.ok(desktop.some((r) => r.payload.toolCall?.name === "swarm" && r.payload.toolCall.args.action === "add"));
+  assert.ok(desktop.some((r) => r.payload.toolCall?.name === "post_message"));
+});

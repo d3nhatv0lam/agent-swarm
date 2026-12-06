@@ -101,8 +101,8 @@ agent-swarm/
 | ID | Answer | Evidence |
 |---|---|---|
 | Q-A1 | **`{}` = DENY** (`tool call denied by pre-tool hook: `). Empty stdout and `{"decision":"ask"}` both let tools run. | run 2 vs run 3 |
-| Q-A1b | OPEN: does empty stdout still trigger the normal permission prompt? CLI print mode runs in its own sandbox, inconclusive. | needs Desktop |
-| Q-A2 | Hooks **fire inside `invoke_subagent`** conversations. `/swarm` workers: OPEN (Desktop only). | fixture |
+| Q-A1b | Desktop: empty stdout let `git status` run normally (sandbox auto-run, so no prompt expected either way). `{}` = deny confirmed on Desktop too (even `read_file`, `swarm`). | desktop runs |
+| Q-A2 | Hooks **fire inside `invoke_subagent`** conversations. **`/swarm` workers: hooks do NOT fire** (worker ran `git status`, zero worker records). Coordinator-side tools `swarm`, `read_board`, `post_message` are hooked. | fixtures |
 | Q-A3 | MCP tools appear with full name, e.g. `mcp_agy-fast_fast_batch_search` → `.*apply_edits` matcher works. | run 2 |
 | Q-A4 | `conversationId` = the worker's own id (matches `invoke_subagent` result); new field **`rootConversationId`** = top-level parent. Role registry can key on `conversationId`. | fixture |
 | Q-A5 (agy) | Hook process **inherits harness env** (`SWARM_ROLE` visible). | fixture |
