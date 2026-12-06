@@ -23,7 +23,7 @@ Done when:
 
 | # | Decision |
 |---|---|
-| D1 | **Hybrid spawning (Antigravity):** read-only roles (security, ui, exec) via `invoke_subagent(TypeName)` so `agents/*.md` allowlists apply; write roles (code, test, docs) via `/swarm` with brief mandating "read and follow `agents/<role>.md`". |
+| D1 | **Spawning (Antigravity), revised after probe:** hooks do NOT fire in `/swarm` workers, so the default **enforced mode** spawns every role via `invoke_subagent(TypeName)` (hooks + `agents/*.md` allowlists apply; coordination via `.swarm/inbox.md`; model choice limited to `pro/flash/inherit`). `/swarm` stays as optional **trusted mode** (Swarm UI, per-worker model pin) protected only by `run-locked` and the Orchestrator `git diff` audit; docs must say so. |
 | D2 | **Pass-through = empty stdout** (revised after probe: Antigravity treats `{}` as **deny** with empty reason). Parse errors also → empty stdout. Never emit `allow`. |
 | D3 | **Activation gate:** swarm rules active only when `.swarm/SHARED_MEMORY.md` exists with `Status: ACTIVE`; Orchestrator sets `CLOSED` at the end. Law #5 always on. |
 | D4 | **Single-flight via wrapper** `scripts/run-locked.mjs -- <cmd>`: atomic `wx` lock file with PID + harness + role; stale = PID dead (no TTL); released on child exit. Hook only denies heavy commands not routed through the wrapper. |
