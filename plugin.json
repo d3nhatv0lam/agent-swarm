@@ -1,0 +1,11 @@
+{
+  "name": "agent-swarm",
+  "displayName": "3-Layer Agent Swarm",
+  "version": "1.0.0",
+  "description": "Portable 3-layer multi-agent swarm (Frontier Orchestrator, 5 Specialist Sub-agents, Fast Executor Pool) with 2-tier TDD, N=2 escalation, 0-worktree hardware protection, and PreToolUse safety gates.",
+  "suggestedPrompts": [
+    "/swarm Execute the implementation plan in docs/plans/",
+    "/swarm Audit security, UI/UX, and test coverage on the current branch",
+    "/plan Create an implementation plan with a Spec-First Test Matrix"
+  ]
+}

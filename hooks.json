@@ -1,0 +1,79 @@
+{
+  "swarm-tool-governance": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/enforce-tool-policy.mjs",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/enforce-tool-policy.mjs",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/enforce-tool-policy.mjs",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": ".*apply_edits",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/enforce-tool-policy.mjs",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": ".*run_checks",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/enforce-tool-policy.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/enforce-tool-policy.mjs",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": ".*run_checks",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/enforce-tool-policy.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
