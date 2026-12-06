@@ -75,5 +75,30 @@
         ]
       }
     ]
+  },
+  "swarm-probe": {
+    "enabled": false,
+    "SessionStart": [
+      { "type": "command", "command": "node ./scripts/hook-probe.mjs SessionStart", "timeout": 10 }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node ./scripts/hook-probe.mjs PreToolUse", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node ./scripts/hook-probe.mjs PostToolUse", "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      { "type": "command", "command": "node ./scripts/hook-probe.mjs Stop", "timeout": 10 }
+    ]
   }
 }
