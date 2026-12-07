@@ -36,3 +36,14 @@ test("agents/*.md declare tier only, drop unsupported model: frontmatter, and co
     assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${name} contains hardcoded model name`);
   }
 });
+
+test("rules/AGENTS.md and spec/*.md contain zero hardcoded model names", () => {
+  const docPaths = [
+    path.join(root, "rules", "AGENTS.md"),
+    ...fs.readdirSync(path.join(root, "spec")).filter((f) => f.endsWith(".md")).map((f) => path.join(root, "spec", f))
+  ];
+  for (const file of docPaths) {
+    const raw = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${path.relative(root, file)} contains hardcoded model name`);
+  }
+});

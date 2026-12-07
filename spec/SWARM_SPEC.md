@@ -1,75 +1,80 @@
-# 3-Layer Multi-Agent Swarm Specification (SWARM_SPEC)
+# 3-Layer Multi-Agent Swarm Specification (`SWARM_SPEC` v2)
 
-## 1. Roster Topology & Cross-Platform Capability Tiers
+## 1. Roster Topology, Dynamic Selection & Tier Mapping
 
-| Layer & Role | Count | Capability Tier | Antigravity (`/swarm` Pin) | Claude Code | OpenAI Codex | BYOK / OpenRouter |
-| :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| **L1: Orchestrator** (`orchestrator`) | **1** | `TIER_1_FRONTIER` | **`gemini-4-carbon`** (High) · YAML: `pro` | `opus` | Flagship · `high` | `google/gemini-4-carbon` / `anthropic/claude-opus` |
-| **L2.1: Code** (`@code-agent`) | 1 | `TIER_2_SPECIALIST` | **`gemini-4-neon`** · YAML: `pro` | `sonnet` | Standard · `medium` | `google/gemini-4-neon` / `anthropic/claude-sonnet` |
-| **L2.2: Test** (`@test-agent`) | 1 | `TIER_2_SPECIALIST` | **`gemini-4-neon`** · YAML: `pro` | `sonnet` | Standard · `medium` | `google/gemini-4-neon` / `anthropic/claude-sonnet` |
-| **L2.3: Security** (`@security-agent`) | 1 | `TIER_2_SPECIALIST` | **`gemini-4-neon`** · YAML: `pro` | `sonnet` | Standard · `high` | `google/gemini-4-neon` / `anthropic/claude-sonnet` |
-| **L2.4: Docs** (`@docs-agent`) | 1 | `TIER_2_SPECIALIST` | **`gemini-4-neon`** · YAML: `pro` | `sonnet` | Standard · `medium` | `google/gemini-4-neon` / `anthropic/claude-sonnet` |
-| **L2.5: UI/UX** (`@ui-agent`) | 1 | `TIER_2_SPECIALIST` | **`gemini-4-neon`** · YAML: `pro` | `sonnet` | Standard · `medium` | `google/gemini-4-neon` / `anthropic/claude-sonnet` |
-| **L3: Executor** (`@exec-1..2` / `fast-executor`) | `1–2` | `TIER_3_FAST_CHEAP` | **`gemini-4-hydrogen`** · YAML: `flash` | `haiku` | Mini/Fast · `low` | `deepseek/deepseek-chat` / `moonshotai/kimi-k2-turbo` |
+All concrete model IDs live exclusively in [`models.json`](../models.json) (overridable per repository in `.swarm/swarm.config.json`). Agents and specs reference capability tiers only, preserving **Layer-1 ≠ Layer-2** model diversity for adversarial final verification.
 
-### Model Resolution & BYOK Constraints
-1. **Dynamic Model Discovery:** On Antigravity `/swarm`, Orchestrator may call `swarm(action="models")` to verify available model IDs, mapping newest generations to `TIER_1` -> `TIER_2` -> `TIER_3` while keeping **L1 on a different model than L2** for cross-model adversarial verification.
-2. **BYOK Layer-3 Guardrails:** Use **non-thinking/fast** endpoints only (`deepseek-chat`, `kimi-k2-turbo`; never `reasoner`/thinking models). Restrict to open-source repos or `zero-data-retention` endpoints; never send `.env` or secrets.
-3. **Quota Exhaustion:** Paused workers stay parked (`Waiting`, 0 tokens). Orchestrator kills completed workers and notifies the user if quota blocks progress.
+| Layer & Role | Spawn Policy (`D11`) | Capability Tier | Write Scope |
+| :--- | :--- | :--- | :--- |
+| **L1: Orchestrator** (`orchestrator`) | **Always (`1`)** | `TIER_1_FRONTIER` | `.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json,inbox.md,artifacts/**}` |
+| **L2.1: Code** (`code-agent`) | **Always (`>=1`)** | `TIER_2_SPECIALIST` | Assigned production/UI `owns` globs |
+| **L2.2: Test** (`test-agent`) | **Always (`1`)** | `TIER_2_SPECIALIST` | `tests/**`, `**/*.test.*`, `**/*.spec.*` |
+| **L2.3: Security** (`security-agent`) | **Conditional:** input boundaries, auth, I/O, or deps | `TIER_2_SPECIALIST` | `READ_ONLY` (`.swarm/{artifacts/**,inbox.md}`) |
+| **L2.4: Docs** (`docs-agent`) | **Conditional:** docs scope, CLI flags, or public API changes | `TIER_2_SPECIALIST` | `README.md`, `CHANGELOG.md`, `docs/**` (No shell) |
+| **L2.5: UI/UX** (`ui-agent`) | **Conditional:** diff/plan matches active preset `uiGlobs` | `TIER_2_SPECIALIST` | `READ_ONLY` (`.swarm/{artifacts/**,inbox.md}`) |
+| **L3: Executor** (`fast-executor`) | **Always (`1–2`)** | `TIER_3_FAST_CHEAP` | `READ_ONLY` (`--check` / `run-locked` lint & build) |
+
+### Spawning Modes (`D1` & `D9`)
+1. **Enforced Mode (Default — Mode A):**
+   - **Antigravity:** Orchestrator invokes workers via `invoke_subagent(TypeName="<role>")` using the tier's `agy.subagentModel` from `models.json`, records `sessions[conversationId] = { role, owns, mustNotTouch }` in `.swarm/roles.json`, and coordinates via subagent returns + `.swarm/inbox.md`.
+   - **Claude Code / Codex CLI:** Export native agents and `PreToolUse` hooks with `scripts/sync-adapters.mjs --target claude|codex`; spawn via `Task` (Claude) or native Codex subagents.
+2. **Trusted Mode (`/swarm`, Optional on Antigravity):**
+   - Activated when the user explicitly requests `/swarm`. Orchestrator validates `agy.swarmPin` entries from `models.json` via `swarm(action="models")` (substituting a same-tier model with a warning if unavailable). Because Antigravity does not run plugin hooks inside `/swarm` worker turns, lane compliance is verified post-hoc by Orchestrator `git diff` audit while `run-locked.mjs` enforces single-flight execution.
+3. **Cross-Harness Protocol (Mode B):**
+   - Exactly 1 Orchestrator owns `.swarm/SHARED_MEMORY.md` and `.swarm/roles.json`. External harness workers export `SWARM_ROLE=<role>`, read `.swarm/SHARED_MEMORY.md`, append reports to `.swarm/inbox.md`, and serialize builds through `scripts/run-locked.mjs`.
 
 ---
 
 ## 2. Phase-Barrier Execution Protocol (`0-Worktree` Default)
 
-### Phase 0 — Pre-Flight, Spine & Spec-First Test Matrix (`Orchestrator`)
-1. **Pre-Flight Git Check:** Run `git status --short` and check current branch. Forbid direct edits on `master`/`main`; if uncommitted user edits exist, ask before proceeding.
-2. **State Init:** Create `.swarm/SHARED_MEMORY.md` (from `SHARED_MEMORY.template.md`) and `.swarm/artifacts/`. Load repo root `AGENTS.md` + task plan (`docs/plans/<task>.md`).
-3. **Spine-First (Only if scaling to `>= 2` coders):** Run one short step to freeze shared wiring files (`Interfaces`, `DTOs`, `DI Registration`, project manifests) before parallelizing disjoint leaf files (`0%` merge conflict).
-4. **Spec-First Test Matrix:** Orchestrator (`TIER_1_FRONTIER`) defines mandatory test cases and edge-case invariants (`null`, empty, boundary, duplicates, malformed input) in `.swarm/SHARED_MEMORY.md`. *Orchestrator never writes test or production code directly.*
+### Phase 0 — Pre-Flight, Presets & Spec-First Test Matrix (`Orchestrator`)
+1. **Git Check:** Run `git status --short` and verify a non-`main`/`master` working branch; ask the user if uncommitted changes exist.
+2. **Preset Detection (`D5`):** Run `node <bundle>/scripts/detect-presets.mjs --repo <repoRoot> --write` to detect ecosystem presets (`dotnet`, `node`, `python`, `rust`, `go`, `jvm`) and write `.swarm/swarm.config.json`.
+3. **State & Role Registry Init (`D3`, `D6`):** Create `.swarm/SHARED_MEMORY.md` with `- **Status:** \`ACTIVE\``, record the **Dynamic Roster Rationale**, create `.swarm/inbox.md` and `.swarm/artifacts/`, and write `.swarm/roles.json`.
+4. **Spine-First & Spec-First Test Matrix:** Freeze shared interfaces/DTOs first if `>= 2` coders are needed, and author the mandatory `Spec-First Test Matrix` (`null`, empty, boundary, duplicate, malformed/untrusted inputs) in `.swarm/SHARED_MEMORY.md`. *Orchestrator never edits production or test code.*
 
 ### Phase 1 — Disjoint Write Phase (`workspace: "inherit"` · `Phase Barrier`)
-- `@code-agent` implements changes inside its `OWNS` lane.
-- `@test-agent` writes tests inside `tests/**` **strictly from Spec + Test Matrix** (without reading `@code-agent`'s new implementation).
-- **Phase Barrier:** Hold global build/test commands until both `@code-agent` and `@test-agent` finish Phase 1 writes, preventing mid-edit compile failures.
+- `code-agent` edits only its `owns` globs.
+- `test-agent` authors tests strictly from the `Spec-First Test Matrix` and contracts without reading `code-agent`'s draft implementation.
+- **Phase Barrier:** Heavy preset commands are withheld until both write lanes report completion.
 
-### Phase 2 — Single-Flight Verification & Role-Diverse Audit
-1. `@exec-1` runs 1 lint/compile pass, followed sequentially by `@test-agent` running 1 test suite pass (`Single-Flight Concurrency = 1`).
-2. In parallel (0 build CPU): `@security-agent` performs read-only defensive audit on `git diff`; `@ui-agent` inspects UI, console (`0 console errors`), and screenshots (saved strictly under `.swarm/artifacts/`).
+### Phase 2 — Single-Flight Verification & Conditional Audits (`D4`)
+1. `fast-executor` runs lint/compile via `node <bundle>/scripts/run-locked.mjs --wait 120 -- <buildCmd>`, followed sequentially by `test-agent` running `node <bundle>/scripts/run-locked.mjs --wait 120 -- <testCmd>` with preset `safeFlags`.
+2. In parallel (`0` build lock contention): conditional `security-agent` audits `git diff` using its read-only `commandAllowlist`; conditional `ui-agent` inspects UI/console (`0 console errors`) and stores screenshots under `.swarm/artifacts/`.
 
 ### Phase 3 — Bounded Repair (`N = 2` Escalation & Circuit Breaker)
-- Route findings back to the lane owner (`@code-agent` or `@test-agent`) and re-verify sequentially.
-- **Local Retry Limit (`N = 2`):** On 2 consecutive failures on the same issue, stop immediately and post `[escalate]` to Orchestrator (tried approaches + raw error + suspected cause).
-- **Orchestrator Steer & Conflict Rule:** Orchestrator inspects code to provide concrete algorithmic guidance, fix contract mismatches in `.swarm/SHARED_MEMORY.md`, or ask the user. Workers must **never self-resolve cross-lane git conflicts** — always `[escalate]` to Orchestrator + re-run full regression tests.
-- **Circuit Breaker (`Max 2 Orchestrator Re-plans`):** If still failing after 2 Orchestrator interventions, mark `BLOCKED_ESCALATED_TO_HUMAN` and halt to preserve quota.
-- Once green, `@docs-agent` syncs `README.md`, `CHANGELOG.md`, `docs/**` against verified code.
+- Route defects back to the owning write role (`code-agent` or `test-agent`) and re-verify under `run-locked.mjs`.
+- **Local Retry Limit (`N = 2`):** After 2 consecutive failures on the same issue, stop and write `[escalate]` to Orchestrator / `.swarm/inbox.md`. Never self-resolve cross-lane git conflicts.
+- **Circuit Breaker:** Halt at `BLOCKED_ESCALATED_TO_HUMAN` if unresolved after 2 Orchestrator re-plans.
+- Once green, conditional `docs-agent` syncs assigned documentation against verified code without shell access.
 
-### Phase 4 — Cross-Model Final Audit & Human Gate (`Orchestrator`)
-1. Verify `git status --short` & `git diff` (lane compliance, full `Test Matrix` coverage, **0 deleted/weakened assertions**).
-2. Re-run the proof test command (`exit code = 0`) and spot-check cited `file:line` claims.
-3. Update `Evidence Ledger` in `.swarm/SHARED_MEMORY.md`, keep `LOCKED — PENDING_USER_APPROVAL`, clean up workers, and present a concise summary in the user's language.
+### Phase 4 — Cross-Model Final Audit, Lifecycle Close & Human Gate (`Orchestrator`)
+1. Audit `git status --short` and `git diff` against every role's `owns` / `mustNotTouch`, `Test Matrix` coverage, and **0 deleted/weakened assertions**.
+2. Re-run the proof test command via `run-locked.mjs` (`exit code = 0`) and spot-check `file:line` citations.
+3. Record verified outputs in `Evidence Ledger`, flip `- **Status:** \`CLOSED\`` in `.swarm/SHARED_MEMORY.md` (returning the repo to normal single-agent mode while keeping `Deployment: LOCKED — PENDING_USER_APPROVAL`), and report in the user's language.
 
 ---
 
-## 3. Compact Brief & Report Templates
+## 3. Compact Brief & `.swarm/inbox.md` Templates
 
-### Public Brief
+### Worker Brief
 ```text
-@coordinator -> @<role> #<id> | TASK: <id> | PIN: <model> | WS: inherit
-OWNS: <paths or READ_ONLY> | MUST NOT TOUCH: <paths>
-CONSTRAINTS / TEST_MATRIX: <rules & edge cases>
-DONE MEANS: <verifiable exit criteria> | PROOF: `<command>`
+ROLE: <role> | TASK: <id> | TIER: <tier> | WS: inherit
+OWNS: <globs or READ_ONLY> | MUST NOT TOUCH: <globs>
+SAFE_FLAGS / LOCK: node <bundle>/scripts/run-locked.mjs --wait 120 -- <cmd>
+DONE MEANS: <verifiable criteria> | REPORT TO: Orchestrator + .swarm/inbox.md
 ```
 
-### `[done]` Report
+### `[done]` Entry
 ```text
-[done] TASK: <id> | OWNER: @<role> | TOUCHED: <paths or NONE>
+[done] TASK: <id> | ROLE: <role> | TOUCHED: <paths or NONE>
 CHANGES/FINDINGS: <path:line> — <concise fact>
-PROOF: `<cmd>` -> exit <code> | <3–8 line output snippet>
+PROOF: `<cmd>` -> exit <code> | <3–8 line snippet>
 ```
 
-### `[escalate]` Report (`Attempts: 2/2`)
+### `[escalate]` Entry (`Attempts: 2/2`)
 ```text
-[escalate] TASK: <id> | OWNER: @<role> | FAIL: `<cmd>` (exit <code>) at <path:line>
+[escalate] TASK: <id> | ROLE: <role> | FAIL: `<cmd>` (exit <code>) at <path:line>
 TRIED: (1) <attempt 1>; (2) <attempt 2>
 ERROR: <raw snippet> | SUSPECT: <contract/spec/logic issue>
 ```
