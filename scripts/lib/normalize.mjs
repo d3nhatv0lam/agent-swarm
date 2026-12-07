@@ -13,7 +13,7 @@ const CLAUDE_FILE_KEYS = { Edit: "file_path", Write: "file_path", MultiEdit: "fi
 const CODEX_SHELL_TOOLS = new Set(["Bash", "shell", "local_shell", "exec_command", "container.exec"]);
 const PATCH_PATH = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
 
-const str = (v) => (typeof v === "string" ? v : null);
+const str = (v) => (typeof v === "string" && v.length > 0 ? v : null);
 
 function resolveAll(paths, base) {
   return paths.filter(Boolean).map((p) => path.resolve(base, p));

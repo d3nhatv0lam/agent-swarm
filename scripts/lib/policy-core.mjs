@@ -7,6 +7,9 @@
  */
 
 import { relativeTo, toPosix } from "./glob.mjs";
+import { RUN_LOCKED_PREFIX, WRITE_OP, compilePatterns, splitShellSegments } from "./shell.mjs";
+
+export { splitShellSegments };
 
 export const PASS = Object.freeze({ verdict: "pass", reason: "" });
 
@@ -39,9 +42,6 @@ export const HOOK_CONFIG_FILES = [
   ".codex/config.toml",
   ".agents/hooks.json"
 ];
-
-const WRITE_OP =
-  /(>|\b(rm|rmdir|del|erase|mv|move|cp|copy|tee|touch|truncate|ren|rename|Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|ri|mi|ci|sc|ac)\b|\bsed\s+-i\b|\bgit\s+(rm|mv|restore|checkout)\b|WriteAllText|writeFileSync|unlinkSync)/i;
 
 function isProtectedPath(absPath, state) {
   if (state.bundleRoot && relativeTo(absPath, state.bundleRoot) !== null) {
@@ -82,6 +82,19 @@ function firstRuleHit(commands, rules) {
   return null;
 }
 
+function findUnwrappedHeavy(commands, state) {
+  const presetCfg = state.presets;
+  if (!presetCfg || presetCfg.serialize === false) return null;
+  const heavy = compilePatterns(presetCfg.heavyPatterns);
+  if (heavy.length === 0) return null;
+  for (const cmd of commands) {
+    for (const seg of splitShellSegments(cmd)) {
+      if (!RUN_LOCKED_PREFIX.test(seg) && heavy.some((re) => re.test(seg))) return seg;
+    }
+  }
+  return null;
+}
+
 export function evaluate(ctx, state) {
   const alwaysHit = firstRuleHit(ctx.commands, ALWAYS_RULES);
   if (alwaysHit) {
@@ -102,6 +115,10 @@ export function evaluate(ctx, state) {
   const protectedShell = ctx.commands.find((c) => shellWritesProtected(c, state));
   if (protectedShell) {
     return deny("[Law #2] Shell command appears to modify governance files (bundle or hook config).");
+  }
+  const heavySeg = findUnwrappedHeavy(ctx.commands, state);
+  if (heavySeg) {
+    return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
   }
   return PASS;
 }

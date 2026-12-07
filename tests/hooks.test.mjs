@@ -56,6 +56,25 @@ test("codex: deny exits 2 with reason on stderr", (t) => {
   assert.match(r.stderr, /Law #2/);
 });
 
+test("polyglot repo denies unwrapped heavy commands across all 3 harnesses and passes run-locked", (t) => {
+  const root = activeRepo(t);
+  fs.writeFileSync(path.join(root, "App.sln"), "");
+  fs.writeFileSync(path.join(root, "package.json"), "{}");
+  for (const h of ["agy", "claude", "codex"]) {
+    const rawDeny = exec(h, payloads[h](root, "dotnet test --no-build"));
+    if (h === "codex") {
+      assert.equal(rawDeny.status, 2, h);
+      assert.match(rawDeny.stderr, /run-locked\.mjs/);
+    } else {
+      assert.equal(rawDeny.status, 0, h);
+      assert.match(rawDeny.stdout, /run-locked\.mjs/);
+    }
+    const wrappedPass = exec(h, payloads[h](root, "node scripts/run-locked.mjs -- dotnet test --no-build"));
+    assert.equal(wrappedPass.status, 0, h);
+    assert.equal(wrappedPass.stdout, "", h);
+  }
+});
+
 test("garbage, empty and non-PreToolUse input fail open", (t) => {
   for (const input of ["", "nope"]) {
     const r = spawnSync(process.execPath, [script("agy")], { input, encoding: "utf8" });

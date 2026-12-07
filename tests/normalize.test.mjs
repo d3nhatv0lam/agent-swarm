@@ -65,8 +65,9 @@ test("claude: Bash, Edit, NotebookEdit (UNVERIFIED shape)", () => {
   assert.equal(edit.sessionId, "a7");
   assert.equal(edit.rootSessionId, "s1");
 
-  const nb = normalize("claude", { cwd: "/proj", tool_name: "NotebookEdit", tool_input: { notebook_path: "/proj/n.ipynb" } }, {});
+  const nb = normalize("claude", { cwd: "/proj", tool_name: "NotebookEdit", tool_input: { notebook_path: "/proj/n.ipynb" } }, { CLAUDE_PROJECT_DIR: "" });
   assert.equal(nb.editPaths.length, 1);
+  assert.equal(nb.repoRoot, "/proj");
 });
 
 test("codex: argv command and apply_patch paths (UNVERIFIED shape)", () => {

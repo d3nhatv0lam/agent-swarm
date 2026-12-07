@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { evaluate, shellWritesProtected } from "../scripts/lib/policy-core.mjs";
+import { evaluate, shellWritesProtected, splitShellSegments } from "../scripts/lib/policy-core.mjs";
+import { resolvePresetConfig } from "../scripts/detect-presets.mjs";
 
 const repoRoot = path.resolve("/repo");
 const bundleRoot = path.join(repoRoot, ".agents", "plugins", "agent-swarm");
@@ -73,4 +74,42 @@ test("reading governance files via shell is allowed", () => {
   assert.equal(run("cat .agents/plugins/agent-swarm/spec/SWARM_SPEC.md").verdict, "pass");
   assert.equal(run("Get-Content .claude/settings.json").verdict, "pass");
   assert.equal(shellWritesProtected("rm -rf build", active), false);
+});
+
+test("heavy commands from active presets require run-locked while ACTIVE", () => {
+  const withPresets = { ...active, presets: resolvePresetConfig(repoRoot, { presets: ["dotnet", "node"] }) };
+  const idleWithPresets = { ...withPresets, active: false };
+
+  for (const cmd of [
+    "npm test",
+    "npm run build",
+    "node --test tests/glob.test.mjs",
+    "dotnet build --no-restore",
+    "dotnet test --no-build",
+    "node scripts/run-locked.mjs -- npm run lint && npm test",
+    "echo run-locked.mjs; dotnet test",
+    "npm test -- tests/run-locked.test.mjs"
+  ]) {
+    const res = run(cmd, withPresets);
+    assert.equal(res.verdict, "deny", cmd);
+    assert.match(res.reason, /Law #4.*run-locked\.mjs/);
+    assert.equal(run(cmd, idleWithPresets).verdict, "pass", `${cmd} (idle)`);
+  }
+
+  for (const cmd of [
+    "node scripts/run-locked.mjs -- npm test",
+    "node ./scripts/run-locked.mjs --wait 30 -- dotnet test --no-build",
+    "node \".agents/plugins/agent-swarm/scripts/run-locked.mjs\" -- \"npm run lint && npm test\"",
+    "cd frontend && node ../scripts/run-locked.mjs -- npm run build",
+    "node --check scripts/run-locked.mjs",
+    "git status && git diff"
+  ]) {
+    assert.equal(run(cmd, withPresets).verdict, "pass", cmd);
+  }
+
+  const unserialized = { ...withPresets, presets: { ...withPresets.presets, serialize: false } };
+  assert.equal(run("npm test", unserialized).verdict, "pass");
+  const badRegex = { ...withPresets, presets: { serialize: true, heavyPatterns: ["[invalid("] } };
+  assert.equal(run("npm test", badRegex).verdict, "pass");
+  assert.deepEqual(splitShellSegments("a && \"b && c\" ; d | e"), ["a", "\"b && c\"", "d", "e"]);
 });
