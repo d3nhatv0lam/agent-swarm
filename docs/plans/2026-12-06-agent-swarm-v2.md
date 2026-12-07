@@ -1,6 +1,6 @@
 # Plan: agent-swarm v2 — Multi-Harness Hardening
 
-> Status: **IN PROGRESS — P1 COMPLETE**. Source: `/grill-me` session 2026-12-06 (13 decisions).
+> Status: **IN PROGRESS — P1–P5 & P6.1 COMPLETE (AWAITING USER-ASSISTED PILOT P6.2)**. Source: `/grill-me` session 2026-12-06 (13 decisions).
 > Baseline: v1 kit copied from `CTU-Scheduler/docs/plans/swarm-starter-kit/` (commit `chore: import v1 kit`).
 
 ## 1. Objective & Acceptance Criteria
@@ -9,15 +9,15 @@ Turn the v1 kit into a language-agnostic, multi-harness (Antigravity · Claude C
 
 Done when:
 - [x] No hook ever returns an auto-approve decision; pass-through defers to host permissions.
-- [ ] Swarm rules (lanes, single-flight, bundle protection, test-skip block) apply only while `.swarm/SHARED_MEMORY.md` is `ACTIVE`; Law #5 (push/publish/deploy) is always on.
+- [x] Swarm rules (lanes, single-flight, bundle protection, test-skip block) apply only while `.swarm/SHARED_MEMORY.md` is `ACTIVE`; Law #5 (push/publish/deploy) is always on.
 - [x] One `policy-core` drives 3 hook adapters (agy / claude / codex) with fixtures captured from real payloads.
-- [ ] Single-flight is held by a PID-based `run-locked` wrapper, works across harnesses, survives crashes.
-- [ ] Ecosystem behaviour comes from `presets/*.json` (dotnet, node, python, rust, go, jvm), overridable via `.swarm/swarm.config.json`.
-- [ ] Read-only roles get a command allowlist; write roles are confined to `owns` globs; both via `.swarm/roles.json` or `SWARM_ROLE`.
-- [ ] Models live in `models.json` (tier × harness); no model names hardcoded in agents/spec.
-- [ ] `node --test` green on Node 22+ (Windows + POSIX paths); zero runtime dependencies.
+- [x] Single-flight is held by a PID-based `run-locked` wrapper, works across harnesses, survives crashes.
+- [x] Ecosystem behaviour comes from `presets/*.json` (dotnet, node, python, rust, go, jvm), overridable via `.swarm/swarm.config.json`.
+- [x] Read-only roles get a command allowlist; write roles are confined to `owns` globs; both via `.swarm/roles.json` or `SWARM_ROLE`.
+- [x] Models live in `models.json` (tier × harness); no model names hardcoded in agents/spec.
+- [x] `node --test` green on Node 22+ (Windows + POSIX paths); zero runtime dependencies.
 - [ ] Pilot passes on Antigravity and Claude Code (Mode A), including a .NET scenario.
-- [ ] Docs state the real guarantee level per harness (hard vs best-effort).
+- [x] Docs state the real guarantee level per harness (hard vs best-effort).
 
 ## 2. Architectural Decisions (from grill-me)
 
@@ -69,26 +69,26 @@ agent-swarm/
 - [x] **1.5** `hook-agy.mjs`, `hook-claude.mjs`, `hook-codex.mjs` (output mapping: agy empty stdout/`deny`; claude `permissionDecision`/empty stdout; codex exit 2 + stderr). Update `hooks.json`; delete `enforce-tool-policy.mjs`. Commit: `feat(hooks): add per-harness hook adapters`
 
 ### P2 — Single-flight & presets
-- [ ] **2.1** `scripts/run-locked.mjs` (wx lock, PID liveness, signal forwarding, exit-code passthrough, `--wait <sec>`) + tests with real child processes (crash, stale PID, contention). Commit: `feat(lock): add PID-based run-locked wrapper`
-- [ ] **2.2** `presets/*.json` (6 ecosystems) + `scripts/detect-presets.mjs` + tests on temp repos. Commit: `feat(presets): add ecosystem presets and detection`
-- [ ] **2.3** policy-core: deny heavy commands (from active presets) not wrapped by `run-locked` while ACTIVE. Commit: `feat(core): route heavy commands through run-locked`
+- [x] **2.1** `scripts/run-locked.mjs` (wx lock, PID liveness, signal forwarding, exit-code passthrough, `--wait <sec>`) + tests with real child processes (crash, stale PID, contention). Commit: `feat(lock): add PID-based run-locked wrapper`
+- [x] **2.2** `presets/*.json` (6 ecosystems) + `scripts/detect-presets.mjs` + tests on temp repos. Commit: `feat(presets): add ecosystem presets and detection`
+- [x] **2.3** policy-core: deny heavy commands (from active presets) not wrapped by `run-locked` while ACTIVE. Commit: `feat(core): route heavy commands through run-locked`
 
 ### P3 — Roles & lanes
-- [ ] **3.1** roles.json schema + `agents/*.md` frontmatter `readOnly` / `commandAllowlist`; policy-core read-only allowlist. Commit: `feat(core): enforce read-only command allowlist`
-- [ ] **3.2** Lane enforcement (`owns` / `mustNotTouch`, `.swarm/artifacts/**` exception, Orchestrator-only state files). Commit: `feat(core): enforce lane ownership`
+- [x] **3.1** roles.json schema + `agents/*.md` frontmatter `readOnly` / `commandAllowlist`; policy-core read-only allowlist. Commit: `feat(core): enforce read-only command allowlist`
+- [x] **3.2** Lane enforcement (`owns` / `mustNotTouch`, `.swarm/artifacts/**` exception, Orchestrator-only state files). Commit: `feat(core): enforce lane ownership`
 
 ### P4 — Models & adapters
-- [ ] **4.1** `models.json`; strip model names from agents (tier only); drop unsupported `model:` frontmatter. Commit: `refactor(agents): move model mapping to models.json`
-- [ ] **4.2** `sync-adapters --target claude`: agents (+ `invoke_subagent→Task`) and `.claude/settings.json` hook block (merge, never overwrite). Snapshot tests. Commit: `feat(adapters): export Claude agents and hooks`
-- [ ] **4.3** `sync-adapters --target codex`: agents TOML (`sandbox_mode="read-only"` for read-only roles, safe multiline escaping), `.codex/hooks.json`, trust note. Snapshot tests. Remove BYOK target or keep behind `--experimental`. Commit: `feat(adapters): export Codex agents and hooks`
+- [x] **4.1** `models.json`; strip model names from agents (tier only); drop unsupported `model:` frontmatter. Commit: `refactor(agents): move model mapping to models.json`
+- [x] **4.2** `sync-adapters --target claude`: agents (+ `invoke_subagent→Task`) and `.claude/settings.json` hook block (merge, never overwrite). Snapshot tests. Commit: `feat(adapters): export Claude agents and hooks`
+- [x] **4.3** `sync-adapters --target codex`: agents TOML (`sandbox_mode="read-only"` for read-only roles, safe multiline escaping), `.codex/hooks.json`, trust note. Snapshot tests. Remove BYOK target or keep behind `--experimental`. Commit: `feat(adapters): export Codex agents and hooks`
 
 ### P5 — Spec, agents, rules
-- [ ] **5.1** Rewrite `rules/AGENTS.md`, `SWARM_SPEC.md`, `TOOL_POLICY.md`: D1 hybrid spawn, D3 status lifecycle, D11 dynamic roster, run-locked usage, honest guarantee table. Add `spec/HARNESS_MATRIX.md` (Mode A per harness, Mode B protocol). Commit: `docs(spec): align spec with v2 enforcement model`
-- [ ] **5.2** Update `SHARED_MEMORY.template.md` (Status field, roster rationale, inbox protocol). Fix agent inconsistencies (docs-agent messaging, orchestrator write scope). Commit: `docs(agents): fix role inconsistencies`
-- [ ] **5.3** README (install per harness, Node 22, CTU example lane mapping), CHANGELOG `2.0.0`, `plugin.json` version bump. Commit: `docs: add v2 install guide and changelog`
+- [x] **5.1** Rewrite `rules/AGENTS.md`, `SWARM_SPEC.md`, `TOOL_POLICY.md`: D1 hybrid spawn, D3 status lifecycle, D11 dynamic roster, run-locked usage, honest guarantee table. Add `spec/HARNESS_MATRIX.md` (Mode A per harness, Mode B protocol). Commit: `docs(spec): align spec with v2 enforcement model`
+- [x] **5.2** Update `SHARED_MEMORY.template.md` (Status field, roster rationale, inbox protocol). Fix agent inconsistencies (docs-agent messaging, orchestrator write scope). Commit: `docs(agents): fix role inconsistencies`
+- [x] **5.3** README (install per harness, Node 22, CTU example lane mapping), CHANGELOG `2.0.0`, `plugin.json` version bump. Commit: `docs: add v2 install guide and changelog`
 
 ### P6 — Pilot
-- [ ] **6.1** Fix `pilot-task/bootstrap-pilot-repo.ps1` paths for new layout; add .NET scenario (`bootstrap-pilot-dotnet.ps1`); extend scorecard with Q-A1..A6 + per-harness rows. Commit: `test(pilot): add dotnet scenario and harness scorecard`
+- [x] **6.1** Fix `pilot-task/bootstrap-pilot-repo.ps1` paths for new layout; add .NET scenario (`bootstrap-pilot-dotnet.ps1`); extend scorecard with Q-A1..A6 + per-harness rows. Commit: `test(pilot): add dotnet scenario and harness scorecard`
 - [ ] **6.2** USER-ASSISTED: run pilot on Antigravity and Claude Code; record results in `docs/plans/pilot-results.md`; fix findings as separate commits.
 
 ### P7 — CTU cleanup (in CTU repo, branch `chore/remove-swarm-starter-kit`)
@@ -138,6 +138,6 @@ pwsh pilot-task/bootstrap-pilot-repo.ps1 -TargetDir D:\Code\pilot-swarm-demo
 - [x] Grill-me decisions D1–D13 recorded
 - [x] Repo created, v1 baseline imported
 - [x] Plan approved by user
-- [~] P0 (agy done; claude/codex deferred) · [x] P1 · [ ] P2 · [ ] P3 · [ ] P4 · [ ] P5 · [ ] P6 · [ ] P7
+- [~] P0 (agy done; claude/codex deferred) · [x] P1 · [x] P2 · [x] P3 · [x] P4 · [x] P5 · [~] P6 (6.1 done; 6.2 user-assisted) · [ ] P7
 
 Commit policy: atomic commit per sub-task after `npm test` passes (user-authorized). Never push.

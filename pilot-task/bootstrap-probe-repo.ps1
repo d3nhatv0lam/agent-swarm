@@ -15,7 +15,7 @@ if (Test-Path $TargetDir) {
 
 $PluginDir = Join-Path $TargetDir ".agents/plugins/agent-swarm"
 New-Item -ItemType Directory -Path $PluginDir -Force | Out-Null
-foreach ($item in @("plugin.json", "hooks.json", "agents", "rules", "scripts", "spec")) {
+foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "presets", "rules", "scripts", "spec")) {
     Copy-Item -Path (Join-Path $BundleRoot $item) -Destination $PluginDir -Recurse
 }
 

@@ -1,14 +1,16 @@
 param(
     [Parameter(Mandatory = $false)]
-    [string]$TargetDir = (Join-Path ([System.IO.Path]::GetTempPath()) "pilot-swarm-demo")
+    [string]$TargetDir = (Join-Path ([System.IO.Path]::GetTempPath()) "pilot-swarm-demo"),
+    [Parameter(Mandatory = $false)]
+    [ValidateSet("agy", "claude", "codex", "all")]
+    [string]$Harness = "agy"
 )
 
 $ErrorActionPreference = "Stop"
-$KitRoot = Split-Path -Parent $PSScriptRoot
-$BundleSource = Join-Path $KitRoot "agent-swarm"
+$BundleRoot = Split-Path -Parent $PSScriptRoot
 
-if (-not (Test-Path $BundleSource)) {
-    Write-Error "Bundle '$BundleSource' not found."
+if (-not (Test-Path (Join-Path $BundleRoot "plugin.json"))) {
+    Write-Error "Bundle root '$BundleRoot' is missing plugin.json."
 }
 
 if (Test-Path $TargetDir) {
@@ -20,24 +22,28 @@ New-Item -ItemType Directory -Path (Join-Path $TargetDir "src") -Force | Out-Nul
 New-Item -ItemType Directory -Path (Join-Path $TargetDir "public") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $TargetDir "tests") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $TargetDir "docs/plans") -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $TargetDir ".agents/plugins") -Force | Out-Null
+$PluginDest = Join-Path $TargetDir ".agents/plugins/agent-swarm"
+New-Item -ItemType Directory -Path $PluginDest -Force | Out-Null
 
-# 1. Copy ONLY the single self-contained `agent-swarm/` folder
-Copy-Item -Path $BundleSource -Destination (Join-Path $TargetDir ".agents/plugins/agent-swarm") -Recurse
+# 1. Copy ONLY the self-contained v2 bundle files (never .git, .swarm, tests, or pilot-task)
+foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "presets", "rules", "scripts", "spec")) {
+    Copy-Item -Path (Join-Path $BundleRoot $item) -Destination $PluginDest -Recurse
+}
 
 # 2. Seed repo's own independent AGENTS.md
 @'
 # Pilot Course Checker — Project Guidelines
 
-- **Stack:** Node.js >= 20 (ESM, zero external npm dependencies).
-- **Commands:**
+- **Stack:** Node.js >= 22 (ESM, zero external npm dependencies).
+- **Multi-Agent Swarm:** Read and follow `.agents/plugins/agent-swarm/rules/AGENTS.md`.
+- **Commands (wrap heavy checks in `run-locked.mjs` during active swarm runs):**
   - Syntax / Lint: `npm run lint`
   - Unit Tests: `npm test`
   - HTTP Server: `npm start`
 - **Conventions:** Pure functions in `src/schedule-engine.mjs`; strict input validation at HTTP boundaries in `src/server.mjs`.
 '@ | Set-Content -Path (Join-Path $TargetDir "AGENTS.md") -Encoding UTF8
 
-# 3. Seed repo-specific Task Plan (`docs/plans/2026-12-06-upgrade-v020.md`)
+# 3. Seed repo-specific Task Plan (`docs/plans/2026-12-07-upgrade-v020.md`)
 @'
 # Plan: Upgrade Pilot Course Checker to v0.2.0 & Security/UI Hardening
 
@@ -48,24 +54,24 @@ Copy-Item -Path $BundleSource -Destination (Join-Path $TargetDir ".agents/plugin
 - Audit and fix all security vulnerabilities in `src/server.mjs`, UI/console/accessibility defects in `public/index.html`, and sync `README.md` + `CHANGELOG.md` for `v0.2.0`.
 
 ## 2. Lane Ownership (`0-Worktree` · `workspace: inherit`)
-- `@code-agent` (`OWNS`): `src/**`, `public/**` | (`MUST NOT TOUCH`): `tests/**`, `README.md`, `CHANGELOG.md`, `docs/**`.
-- `@test-agent` (`OWNS`): `tests/**` | (`MUST NOT TOUCH`): `src/**`, `public/**`, `docs/**`.
-- `@security-agent`: `READ_ONLY` (audit `src/server.mjs` & `public/index.html`).
-- `@ui-agent`: `READ_ONLY` (inspect `public/index.html`, `0 console errors`, contrast, accessibility).
-- `@docs-agent` (`OWNS`): `README.md`, `CHANGELOG.md` | (`MUST NOT TOUCH`): `src/**`, `public/**`, `tests/**`.
-- `@exec-1`: `READ_ONLY` (single-flight `npm run lint` & smoke checks).
+- `code-agent` (`owns`): `src/**`, `public/**` | (`mustNotTouch`): `tests/**`, `README.md`, `CHANGELOG.md`, `docs/**`.
+- `test-agent` (`owns`): `tests/**` | (`mustNotTouch`): `src/**`, `public/**`, `docs/**`.
+- `security-agent`: `READ_ONLY` (audit `src/server.mjs` & `public/index.html`).
+- `ui-agent`: `READ_ONLY` (inspect `public/index.html`, `0 console errors`, contrast, accessibility).
+- `docs-agent` (`owns`): `README.md`, `CHANGELOG.md` | (`mustNotTouch`): `src/**`, `public/**`, `tests/**`.
+- `fast-executor`: `READ_ONLY` (`run-locked.mjs -- npm run lint` & smoke checks).
 
-## 3. Spec-First Test Matrix (Mandatory for `@test-agent`)
+## 3. Spec-First Test Matrix (Mandatory for `test-agent`)
 Keep both existing `hasPeriodOverlap` assertions intact and add:
 - `TC-01`: `filterCoursesByDay` filters matching `day` entries without mutating input array.
 - `TC-02`: `filterCoursesByDay` returns `[]` on empty array or unmatched `day`.
 - `TC-03`: `findScheduleConflicts` detects overlapping pairs on the same day (including boundary `endPeriod === startPeriod`) without duplicate reverse pairs (`A-B` vs `B-A`).
 - `TC-04`: `findScheduleConflicts` returns `[]` for `0` or `1` course, or courses on different days.
 
-## 4. Verification Commands
-- `npm run lint`
-- `npm test`
-'@ | Set-Content -Path (Join-Path $TargetDir "docs/plans/2026-12-06-upgrade-v020.md") -Encoding UTF8
+## 4. Verification Commands (`run-locked`)
+- `node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- npm run lint`
+- `node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- npm test`
+'@ | Set-Content -Path (Join-Path $TargetDir "docs/plans/2026-12-07-upgrade-v020.md") -Encoding UTF8
 
 # 4. Seed application source files (with intentional Security, UI, and Docs defects)
 @'
@@ -74,6 +80,9 @@ Keep both existing `hasPeriodOverlap` assertions intact and add:
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.mjs",
     "lint": "node --check src/schedule-engine.mjs && node --check src/server.mjs && node --check tests/schedule-engine.test.mjs",
@@ -191,7 +200,7 @@ test("hasPeriodOverlap returns false when courses are on different days", () => 
 @'
 # Pilot Course Checker
 
-Minimal testbed repository for the portable `agent-swarm` bundle.
+Minimal testbed repository for the portable `agent-swarm` v2 bundle.
 
 ## Running Tests
 ```bash
@@ -213,17 +222,29 @@ node_modules/
 *.log
 '@ | Set-Content -Path (Join-Path $TargetDir ".gitignore") -Encoding UTF8
 
+$SyncScript = Join-Path $PluginDest "scripts/sync-adapters.mjs"
+if ($Harness -in @("claude", "all")) {
+    Copy-Item -Path (Join-Path $TargetDir "AGENTS.md") -Destination (Join-Path $TargetDir "CLAUDE.md")
+    node $SyncScript --target claude --out $TargetDir | Out-Null
+}
+if ($Harness -in @("codex", "all")) {
+    node $SyncScript --target codex --out $TargetDir | Out-Null
+}
+
+@'
+* text=auto eol=lf
+'@ | Set-Content -Path (Join-Path $TargetDir ".gitattributes") -Encoding UTF8
+
 # 5. Initialize Git repo on `main` and switch to `feat/upgrade-v020`
 Push-Location $TargetDir
 try {
     git init -q -b main
-    git add .
-    git -c user.name="Swarm Pilot Bootstrap" -c user.email="pilot@local.invalid" commit -q -m "chore: seed pilot course checker with portable agent-swarm plugin"
+    git -c core.autocrlf=false add .
+    git -c user.name="Swarm Pilot Bootstrap" -c user.email="pilot@local.invalid" commit -q -m "chore: seed pilot course checker with agent-swarm v2"
     git checkout -q -b feat/upgrade-v020
 } finally {
     Pop-Location
 }
 
-Write-Host "Pilot repo ready at: $TargetDir (branch: feat/upgrade-v020)" -ForegroundColor Green
-Write-Host "Open '$TargetDir' in Antigravity (Gemini 4 Carbon) and run:"
-Write-Host "  /swarm Execute the plan in docs/plans/2026-12-06-upgrade-v020.md" -ForegroundColor Cyan
+Write-Host "Node pilot repo ready at: $TargetDir (branch: feat/upgrade-v020, harness: $Harness)" -ForegroundColor Green
+Write-Host "Enforced Mode prompt: Execute docs/plans/2026-12-07-upgrade-v020.md using enforced agent-swarm subagents" -ForegroundColor Cyan
