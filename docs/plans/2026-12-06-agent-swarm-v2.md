@@ -1,6 +1,6 @@
 # Plan: agent-swarm v2 — Multi-Harness Hardening
 
-> Status: **DRAFT — PENDING USER APPROVAL**. Source: `/grill-me` session 2026-12-06 (13 decisions).
+> Status: **IN PROGRESS — P1 COMPLETE**. Source: `/grill-me` session 2026-12-06 (13 decisions).
 > Baseline: v1 kit copied from `CTU-Scheduler/docs/plans/swarm-starter-kit/` (commit `chore: import v1 kit`).
 
 ## 1. Objective & Acceptance Criteria
@@ -8,9 +8,9 @@
 Turn the v1 kit into a language-agnostic, multi-harness (Antigravity · Claude Code · Codex CLI) swarm bundle whose safety claims match what each host actually enforces.
 
 Done when:
-- [ ] No hook ever returns an auto-approve decision; pass-through defers to host permissions.
+- [x] No hook ever returns an auto-approve decision; pass-through defers to host permissions.
 - [ ] Swarm rules (lanes, single-flight, bundle protection, test-skip block) apply only while `.swarm/SHARED_MEMORY.md` is `ACTIVE`; Law #5 (push/publish/deploy) is always on.
-- [ ] One `policy-core` drives 3 hook adapters (agy / claude / codex) with fixtures captured from real payloads.
+- [x] One `policy-core` drives 3 hook adapters (agy / claude / codex) with fixtures captured from real payloads.
 - [ ] Single-flight is held by a PID-based `run-locked` wrapper, works across harnesses, survives crashes.
 - [ ] Ecosystem behaviour comes from `presets/*.json` (dotnet, node, python, rust, go, jvm), overridable via `.swarm/swarm.config.json`.
 - [ ] Read-only roles get a command allowlist; write roles are confined to `owns` globs; both via `.swarm/roles.json` or `SWARM_ROLE`.
@@ -62,11 +62,11 @@ agent-swarm/
 - [~] **0.2** Antigravity CLI probe done (fixtures + contract tests). Remaining USER-ASSISTED: Antigravity Desktop `/swarm` worker (Q-A2b), permission prompt with empty stdout (Q-A1b), Claude Code, Codex. Commit: `test(fixtures): capture real hook payloads`
 
 ### P1 — Policy core
-- [ ] **1.1** `package.json` (`"test": "node --test"`, `engines.node >=22`), `scripts/lib/glob.mjs` + tests. Commit: `feat(core): add glob matcher`
-- [ ] **1.2** `scripts/lib/normalize.mjs`: agy/claude/codex payload → `{harness, sessionId, tool, command, paths, cwd, repoRoot}` + fixture tests. Commit: `feat(core): normalize hook payloads`
-- [ ] **1.3** `scripts/lib/state.mjs`: read SHARED_MEMORY status, roles.json, swarm.config.json, `SWARM_ROLE`. Commit: `feat(core): load swarm state`
-- [ ] **1.4** `scripts/lib/policy-core.mjs`: Law #5 (always), test-skip block, bundle protection (file tools + shell write ops), activation gate; returns `{verdict: deny|defer, reason}`. Table tests. Commit: `feat(core): add policy engine`
-- [ ] **1.5** `hook-agy.mjs`, `hook-claude.mjs`, `hook-codex.mjs` (output mapping: agy `{}`/`deny`; claude `permissionDecision`/`defer`; codex exit 2 + stderr). Update `hooks.json`; delete `enforce-tool-policy.mjs`. Commit: `feat(hooks): add per-harness hook adapters`
+- [x] **1.1** `package.json` (`"test": "node --test"`, `engines.node >=22`), `scripts/lib/glob.mjs` + tests. Commit: `feat(core): add glob matcher`
+- [x] **1.2** `scripts/lib/normalize.mjs`: agy/claude/codex payload → `{harness, sessionId, tool, command, paths, cwd, repoRoot}` + fixture tests. Commit: `feat(core): normalize hook payloads`
+- [x] **1.3** `scripts/lib/state.mjs`: read SHARED_MEMORY status, roles.json, swarm.config.json, `SWARM_ROLE`. Commit: `feat(core): load swarm state`
+- [x] **1.4** `scripts/lib/policy-core.mjs`: Law #5 (always), test-skip block, bundle protection (file tools + shell write ops), activation gate; returns `{verdict: deny|pass, reason}`. Table tests. Commit: `feat(core): add policy engine`
+- [x] **1.5** `hook-agy.mjs`, `hook-claude.mjs`, `hook-codex.mjs` (output mapping: agy empty stdout/`deny`; claude `permissionDecision`/empty stdout; codex exit 2 + stderr). Update `hooks.json`; delete `enforce-tool-policy.mjs`. Commit: `feat(hooks): add per-harness hook adapters`
 
 ### P2 — Single-flight & presets
 - [ ] **2.1** `scripts/run-locked.mjs` (wx lock, PID liveness, signal forwarding, exit-code passthrough, `--wait <sec>`) + tests with real child processes (crash, stale PID, contention). Commit: `feat(lock): add PID-based run-locked wrapper`
@@ -137,7 +137,7 @@ pwsh pilot-task/bootstrap-pilot-repo.ps1 -TargetDir D:\Code\pilot-swarm-demo
 
 - [x] Grill-me decisions D1–D13 recorded
 - [x] Repo created, v1 baseline imported
-- [ ] Plan approved by user
-- [ ] P0 · [ ] P1 · [ ] P2 · [ ] P3 · [ ] P4 · [ ] P5 · [ ] P6 · [ ] P7
+- [x] Plan approved by user
+- [~] P0 (agy done; claude/codex deferred) · [x] P1 · [ ] P2 · [ ] P3 · [ ] P4 · [ ] P5 · [ ] P6 · [ ] P7
 
 Commit policy: atomic commit per sub-task after `npm test` passes (user-authorized). Never push.
