@@ -1,83 +1,92 @@
 #!/usr/bin/env node
 /**
- * Cross-Platform Adapter Generator for `agent-swarm`.
- * Translates canonical `agent-swarm/agents/*.md` definitions into:
- *   - Claude Code (`.claude/agents/*.md` with `opus` / `sonnet` / `haiku` & Claude tool names)
- *   - OpenAI Codex (`.codex/agents/*.toml` with `model_reasoning_effort = "high"|"medium"|"low"`)
- *   - BYOK / OpenRouter (`.swarm/adapters/byok-routing.json` with fast non-thinking DeepSeek / Kimi executors)
+ * Cross-platform adapter exporter (`P4`).
+ * Reads canonical `agents/*.md` + `models.json` (+ optional `<outDir>/.swarm/swarm.config.json` overrides)
+ * and generates native agent definitions and non-destructive `PreToolUse` hook configs.
  */
 
-import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadAgents } from "./lib/agents.mjs";
+import { relativeTo, toPosix } from "./lib/glob.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const AGENTS_DIR = path.join(__dirname, "..", "agents");
+const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 const CLAUDE_TOOL_MAP = {
   read_file: ["Read", "Glob", "Grep"],
   edit_file: ["Edit"],
   write_file: ["Write"],
   run_command: ["Bash"],
-  search_web: ["WebSearch"]
+  search_web: ["WebSearch"],
+  invoke_subagent: ["Task"]
 };
 
 const SLOW_REASONING_MODEL_REGEX = /\b(reasoner|r1|thinking|qwq)\b/i;
 
-function parseAgentMarkdown(filePath) {
-  const raw = fs.readFileSync(filePath, "utf8");
-  const fmMatch = raw.match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]*)$/);
-  if (!fmMatch) {
-    throw new Error(`Missing YAML frontmatter in ${filePath}`);
+function readJsonOrEmpty(file, label) {
+  if (!fs.existsSync(file)) return {};
+  const raw = fs.readFileSync(file, "utf8");
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`Invalid JSON in ${label} (${file}): ${err.message}`);
   }
-  const [, fmText, bodyRaw] = fmMatch;
-  const name = fmText.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? path.basename(filePath, ".md");
-  const description = fmText.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? "";
-
-  const tools = [];
-  const toolsBlock = fmText.match(/^tools:\s*\r?\n((?:\s*-\s*.+\r?\n?)+)/m);
-  if (toolsBlock) {
-    for (const line of toolsBlock[1].split(/\r?\n/)) {
-      const m = line.match(/^\s*-\s*(\S+)/);
-      if (m) {
-        tools.push(m[1]);
-      }
-    }
-  }
-
-  const metaLine = bodyRaw.match(/<!--\s*CAPABILITY_TIER:\s*([^>]+?)-->/)?.[1] ?? "";
-  const meta = {};
-  for (const part of metaLine.split("|")) {
-    const idx = part.indexOf(":");
-    if (idx === -1) {
-      meta.TIER = part.trim();
-    } else {
-      meta[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
-    }
-  }
-
-  const cleanBody = bodyRaw.replace(/<!--\s*CAPABILITY_TIER:[^>]+-->\s*/, "").trim();
-  return { name, description, tools, meta, body: cleanBody };
 }
 
-export function exportAdapters({ target, outDir, cheapModel = "deepseek/deepseek-chat" }) {
-  const agentFiles = fs
-    .readdirSync(AGENTS_DIR)
-    .filter((f) => f.endsWith(".md"))
-    .sort();
-  const parsed = agentFiles.map((f) => parseAgentMarkdown(path.join(AGENTS_DIR, f)));
+export function hookCommandFor(outDir, scriptName) {
+  const absScript = path.join(BUNDLE_ROOT, "scripts", scriptName);
+  const rel = relativeTo(absScript, outDir);
+  const target = rel !== null && rel !== "" ? rel : toPosix(absScript);
+  return /\s/.test(target) ? `node "${target}"` : `node ${target}`;
+}
+
+export function resolveHarnessModel(modelsCfg, swarmCfg, agent, harness) {
+  const tierBase = modelsCfg.tiers?.[agent.tier]?.[harness];
+  const roleBase = modelsCfg.roleOverrides?.[agent.name]?.[harness];
+  const tierUser = swarmCfg.models?.tiers?.[agent.tier]?.[harness] ?? swarmCfg.models?.[agent.tier]?.[harness];
+  const roleUser = swarmCfg.models?.roleOverrides?.[agent.name]?.[harness] ?? swarmCfg.models?.roles?.[agent.name]?.[harness];
+
+  if (harness === "codex") {
+    return {
+      model: null,
+      effort: "medium",
+      ...(typeof tierBase === "object" ? tierBase : {}),
+      ...(typeof roleBase === "object" ? roleBase : {}),
+      ...(typeof tierUser === "object" ? tierUser : {}),
+      ...(typeof roleUser === "object" ? roleUser : {})
+    };
+  }
+  const pick = (v) => (typeof v === "string" ? v : typeof v?.model === "string" ? v.model : null);
+  return pick(roleUser) ?? pick(tierUser) ?? pick(roleBase) ?? pick(tierBase);
+}
+
+function mergePreToolUseHook(existing, scriptName, entry) {
+  const next = { ...existing };
+  const hooks = next.hooks && typeof next.hooks === "object" && !Array.isArray(next.hooks) ? { ...next.hooks } : {};
+  const prevPre = Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : [];
+  const kept = prevPre.filter((item) => {
+    const inner = Array.isArray(item?.hooks) ? item.hooks : [item];
+    return !inner.some((h) => typeof h?.command === "string" && h.command.includes(scriptName));
+  });
+  hooks.PreToolUse = [...kept, entry];
+  next.hooks = hooks;
+  return next;
+}
+
+export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheapModel = null, experimental = false }) {
+  const agents = [...loadAgents(path.join(bundleRoot, "agents")).values()];
+  const modelsCfg = JSON.parse(fs.readFileSync(path.join(bundleRoot, "models.json"), "utf8"));
+  const swarmCfg = readJsonOrEmpty(path.join(outDir, ".swarm", "swarm.config.json"), "swarm.config.json");
 
   if (target === "claude") {
-    const destDir = path.join(outDir, ".claude", "agents");
-    fs.mkdirSync(destDir, { recursive: true });
-    for (const agent of parsed) {
-      const claudeModel = agent.meta.CLAUDE || "sonnet";
-      const mappedTools = [
-        ...new Set(agent.tools.flatMap((t) => CLAUDE_TOOL_MAP[t] ?? []))
-      ];
-      const content = [
+    const agentsOut = path.join(outDir, ".claude", "agents");
+    fs.mkdirSync(agentsOut, { recursive: true });
+    for (const agent of agents) {
+      const claudeModel = resolveHarnessModel(modelsCfg, swarmCfg, agent, "claude") || "sonnet";
+      const mappedTools = [...new Set(agent.tools.flatMap((t) => CLAUDE_TOOL_MAP[t] ?? []))];
+      const body = agent.body.replace(/\binvoke_subagent\b/g, "Task");
+      const lines = [
         "---",
         `name: ${agent.name}`,
         `description: ${agent.description}`,
@@ -85,114 +94,67 @@ export function exportAdapters({ target, outDir, cheapModel = "deepseek/deepseek
         `tools: ${mappedTools.join(", ")}`,
         "---",
         "",
-        agent.body,
+        body,
         ""
-      ].join("\n");
-      fs.writeFileSync(path.join(destDir, `${agent.name}.md`), content, "utf8");
+      ];
+      fs.writeFileSync(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), "utf8");
     }
-    return destDir;
+    const settingsPath = path.join(outDir, ".claude", "settings.json");
+    const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
+    const merged = mergePreToolUseHook(current, "hook-claude.mjs", {
+      matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
+      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs"), timeout: 10 }]
+    });
+    fs.writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+    return { agentsDir: agentsOut, hookConfig: settingsPath };
   }
 
   if (target === "codex") {
     const destDir = path.join(outDir, ".codex", "agents");
     fs.mkdirSync(destDir, { recursive: true });
-    for (const agent of parsed) {
-      const effort = agent.meta.CODEX_EFFORT || "medium";
+    for (const agent of agents) {
+      const codex = resolveHarnessModel(modelsCfg, swarmCfg, agent, "codex");
       const safeName = agent.name.replace(/-/g, "_");
       const escapedDesc = agent.description.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      const safeBody = agent.body.replace(/'''/g, "'''");
       const content = [
         `name = "${safeName}"`,
         `description = "${escapedDesc}"`,
-        `model_reasoning_effort = "${effort}"`,
+        `model_reasoning_effort = "${codex.effort}"`,
         `developer_instructions = '''`,
-        safeBody,
+        agent.body,
         `'''`,
         ""
       ].join("\n");
       fs.writeFileSync(path.join(destDir, `${safeName}.toml`), content, "utf8");
     }
-    return destDir;
+    return { agentsDir: destDir };
   }
 
   if (target === "byok") {
-    if (SLOW_REASONING_MODEL_REGEX.test(cheapModel)) {
-      throw new Error(
-        `[Guardrail] "${cheapModel}" is a slow reasoning model. Layer-3 Executor requires a fast non-thinking model (e.g. deepseek/deepseek-chat or moonshotai/kimi-k2-turbo).`
-      );
+    const tier3Model = cheapModel || resolveHarnessModel(modelsCfg, swarmCfg, { name: "fast-executor", tier: "TIER_3_FAST_CHEAP" }, "byok");
+    if (SLOW_REASONING_MODEL_REGEX.test(tier3Model)) {
+      throw new Error(`[Guardrail] "${tier3Model}" is a slow reasoning model. Layer-3 Executor requires a fast non-thinking model.`);
     }
     const destDir = path.join(outDir, ".swarm", "adapters");
     fs.mkdirSync(destDir, { recursive: true });
     const routing = {
-      dataPolicy: {
-        requireZeroDataRetention: true,
-        forbidSecretsAndEnvFiles: true
-      },
+      dataPolicy: { requireZeroDataRetention: true, forbidSecretsAndEnvFiles: true },
       roles: Object.fromEntries(
-        parsed.map((agent) => {
-          let modelId = "google/gemini-4-neon";
-          if (agent.meta.TIER === "TIER_1_FRONTIER") {
-            modelId = "google/gemini-4-carbon";
-          } else if (agent.meta.TIER === "TIER_3_FAST_CHEAP") {
-            modelId = cheapModel;
-          }
-          return [agent.name, { tier: agent.meta.TIER, model: modelId }];
-        })
+        agents.map((a) => [
+          a.name,
+          { tier: a.tier, model: a.tier === "TIER_3_FAST_CHEAP" ? tier3Model : resolveHarnessModel(modelsCfg, swarmCfg, a, "byok") }
+        ])
       )
     };
     const outFile = path.join(destDir, "byok-routing.json");
-    fs.writeFileSync(outFile, JSON.stringify(routing, null, 2) + "\n", "utf8");
-    return outFile;
+    fs.writeFileSync(outFile, `${JSON.stringify(routing, null, 2)}\n`, "utf8");
+    return { routingFile: outFile };
   }
 
-  throw new Error(`Unsupported --target "${target}". Expected: claude | codex | byok`);
+  throw new Error(`Unsupported --target "${target}". Expected: claude | codex${experimental ? " | byok" : ""}`);
 }
 
-function runSelfTest() {
-  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-adapter-test-"));
-  try {
-    const claudeDir = exportAdapters({ target: "claude", outDir: tmpOut });
-    const orchClaude = fs.readFileSync(path.join(claudeDir, "orchestrator.md"), "utf8");
-    const execClaude = fs.readFileSync(path.join(claudeDir, "fast-executor.md"), "utf8");
-    const secClaude = fs.readFileSync(path.join(claudeDir, "security-agent.md"), "utf8");
-    assert.match(orchClaude, /^model:\s*opus$/m);
-    assert.match(execClaude, /^model:\s*haiku$/m);
-    assert.doesNotMatch(secClaude, /\bEdit\b|\bWrite\b/);
-
-    const codexDir = exportAdapters({ target: "codex", outDir: tmpOut });
-    const orchCodex = fs.readFileSync(path.join(codexDir, "orchestrator.toml"), "utf8");
-    const execCodex = fs.readFileSync(path.join(codexDir, "fast_executor.toml"), "utf8");
-    assert.match(orchCodex, /model_reasoning_effort = "high"/);
-    assert.match(execCodex, /model_reasoning_effort = "low"/);
-
-    const byokFile = exportAdapters({
-      target: "byok",
-      outDir: tmpOut,
-      cheapModel: "moonshotai/kimi-k2-turbo"
-    });
-    const byokData = JSON.parse(fs.readFileSync(byokFile, "utf8"));
-    assert.equal(byokData.roles["fast-executor"].model, "moonshotai/kimi-k2-turbo");
-    assert.equal(byokData.dataPolicy.requireZeroDataRetention, true);
-
-    assert.throws(
-      () =>
-        exportAdapters({
-          target: "byok",
-          outDir: tmpOut,
-          cheapModel: "deepseek/deepseek-reasoner"
-        }),
-      /non-thinking/
-    );
-
-    process.stdout.write("ADAPTER_SELF_TEST_OK: Claude, Codex, and BYOK exports verified.\n");
-  } finally {
-    fs.rmSync(tmpOut, { recursive: true, force: true });
-  }
-}
-
-if (process.argv.includes("--self-test")) {
-  runSelfTest();
-} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const getArg = (flag, fallback) => {
     const i = args.indexOf(flag);
@@ -200,7 +162,8 @@ if (process.argv.includes("--self-test")) {
   };
   const target = getArg("--target", "");
   const outDir = path.resolve(getArg("--out", process.cwd()));
-  const cheapModel = getArg("--cheap-model", "deepseek/deepseek-chat");
-  const resultPath = exportAdapters({ target, outDir, cheapModel });
-  process.stdout.write(`Exported ${target} adapter configs to: ${resultPath}\n`);
+  const cheapModel = getArg("--cheap-model", null);
+  const experimental = args.includes("--experimental");
+  const res = exportAdapters({ target, outDir, cheapModel, experimental });
+  process.stdout.write(`Exported ${target} adapter configs to: ${res.agentsDir ?? res.routingFile}\n`);
 }

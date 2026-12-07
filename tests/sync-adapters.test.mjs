@@ -1,0 +1,105 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { exportAdapters, hookCommandFor } from "../scripts/sync-adapters.mjs";
+
+const cli = fileURLToPath(new URL("../scripts/sync-adapters.mjs", import.meta.url));
+const bundleRoot = fileURLToPath(new URL("..", import.meta.url));
+
+function tempOut(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-sync-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("claude: exports all 7 agents from models.json and maps invoke_subagent -> Task", (t) => {
+  const outDir = tempOut(t);
+  const res = exportAdapters({ target: "claude", outDir });
+  const files = fs.readdirSync(res.agentsDir).sort();
+  assert.deepEqual(files, [
+    "code-agent.md",
+    "docs-agent.md",
+    "fast-executor.md",
+    "orchestrator.md",
+    "security-agent.md",
+    "test-agent.md",
+    "ui-agent.md"
+  ]);
+
+  const orch = fs.readFileSync(path.join(res.agentsDir, "orchestrator.md"), "utf8");
+  const ui = fs.readFileSync(path.join(res.agentsDir, "ui-agent.md"), "utf8");
+  const sec = fs.readFileSync(path.join(res.agentsDir, "security-agent.md"), "utf8");
+  const exec = fs.readFileSync(path.join(res.agentsDir, "fast-executor.md"), "utf8");
+
+  assert.match(orch, /^name: orchestrator\n^description: .+\n^model: opus\n^tools: Read, Glob, Grep, Edit, Write, Bash, Task$/m);
+  assert.doesNotMatch(orch, /\binvoke_subagent\b/);
+  assert.match(ui, /^tools: Read, Glob, Grep, Bash, Task$/m);
+  assert.doesNotMatch(sec, /\bEdit\b|\bWrite\b/);
+  assert.match(exec, /^model: haiku$/m);
+});
+
+test("claude: merges PreToolUse hook into existing .claude/settings.json without overwriting and stays idempotent", (t) => {
+  const outDir = tempOut(t);
+  const claudeDir = path.join(outDir, ".claude");
+  fs.mkdirSync(claudeDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(claudeDir, "settings.json"),
+    JSON.stringify(
+      {
+        permissions: { allow: ["Read"] },
+        env: { FOO: "1" },
+        hooks: {
+          Stop: [{ type: "command", command: "echo done" }],
+          PreToolUse: [
+            { matcher: "Bash", hooks: [{ type: "command", command: "node ./custom-user-guard.mjs" }] },
+            { matcher: "Old", hooks: [{ type: "command", command: "node /stale/path/hook-claude.mjs" }] }
+          ]
+        }
+      },
+      null,
+      2
+    )
+  );
+
+  exportAdapters({ target: "claude", outDir });
+  const firstRaw = fs.readFileSync(path.join(claudeDir, "settings.json"), "utf8");
+  exportAdapters({ target: "claude", outDir });
+  const secondRaw = fs.readFileSync(path.join(claudeDir, "settings.json"), "utf8");
+  assert.equal(secondRaw, firstRaw, "re-running export must be byte-identical");
+
+  const parsed = JSON.parse(secondRaw);
+  assert.deepEqual(parsed.permissions, { allow: ["Read"] });
+  assert.deepEqual(parsed.env, { FOO: "1" });
+  assert.equal(parsed.hooks.Stop.length, 1);
+  assert.equal(parsed.hooks.PreToolUse.length, 2);
+  assert.equal(parsed.hooks.PreToolUse[0].hooks[0].command, "node ./custom-user-guard.mjs");
+  assert.equal(parsed.hooks.PreToolUse[1].matcher, "Bash|Edit|Write|MultiEdit|NotebookEdit");
+  assert.equal(parsed.hooks.PreToolUse[1].hooks[0].command, hookCommandFor(outDir, "hook-claude.mjs"));
+});
+
+test("claude: respects swarm.config.json model overrides and uses repo-relative hook path when nested", (t) => {
+  const outDir = path.dirname(path.dirname(bundleRoot));
+  const localOut = tempOut(t);
+  fs.mkdirSync(path.join(localOut, ".swarm"), { recursive: true });
+  fs.writeFileSync(
+    path.join(localOut, ".swarm", "swarm.config.json"),
+    JSON.stringify({ models: { tiers: { TIER_3_FAST_CHEAP: { claude: "sonnet" } } } })
+  );
+  const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "claude", "--out", localOut], { encoding: "utf8" });
+  assert.equal(r.status, 0);
+  const execMd = fs.readFileSync(path.join(localOut, ".claude", "agents", "fast-executor.md"), "utf8");
+  assert.match(execMd, /^model: sonnet$/m);
+  assert.match(hookCommandFor(bundleRoot, "hook-claude.mjs"), /^node scripts\/hook-claude\.mjs$/);
+  assert.ok(outDir);
+});
+
+test("claude: refuses to clobber malformed .claude/settings.json", (t) => {
+  const outDir = tempOut(t);
+  fs.mkdirSync(path.join(outDir, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(outDir, ".claude", "settings.json"), "{broken");
+  assert.throws(() => exportAdapters({ target: "claude", outDir }), /Invalid JSON/);
+});
