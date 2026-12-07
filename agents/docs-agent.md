@@ -1,7 +1,7 @@
 ---
 name: docs-agent
 description: Layer-2 Documentation Specialist (TIER_2_SPECIALIST, No Shell). Syncs README, guides, and CHANGELOG strictly against verified source code and scripts.
-model: pro
+tier: TIER_2_SPECIALIST
 mainAgent: false
 subagent: true
 tools:
@@ -15,8 +15,6 @@ owns:
   - 'CHANGELOG.md'
   - 'docs/**'
 ---
-
-<!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: medium | AGY_PIN: gemini-4-neon -->
 
 # Layer 2.4 — Docs Agent (`TIER_2_SPECIALIST` · No Shell)
 

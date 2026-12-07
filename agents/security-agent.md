@@ -1,7 +1,7 @@
 ---
 name: security-agent
 description: Layer-2 Defensive Security Auditor (TIER_2_SPECIALIST, 100% Read-Only). Traces untrusted inputs to sinks, verifies vulnerabilities, and proposes minimal patches.
-model: pro
+tier: TIER_2_SPECIALIST
 mainAgent: false
 subagent: true
 tools:
@@ -17,8 +17,6 @@ commandAllowlist:
   - '^(?:pip-audit|cargo\s+audit|govulncheck)\b'
   - '^node\s+--version\b'
 ---
-
-<!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: high | AGY_PIN: gemini-4-neon -->
 
 # Layer 2.3 — Security Agent (`TIER_2_SPECIALIST` · Read-Only)
 

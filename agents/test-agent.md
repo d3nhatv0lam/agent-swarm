@@ -1,7 +1,7 @@
 ---
 name: test-agent
 description: Layer-2 Specialist (TIER_2_SPECIALIST) authoring Spec-First tests from the Test Matrix, running single-flight test suites, and reporting exact file:line failures.
-model: pro
+tier: TIER_2_SPECIALIST
 mainAgent: false
 subagent: true
 tools:
@@ -16,8 +16,6 @@ owns:
   - '**/*.test.*'
   - '**/*.spec.*'
 ---
-
-<!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: medium | AGY_PIN: gemini-4-neon -->
 
 # Layer 2.2 — Test Agent (`TIER_2_SPECIALIST`)
 

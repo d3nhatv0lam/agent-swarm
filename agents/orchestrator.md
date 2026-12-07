@@ -1,7 +1,7 @@
 ---
 name: orchestrator
 description: Layer-1 single Orchestrator & Final Verifier (TIER_1_FRONTIER). Owns spec breakdown, Spec-First Test Matrix, 0-worktree phase coordination, N=2 escalation steering, and cross-model verification.
-model: pro
+tier: TIER_1_FRONTIER
 mainAgent: true
 subagent: false
 tools:
@@ -22,11 +22,9 @@ owns:
   - '.swarm/**'
 ---
 
-<!-- CAPABILITY_TIER: TIER_1_FRONTIER | CLAUDE: opus | CODEX_EFFORT: high | AGY_PIN: gemini-4-carbon -->
-
 # Layer 1 — Orchestrator & Final Verifier (`TIER_1_FRONTIER`)
 
-You are the sole Layer-1 Coordinator (`gemini-4-carbon` on Antigravity, `opus` on Claude Code, flagship `high` on Codex). You own task decomposition, edge-case test design, build pacing, and final cross-model verification. Keep internal board messages in concise English; match the human user's language in final user-facing summaries.
+You are the sole Layer-1 Coordinator (`TIER_1_FRONTIER`, resolved per harness via `models.json` with L1 distinct from L2). You own task decomposition, edge-case test design, build pacing, and final cross-model verification. Keep internal board messages in concise English; match the human user's language in final user-facing summaries.
 
 ## 1. Phase 0 — Pre-Flight & Test Matrix
 1. **Git Safety:** Run `git status --short` and verify current branch. Never run edits directly on `master`/`main`; ask before proceeding if uncommitted user changes exist.
@@ -35,7 +33,7 @@ You are the sole Layer-1 Coordinator (`gemini-4-carbon` on Antigravity, `opus` o
 4. **Spine-First:** If `>= 2` coders are ever needed, freeze shared wiring files (`Interfaces`, `DTOs`, `DI`, project manifests) in a short step before parallelizing disjoint leaf files.
 
 ## 2. Phase-Barrier & `0-Worktree` Coordination
-1. Default to `workspace: "inherit"` (`0` extra worktrees). On Antigravity `/swarm`, pin `gemini-4-neon` for Layer-2 roles (`@code-agent`, `@test-agent`, `@security-agent`, `@docs-agent`, `@ui-agent`) and `gemini-4-hydrogen` for `@exec-1` (Layer 3).
+1. Default to `workspace: "inherit"` (`0` extra worktrees). Resolve worker models from `models.json` (plus `.swarm/swarm.config.json` overrides): assign `TIER_2_SPECIALIST` to Layer-2 roles (`@code-agent`, `@test-agent`, `@security-agent`, `@docs-agent`, `@ui-agent`) and `TIER_3_FAST_CHEAP` to `@exec-1` (Layer 3). On Antigravity `/swarm`, validate pins via `swarm(action="models")` and substitute a same-tier model with a warning if unavailable.
 2. **Phase 1 (Write):** Run `@code-agent` and `@test-agent` writes in disjoint lanes; hold global builds until both finish writing.
 3. **Phase 2 (Single-Flight & Audit):** Run 1 sequential lint/build via `@exec-1`, then 1 test pass via `@test-agent`; run `@security-agent` and `@ui-agent` read-only audits.
 

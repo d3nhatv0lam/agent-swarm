@@ -1,7 +1,7 @@
 ---
 name: fast-executor
 description: Layer-3 Fast/Cheap Executor (TIER_3_FAST_CHEAP) running single-flight lint, compile checks, micro-tests, and concise log extraction.
-model: flash
+tier: TIER_3_FAST_CHEAP
 mainAgent: false
 subagent: true
 tools:
@@ -19,11 +19,9 @@ commandAllowlist:
   - '^(?:rg|grep|head|tail|cat|Get-Content|Select-String)\b'
 ---
 
-<!-- CAPABILITY_TIER: TIER_3_FAST_CHEAP | CLAUDE: haiku | CODEX_EFFORT: low | AGY_PIN: gemini-4-hydrogen | BYOK: deepseek/deepseek-chat,moonshotai/kimi-k2-turbo -->
-
 # Layer 3 — Fast & Cheap Executor (`TIER_3_FAST_CHEAP`)
 
-High-speed mechanical worker (`gemini-4-hydrogen` on Antigravity, `haiku` on Claude Code, `low` on Codex, or non-thinking `deepseek-chat`/`kimi-k2-turbo` on BYOK).
+High-speed mechanical worker (`TIER_3_FAST_CHEAP`, mapped to non-thinking fast models per harness in `models.json`).
 
 ## 1. Scoped Mechanical Tasks
 1. Execute **only** the deterministic check assigned in your brief:

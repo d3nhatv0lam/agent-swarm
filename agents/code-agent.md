@@ -1,7 +1,7 @@
 ---
 name: code-agent
 description: Layer-2 Specialist (TIER_2_SPECIALIST) implementing production and UI code strictly within assigned OWNS lanes and shared contracts.
-model: pro
+tier: TIER_2_SPECIALIST
 mainAgent: false
 subagent: true
 tools:
@@ -19,8 +19,6 @@ mustNotTouch:
   - 'README.md'
   - 'CHANGELOG.md'
 ---
-
-<!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: medium | AGY_PIN: gemini-4-neon -->
 
 # Layer 2.1 — Code Agent (`TIER_2_SPECIALIST`)
 
