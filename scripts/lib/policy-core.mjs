@@ -6,11 +6,11 @@
  * Shell-write detection is a heuristic (best-effort); the Orchestrator git-diff audit is the final gate.
  */
 
-import { relativeTo, toPosix } from "./glob.mjs";
 import { resolveRole } from "./state.mjs";
-import { RUN_LOCKED_PREFIX, WRITE_OP, compilePatterns, expandShellSegments, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
+import { HOOK_CONFIG_FILES, checkLaneEdits, isProtectedPath, shellWritesProtected, shellWritesStateFiles } from "./lanes.mjs";
+import { RUN_LOCKED_PREFIX, compilePatterns, expandShellSegments, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
 
-export { splitShellSegments };
+export { HOOK_CONFIG_FILES, shellWritesProtected, splitShellSegments };
 
 export const PASS = Object.freeze({ verdict: "pass", reason: "" });
 
@@ -34,43 +34,6 @@ export const SWARM_RULES = [
   [/--no-verify\b/i, "[Law #2] `--no-verify` hook bypass is blocked during a swarm run."],
   [/--passWithNoTests\b|-DskipTests\b|maven\.test\.skip\s*=\s*true|--no-tests\b/i, "[Law #3] Test-skipping flags are blocked."]
 ];
-
-/** Files whose modification would disable enforcement. Repo-relative, POSIX. */
-export const HOOK_CONFIG_FILES = [
-  ".claude/settings.json",
-  ".claude/settings.local.json",
-  ".codex/hooks.json",
-  ".codex/config.toml",
-  ".agents/hooks.json"
-];
-
-function isProtectedPath(absPath, state) {
-  if (state.bundleRoot && relativeTo(absPath, state.bundleRoot) !== null) {
-    return true;
-  }
-  const rel = relativeTo(absPath, state.repoRoot);
-  return rel !== null && HOOK_CONFIG_FILES.includes(rel.toLowerCase());
-}
-
-function protectedTokens(state) {
-  const tokens = [...HOOK_CONFIG_FILES];
-  if (state.bundleRoot) {
-    tokens.push(toPosix(state.bundleRoot));
-    const rel = relativeTo(state.bundleRoot, state.repoRoot);
-    if (rel) {
-      tokens.push(rel);
-    }
-  }
-  return tokens.map((t) => t.toLowerCase());
-}
-
-export function shellWritesProtected(command, state) {
-  if (!WRITE_OP.test(command)) {
-    return false;
-  }
-  const haystack = toPosix(command).toLowerCase();
-  return protectedTokens(state).some((t) => haystack.includes(t));
-}
 
 function firstRuleHit(commands, rules) {
   for (const cmd of commands) {
@@ -144,6 +107,13 @@ export function evaluate(ctx, state) {
     return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
   }
   const roleEntry = resolveRole(state, ctx.sessionId);
+  if (ctx.commands.some((c) => shellWritesStateFiles(c, roleEntry))) {
+    return deny("[Law #2] Shell command appears to modify Orchestrator-only swarm state files.");
+  }
+  const laneHit = checkLaneEdits(ctx.editPaths, state, roleEntry);
+  if (laneHit) {
+    return deny(laneHit);
+  }
   const roleCmdHit = checkRoleCommands(ctx.commands, roleEntry);
   if (roleCmdHit) {
     return deny(roleCmdHit);

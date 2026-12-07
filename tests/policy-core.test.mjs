@@ -155,3 +155,62 @@ test("read-only and restricted roles enforce commandAllowlist while unregistered
   assert.equal(asRole("code", "node -e \"console.log(1)\"").verdict, "pass");
   assert.equal(asRole("human-main-session", "rm -rf tmp-dir").verdict, "pass");
 });
+
+test("lane ownership enforces owns, mustNotTouch, artifacts/inbox exception, and Orchestrator-only state files", () => {
+  const withLanes = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        orch: { role: "orchestrator" },
+        code: { role: "code-agent", owns: ["src/**", "public/**"] },
+        tester: { role: "test-agent" },
+        docs: { role: "docs-agent" },
+        sec: { role: "security-agent" },
+        ui: { role: "ui-agent" },
+        exec: { role: "fast-executor" }
+      }
+    }
+  };
+  const editAs = (sessionId, relOrAbs, st = withLanes) =>
+    evaluate({ sessionId, commands: [], editPaths: [path.resolve(repoRoot, relOrAbs)] }, st);
+  const cmdAs = (sessionId, cmd, st = withLanes) =>
+    evaluate({ sessionId, commands: [cmd], editPaths: [] }, st);
+
+  assert.equal(editAs("code", "src/engine.mjs").verdict, "pass");
+  assert.equal(editAs("code", "public/index.html").verdict, "pass");
+  assert.equal(editAs("code", "tests/engine.test.mjs").verdict, "deny");
+  assert.equal(editAs("code", "src/engine.test.mjs").verdict, "deny");
+  assert.equal(editAs("code", "README.md").verdict, "deny");
+  assert.equal(editAs("code", "scripts/build.mjs").verdict, "deny");
+  assert.equal(editAs("code", "src\\..\\tests\\engine.test.mjs").verdict, "deny");
+  assert.equal(editAs("code", "../outside.txt").verdict, "deny");
+
+  assert.equal(editAs("tester", "tests/engine.test.mjs").verdict, "pass");
+  assert.equal(editAs("tester", "src/engine.mjs").verdict, "deny");
+
+  assert.equal(editAs("docs", "README.md").verdict, "pass");
+  assert.equal(editAs("docs", "docs/guide.md").verdict, "pass");
+  assert.equal(editAs("docs", "src/engine.mjs").verdict, "deny");
+
+  for (const s of ["orch", "code", "tester", "docs", "sec", "ui", "exec"]) {
+    assert.equal(editAs(s, ".swarm/artifacts/ui/shot.png").verdict, "pass", `${s} artifact`);
+    assert.equal(editAs(s, ".swarm/inbox.md").verdict, "pass", `${s} inbox`);
+  }
+  assert.equal(editAs("ui", ".swarm/artifacts/../../public/index.html").verdict, "deny");
+  assert.equal(editAs("sec", "src/engine.mjs").verdict, "deny");
+  assert.equal(editAs("exec", "src/engine.mjs").verdict, "deny");
+
+  for (const stateFile of [".swarm/SHARED_MEMORY.md", ".swarm/roles.json", ".swarm/swarm.config.json"]) {
+    assert.equal(editAs("orch", stateFile).verdict, "pass", `orch ${stateFile}`);
+    assert.equal(editAs("human", stateFile).verdict, "pass", `human ${stateFile}`);
+    assert.equal(editAs("code", stateFile).verdict, "deny", `code ${stateFile}`);
+    assert.equal(editAs("tester", stateFile).verdict, "deny", `tester ${stateFile}`);
+  }
+  assert.equal(editAs("orch", "src/engine.mjs").verdict, "deny");
+  assert.equal(cmdAs("code", "echo Status: CLOSED > .swarm/SHARED_MEMORY.md").verdict, "deny");
+  assert.equal(cmdAs("orch", "Set-Content .swarm/SHARED_MEMORY.md 'Status: CLOSED'").verdict, "pass");
+
+  const idleLanes = { ...withLanes, active: false };
+  assert.equal(editAs("sec", "src/engine.mjs", idleLanes).verdict, "pass");
+});

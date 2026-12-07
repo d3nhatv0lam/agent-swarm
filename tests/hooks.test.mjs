@@ -75,6 +75,58 @@ test("polyglot repo denies unwrapped heavy commands across all 3 harnesses and p
   }
 });
 
+test("cross-harness adversarial matrix: multi-file apply_edits, apply_patch, and SWARM_ROLE env enforcement", (t) => {
+  const root = activeRepo(t);
+  fs.writeFileSync(
+    path.join(root, ".swarm", "roles.json"),
+    JSON.stringify({
+      sessions: {
+        "c-code": { role: "code-agent", owns: ["src/**"] },
+        "c-sec": { role: "security-agent" }
+      },
+      roles: {
+        "code-agent": { owns: ["src/**"] }
+      }
+    })
+  );
+
+  const agyMulti = exec("agy", {
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "c-code",
+    toolCall: {
+      id: "2",
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: { cwd: root, edits: [{ path: "src/ok.mjs" }, { path: "tests/sneak.test.mjs" }] }
+    }
+  });
+  assert.equal(JSON.parse(agyMulti.stdout).decision, "deny");
+
+  const agySecShell = exec("agy", {
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "c-sec",
+    toolCall: { id: "3", name: "run_command", args: { CommandLine: "git diff && rm -rf src" } }
+  });
+  assert.equal(JSON.parse(agySecShell.stdout).decision, "deny");
+
+  const codexPatch = exec(
+    "codex",
+    {
+      hook_event_name: "PreToolUse",
+      cwd: root,
+      session_id: "unknown-codex",
+      tool_name: "apply_patch",
+      tool_input: { input: "*** Begin Patch\n*** Update File: src/ok.js\n*** Update File: .swarm/roles.json\n*** End Patch" }
+    },
+    { SWARM_ROLE: "code-agent" }
+  );
+  assert.equal(codexPatch.status, 2);
+  assert.match(codexPatch.stderr, /Orchestrator/);
+});
+
 test("garbage, empty and non-PreToolUse input fail open", (t) => {
   for (const input of ["", "nope"]) {
     const r = spawnSync(process.execPath, [script("agy")], { input, encoding: "utf8" });
