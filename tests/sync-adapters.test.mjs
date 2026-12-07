@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { exportAdapters, hookCommandFor } from "../scripts/sync-adapters.mjs";
+import { exportAdapters, formatTomlMultiline, hookCommandFor } from "../scripts/sync-adapters.mjs";
 
 const cli = fileURLToPath(new URL("../scripts/sync-adapters.mjs", import.meta.url));
 const bundleRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -102,4 +102,60 @@ test("claude: refuses to clobber malformed .claude/settings.json", (t) => {
   fs.mkdirSync(path.join(outDir, ".claude"), { recursive: true });
   fs.writeFileSync(path.join(outDir, ".claude", "settings.json"), "{broken");
   assert.throws(() => exportAdapters({ target: "claude", outDir }), /Invalid JSON/);
+});
+
+test("codex: exports TOML agents with sandbox_mode, role overrides, idempotent .codex/hooks.json, and trust note", (t) => {
+  const outDir = tempOut(t);
+  const first = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "codex", "--out", outDir], { encoding: "utf8" });
+  assert.equal(first.status, 0);
+  assert.match(first.stdout, /\/hooks/);
+
+  const hooksPath = path.join(outDir, ".codex", "hooks.json");
+  const hooksSnap1 = fs.readFileSync(hooksPath, "utf8");
+  exportAdapters({ target: "codex", outDir });
+  assert.equal(fs.readFileSync(hooksPath, "utf8"), hooksSnap1);
+
+  const hooksObj = JSON.parse(hooksSnap1);
+  assert.equal(hooksObj.hooks.PreToolUse.length, 1);
+  assert.equal(hooksObj.hooks.PreToolUse[0].hooks[0].command, hookCommandFor(outDir, "hook-codex.mjs"));
+
+  const sec = fs.readFileSync(path.join(outDir, ".codex", "agents", "security_agent.toml"), "utf8");
+  const ui = fs.readFileSync(path.join(outDir, ".codex", "agents", "ui_agent.toml"), "utf8");
+  const exec = fs.readFileSync(path.join(outDir, ".codex", "agents", "fast_executor.toml"), "utf8");
+  const code = fs.readFileSync(path.join(outDir, ".codex", "agents", "code_agent.toml"), "utf8");
+
+  assert.match(sec, /^model_reasoning_effort = "high"$/m);
+  assert.match(sec, /^sandbox_mode = "read-only"$/m);
+  assert.match(ui, /^sandbox_mode = "read-only"$/m);
+  assert.match(exec, /^model_reasoning_effort = "low"\n^sandbox_mode = "read-only"$/m);
+  assert.doesNotMatch(code, /sandbox_mode/);
+});
+
+test("codex: safely escapes triple single quotes in TOML multiline strings and supports model override", (t) => {
+  assert.equal(formatTomlMultiline("plain body"), "'''\nplain body\n'''");
+  const escaped = formatTomlMultiline("has ''' triple quotes\nand \"double\"");
+  assert.equal(JSON.parse(escaped), "has ''' triple quotes\nand \"double\"");
+
+  const outDir = tempOut(t);
+  fs.mkdirSync(path.join(outDir, ".swarm"), { recursive: true });
+  fs.writeFileSync(
+    path.join(outDir, ".swarm", "swarm.config.json"),
+    JSON.stringify({ models: { tiers: { TIER_1_FRONTIER: { codex: { model: "custom-codex-flagship", effort: "high" } } } } })
+  );
+  exportAdapters({ target: "codex", outDir });
+  const orch = fs.readFileSync(path.join(outDir, ".codex", "agents", "orchestrator.toml"), "utf8");
+  assert.match(orch, /^model = "custom-codex-flagship"$/m);
+});
+
+test("byok: gated behind --experimental and rejects slow reasoning models", (t) => {
+  const outDir = tempOut(t);
+  assert.throws(() => exportAdapters({ target: "byok", outDir }), /--experimental/);
+  assert.throws(
+    () => exportAdapters({ target: "byok", outDir, experimental: true, cheapModel: "deepseek/deepseek-reasoner" }),
+    /slow reasoning model/
+  );
+  const ok = exportAdapters({ target: "byok", outDir, experimental: true, cheapModel: "moonshotai/kimi-k2-turbo" });
+  const data = JSON.parse(fs.readFileSync(ok.routingFile, "utf8"));
+  assert.equal(data.roles["fast-executor"].model, "moonshotai/kimi-k2-turbo");
+  assert.equal(data.dataPolicy.requireZeroDataRetention, true);
 });
