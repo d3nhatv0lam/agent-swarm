@@ -8,6 +8,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { EMPTY_PRESET_CONFIG, resolvePresetConfig } from "../detect-presets.mjs";
 
 const ACTIVE_LINE = /^.*\bStatus\b.*\bACTIVE\b/m;
 
@@ -34,12 +35,16 @@ function readJson(file) {
 export function loadState(repoRoot, { env = process.env, bundleRoot = null } = {}) {
   const swarmDir = path.join(repoRoot, ".swarm");
   const memory = readText(path.join(swarmDir, "SHARED_MEMORY.md"));
+  const active = memory !== null && ACTIVE_LINE.test(memory);
+  const config = readJson(path.join(swarmDir, "swarm.config.json")) ?? {};
+  const presetsDir = bundleRoot ? path.join(bundleRoot, "presets") : undefined;
   return {
     repoRoot,
     bundleRoot,
-    active: memory !== null && ACTIVE_LINE.test(memory),
+    active,
     roles: readJson(path.join(swarmDir, "roles.json")) ?? {},
-    config: readJson(path.join(swarmDir, "swarm.config.json")) ?? {},
+    config,
+    presets: active ? resolvePresetConfig(repoRoot, config, { presetsDir }) : EMPTY_PRESET_CONFIG,
     envRole: typeof env.SWARM_ROLE === "string" && env.SWARM_ROLE ? env.SWARM_ROLE : null
   };
 }

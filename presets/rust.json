@@ -1,0 +1,16 @@
+{
+  "name": "rust",
+  "detect": {
+    "files": ["Cargo.toml"],
+    "globs": []
+  },
+  "heavyPatterns": [
+    "\\bcargo\\s+(?:build|test|check|clippy|bench|doc|run)\\b"
+  ],
+  "safeFlags": {
+    "build": "-j 2",
+    "test": "-j 2"
+  },
+  "uiGlobs": ["**/*.slint", "**/*.html", "**/*.css"],
+  "serialize": true
+}

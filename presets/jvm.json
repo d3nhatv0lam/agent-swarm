@@ -1,0 +1,17 @@
+{
+  "name": "jvm",
+  "detect": {
+    "files": ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+    "globs": []
+  },
+  "heavyPatterns": [
+    "\\b(?:\\./)?mvn(?:w)?(?:\\.cmd)?\\s+(?:test|package|verify|install|compile)\\b",
+    "\\b(?:\\./)?gradle(?:w)?(?:\\.bat)?\\s+(?:build|test|check|assemble)\\b"
+  ],
+  "safeFlags": {
+    "maven": "-T 1",
+    "gradle": "--no-daemon --max-workers=2"
+  },
+  "uiGlobs": ["**/src/main/resources/templates/**", "**/src/main/resources/static/**", "**/*.fxml", "**/*.jsp"],
+  "serialize": true
+}

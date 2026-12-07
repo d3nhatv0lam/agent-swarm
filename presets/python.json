@@ -1,0 +1,18 @@
+{
+  "name": "python",
+  "detect": {
+    "files": ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile", "uv.lock"],
+    "globs": []
+  },
+  "heavyPatterns": [
+    "\\b(?:pytest|tox|nox|mypy|pyright|flake8)\\b",
+    "\\bruff\\s+check\\b",
+    "\\b(?:pip|pip3|uv|poetry|pdm)\\s+(?:install|sync|build)\\b",
+    "\\bpython3?\\s+-m\\s+(?:pytest|unittest|mypy|pip)\\b"
+  ],
+  "safeFlags": {
+    "test": "-q"
+  },
+  "uiGlobs": ["**/templates/**/*.html", "**/static/**/*.css", "**/static/**/*.js"],
+  "serialize": true
+}
