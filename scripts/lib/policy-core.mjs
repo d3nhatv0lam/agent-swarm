@@ -7,7 +7,8 @@
  */
 
 import { relativeTo, toPosix } from "./glob.mjs";
-import { RUN_LOCKED_PREFIX, WRITE_OP, compilePatterns, splitShellSegments } from "./shell.mjs";
+import { resolveRole } from "./state.mjs";
+import { RUN_LOCKED_PREFIX, WRITE_OP, compilePatterns, expandShellSegments, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
 
 export { splitShellSegments };
 
@@ -95,6 +96,28 @@ function findUnwrappedHeavy(commands, state) {
   return null;
 }
 
+function checkRoleCommands(commands, roleEntry) {
+  if (!roleEntry || commands.length === 0) return null;
+  const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;
+  if (list && list.length === 0) {
+    return `[Law #2] Role "${roleEntry.role}" is not permitted to run shell commands.`;
+  }
+  const allow = list ? compilePatterns(list) : null;
+  if (!allow && !roleEntry.readOnly) return null;
+
+  for (const cmd of commands) {
+    for (const seg of expandShellSegments(cmd)) {
+      if (roleEntry.readOnly && hasShellWrite(seg)) {
+        return `[Law #2] Read-only role "${roleEntry.role}" cannot run mutating shell command (${seg}).`;
+      }
+      if (allow && !allow.some((re) => re.test(stripLeadingEnv(seg)))) {
+        return `[Law #2] Command "${seg}" is not in commandAllowlist for role "${roleEntry.role}".`;
+      }
+    }
+  }
+  return null;
+}
+
 export function evaluate(ctx, state) {
   const alwaysHit = firstRuleHit(ctx.commands, ALWAYS_RULES);
   if (alwaysHit) {
@@ -119,6 +142,11 @@ export function evaluate(ctx, state) {
   const heavySeg = findUnwrappedHeavy(ctx.commands, state);
   if (heavySeg) {
     return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
+  }
+  const roleEntry = resolveRole(state, ctx.sessionId);
+  const roleCmdHit = checkRoleCommands(ctx.commands, roleEntry);
+  if (roleCmdHit) {
+    return deny(roleCmdHit);
   }
   return PASS;
 }

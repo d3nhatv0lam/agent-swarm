@@ -55,6 +55,50 @@ export function splitShellSegments(command) {
   return segments.filter(Boolean);
 }
 
+const SAFE_DEVNULL = /\b[12]?>\s*(?:\/dev\/null|\$null|nul)\b/gi;
+const LEADING_ENV = /^(?:[A-Za-z_]\w*=\S+\s+)+/;
+const RUN_LOCKED_OPTS = new Set(["--lock", "--repo", "--wait", "--role", "--harness"]);
+
+export function unwrapRunLocked(seg) {
+  const m = seg.match(RUN_LOCKED_PREFIX);
+  if (!m) return null;
+  let rest = seg.slice(m[0].length).trim();
+  const tokens = rest.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+  let i = 0;
+  while (i < tokens.length) {
+    if (tokens[i] === "--") { i++; break; }
+    if (RUN_LOCKED_OPTS.has(tokens[i])) { i += 2; continue; }
+    if (tokens[i].startsWith("-")) { i++; continue; }
+    break;
+  }
+  rest = tokens.slice(i).join(" ").trim();
+  if ((rest.startsWith('"') && rest.endsWith('"')) || (rest.startsWith("'") && rest.endsWith("'"))) {
+    rest = rest.slice(1, -1).trim();
+  }
+  return rest;
+}
+
+export function expandShellSegments(command) {
+  const out = [];
+  for (const seg of splitShellSegments(command)) {
+    const inner = unwrapRunLocked(seg);
+    if (inner !== null) {
+      if (inner) out.push(...splitShellSegments(inner));
+    } else {
+      out.push(seg);
+    }
+  }
+  return out;
+}
+
+export function hasShellWrite(segment) {
+  return WRITE_OP.test(segment.replace(SAFE_DEVNULL, ""));
+}
+
+export function stripLeadingEnv(segment) {
+  return segment.replace(LEADING_ENV, "").trim();
+}
+
 export function compilePatterns(patterns = []) {
   const compiled = [];
   for (const raw of patterns) {

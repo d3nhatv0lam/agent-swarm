@@ -7,6 +7,15 @@ subagent: true
 tools:
   - read_file
   - run_command
+readOnly: true
+commandAllowlist:
+  - '^git\s+(?:status|diff|log|show|grep|ls-files|rev-parse|branch)\b'
+  - '^(?:rg|grep|find|ls|dir|cat|head|tail|wc|pwd)\b'
+  - '^(?:Get-Content|Get-ChildItem|Select-String|Test-Path|Resolve-Path)\b'
+  - '^(?:npm|pnpm|yarn)\s+(?:npm\s+)?audit\b'
+  - '^dotnet\s+list\b.*--vulnerable\b'
+  - '^(?:pip-audit|cargo\s+audit|govulncheck)\b'
+  - '^node\s+--version\b'
 ---
 
 <!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: high | AGY_PIN: gemini-4-neon -->

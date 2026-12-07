@@ -10,6 +10,14 @@ tools:
   - write_file
   - run_command
   - manage_task
+readOnly: false
+mustNotTouch:
+  - 'tests/**'
+  - '**/*.test.*'
+  - '**/*.spec.*'
+  - 'docs/**'
+  - 'README.md'
+  - 'CHANGELOG.md'
 ---
 
 <!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: medium | AGY_PIN: gemini-4-neon -->

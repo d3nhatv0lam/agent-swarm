@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadState, resolveRole } from "../scripts/lib/state.mjs";
+import { fileURLToPath } from "node:url";
+import { loadRoleDefaults, loadState, resolveRole } from "../scripts/lib/state.mjs";
+
+const realBundle = fileURLToPath(new URL("..", import.meta.url));
 
 function repoWith(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-state-"));
@@ -61,4 +64,19 @@ test("resolveRole precedence: session > SWARM_ROLE > null", () => {
   assert.equal(resolveRole(state, "c1").role, "code-agent");
   assert.deepEqual(resolveRole(state, "other"), { owns: ["tests/**"], role: "test-agent" });
   assert.equal(resolveRole({ roles: {}, envRole: null }, "x"), null);
+});
+
+test("loadRoleDefaults hydrates readOnly and commandAllowlist from agents/*.md", (t) => {
+  const root = repoWith({
+    ".swarm/SHARED_MEMORY.md": "Status: ACTIVE\n",
+    ".swarm/roles.json": JSON.stringify({ sessions: { sSec: { role: "security-agent" }, sDoc: { role: "docs-agent" } } })
+  });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const s = loadState(root, { env: {}, bundleRoot: realBundle });
+  const sec = resolveRole(s, "sSec");
+  assert.equal(sec.readOnly, true);
+  assert.ok(Array.isArray(sec.commandAllowlist) && sec.commandAllowlist.length > 0);
+  const doc = resolveRole(s, "sDoc");
+  assert.deepEqual(doc.commandAllowlist, []);
+  assert.equal(loadRoleDefaults(null).orchestrator, undefined);
 });

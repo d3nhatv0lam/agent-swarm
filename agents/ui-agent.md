@@ -9,6 +9,15 @@ tools:
   - run_command
   - invoke_subagent
   - send_message
+readOnly: true
+commandAllowlist:
+  - '^git\s+(?:status|diff|log|show)\b'
+  - '^(?:rg|grep|find|ls|dir|cat|head|tail|curl)\b'
+  - '^(?:Get-Content|Get-ChildItem|Select-String|Invoke-WebRequest)\b'
+  - '^(?:npm|pnpm|yarn|bun)\s+(?:start|run\s+(?:dev|start|preview))\b'
+  - '^(?:npx|pnpx|bunx)\s+(?:vite|serve|http-server)\b'
+  - '^node\s+(?:--check|--version|[\w./\\-]+\.(?:m|c)?js)\b'
+  - '^python3?\s+-m\s+http\.server\b'
 ---
 
 <!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: medium | AGY_PIN: gemini-4-neon -->

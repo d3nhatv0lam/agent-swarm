@@ -17,6 +17,9 @@ tools:
   - ask_question
   - update_steps
   - update_focus
+readOnly: false
+owns:
+  - '.swarm/**'
 ---
 
 <!-- CAPABILITY_TIER: TIER_1_FRONTIER | CLAUDE: opus | CODEX_EFFORT: high | AGY_PIN: gemini-4-carbon -->

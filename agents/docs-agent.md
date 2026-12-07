@@ -8,6 +8,12 @@ tools:
   - read_file
   - edit_file
   - write_file
+readOnly: false
+commandAllowlist: []
+owns:
+  - 'README.md'
+  - 'CHANGELOG.md'
+  - 'docs/**'
 ---
 
 <!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: medium | AGY_PIN: gemini-4-neon -->

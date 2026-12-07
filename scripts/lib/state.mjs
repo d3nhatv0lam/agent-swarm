@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { EMPTY_PRESET_CONFIG, resolvePresetConfig } from "../detect-presets.mjs";
+import { loadAgents } from "./agents.mjs";
 
 const ACTIVE_LINE = /^.*\bStatus\b.*\bACTIVE\b/m;
 
@@ -32,6 +33,20 @@ function readJson(file) {
   }
 }
 
+export function loadRoleDefaults(bundleRoot) {
+  if (!bundleRoot) return {};
+  const agents = loadAgents(path.join(bundleRoot, "agents"));
+  const defaults = {};
+  for (const [name, a] of agents.entries()) {
+    const entry = { readOnly: a.readOnly };
+    if (a.commandAllowlist !== null) entry.commandAllowlist = a.commandAllowlist;
+    if (a.owns !== null) entry.owns = a.owns;
+    if (a.mustNotTouch !== null) entry.mustNotTouch = a.mustNotTouch;
+    defaults[name] = entry;
+  }
+  return defaults;
+}
+
 export function loadState(repoRoot, { env = process.env, bundleRoot = null } = {}) {
   const swarmDir = path.join(repoRoot, ".swarm");
   const memory = readText(path.join(swarmDir, "SHARED_MEMORY.md"));
@@ -43,6 +58,7 @@ export function loadState(repoRoot, { env = process.env, bundleRoot = null } = {
     bundleRoot,
     active,
     roles: readJson(path.join(swarmDir, "roles.json")) ?? {},
+    roleDefaults: loadRoleDefaults(bundleRoot),
     config,
     presets: active ? resolvePresetConfig(repoRoot, config, { presetsDir }) : EMPTY_PRESET_CONFIG,
     envRole: typeof env.SWARM_ROLE === "string" && env.SWARM_ROLE ? env.SWARM_ROLE : null
@@ -52,11 +68,16 @@ export function loadState(repoRoot, { env = process.env, bundleRoot = null } = {
 /** Registry entry for the session wins; otherwise SWARM_ROLE + its role defaults; otherwise null (unrestricted). */
 export function resolveRole(state, sessionId) {
   const bySession = sessionId ? state.roles?.sessions?.[sessionId] : undefined;
-  if (bySession) {
-    return bySession;
+  const roleName = bySession?.role ?? state.envRole ?? null;
+  if (!bySession && !roleName) {
+    return null;
   }
-  if (state.envRole) {
-    return { ...(state.roles?.roles?.[state.envRole] ?? {}), role: state.envRole };
-  }
-  return null;
+  const canonical = roleName ? state.roleDefaults?.[roleName] ?? {} : {};
+  const fromRolesMap = roleName ? state.roles?.roles?.[roleName] ?? {} : {};
+  return {
+    ...canonical,
+    ...fromRolesMap,
+    ...(bySession ?? {}),
+    ...(roleName ? { role: roleName } : {})
+  };
 }

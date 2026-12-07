@@ -1,8 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { evaluate, shellWritesProtected, splitShellSegments } from "../scripts/lib/policy-core.mjs";
+import { loadRoleDefaults } from "../scripts/lib/state.mjs";
 import { resolvePresetConfig } from "../scripts/detect-presets.mjs";
+
+const realDefaults = loadRoleDefaults(fileURLToPath(new URL("..", import.meta.url)));
 
 const repoRoot = path.resolve("/repo");
 const bundleRoot = path.join(repoRoot, ".agents", "plugins", "agent-swarm");
@@ -112,4 +116,42 @@ test("heavy commands from active presets require run-locked while ACTIVE", () =>
   const badRegex = { ...withPresets, presets: { serialize: true, heavyPatterns: ["[invalid("] } };
   assert.equal(run("npm test", badRegex).verdict, "pass");
   assert.deepEqual(splitShellSegments("a && \"b && c\" ; d | e"), ["a", "\"b && c\"", "d", "e"]);
+});
+
+test("read-only and restricted roles enforce commandAllowlist while unregistered sessions pass", () => {
+  const withRoles = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        sec: { role: "security-agent" },
+        doc: { role: "docs-agent" },
+        ui: { role: "ui-agent" },
+        exec: { role: "fast-executor" },
+        code: { role: "code-agent" }
+      }
+    }
+  };
+  const asRole = (sessionId, cmd, st = withRoles) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, st);
+
+  for (const okCmd of ["git diff HEAD", "git status --short", "npm audit --json", "dotnet list package --vulnerable", "rg password src"]) {
+    assert.equal(asRole("sec", okCmd).verdict, "pass", okCmd);
+  }
+  for (const badCmd of [
+    "rm -rf src",
+    "git diff > src/leak.txt",
+    "git status && Remove-Item src/a.js",
+    "node -e \"require('fs').writeFileSync('a','b')\"",
+    "git commit -m 'sneak'"
+  ]) {
+    assert.equal(asRole("sec", badCmd).verdict, "deny", badCmd);
+  }
+
+  assert.equal(asRole("doc", "git status").verdict, "deny");
+  assert.equal(asRole("ui", "node src/server.mjs").verdict, "pass");
+  assert.equal(asRole("ui", "node -e \"process.exit(0)\"").verdict, "deny");
+  assert.equal(asRole("exec", "node scripts/run-locked.mjs -- npm run lint").verdict, "pass");
+  assert.equal(asRole("exec", "node scripts/run-locked.mjs -- rm -rf src").verdict, "deny");
+  assert.equal(asRole("code", "node -e \"console.log(1)\"").verdict, "pass");
+  assert.equal(asRole("human-main-session", "rm -rf tmp-dir").verdict, "pass");
 });

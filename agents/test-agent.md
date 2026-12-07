@@ -10,6 +10,11 @@ tools:
   - write_file
   - run_command
   - manage_task
+readOnly: false
+owns:
+  - 'tests/**'
+  - '**/*.test.*'
+  - '**/*.spec.*'
 ---
 
 <!-- CAPABILITY_TIER: TIER_2_SPECIALIST | CLAUDE: sonnet | CODEX_EFFORT: medium | AGY_PIN: gemini-4-neon -->

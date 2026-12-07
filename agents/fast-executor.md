@@ -7,6 +7,16 @@ subagent: true
 tools:
   - read_file
   - run_command
+readOnly: true
+commandAllowlist:
+  - '^git\s+(?:status|diff|log|show)\b'
+  - '^node\s+(?:--check|--test|--version)\b'
+  - '^(?:npm|pnpm|yarn|bun)\s+(?:test|run\s+(?:lint|build|test|check|typecheck|format:check))\b'
+  - '^(?:npx|pnpx|bunx)\s+(?:eslint|prettier\s+--check|tsc|vitest|jest)\b'
+  - '^dotnet\s+(?:build|test|format\s+--verify-no-changes)\b'
+  - '^(?:ruff\s+check|pytest|mypy|flake8|cargo\s+(?:check|test|clippy)|go\s+(?:build|test|vet)|golangci-lint\s+run)\b'
+  - '^(?:(?:\./)?mvn(?:w)?(?:\.cmd)?|(?:\./)?gradle(?:w)?(?:\.bat)?)\s+(?:test|check|compile|verify)\b'
+  - '^(?:rg|grep|head|tail|cat|Get-Content|Select-String)\b'
 ---
 
 <!-- CAPABILITY_TIER: TIER_3_FAST_CHEAP | CLAUDE: haiku | CODEX_EFFORT: low | AGY_PIN: gemini-4-hydrogen | BYOK: deepseek/deepseek-chat,moonshotai/kimi-k2-turbo -->
