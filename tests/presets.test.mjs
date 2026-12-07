@@ -91,4 +91,9 @@ test("CLI --write creates .swarm/swarm.config.json and loadState reads active pr
   const state = loadState(root, { env: {} });
   assert.deepEqual(state.presets.presets, ["rust"]);
   assert.equal(state.presets.serialize, true);
+
+  const edited = { ...written, presets: ["rust", "node"] };
+  fs.writeFileSync(path.join(root, ".swarm", "swarm.config.json"), JSON.stringify(edited));
+  const afterEdit = loadState(root, { env: {} });
+  assert.ok(afterEdit.presets.heavyPatterns.some((p) => p.includes("npm")), "hand-editing presets picks up node patterns");
 });

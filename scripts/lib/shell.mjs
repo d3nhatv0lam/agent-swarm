@@ -6,22 +6,28 @@
 export const WRITE_OP =
   /(>|\b(rm|rmdir|del|erase|mv|move|cp|copy|tee|touch|truncate|ren|rename|Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|ri|mi|ci|sc|ac)\b|\bsed\s+-i\b|\bgit\s+(rm|mv|restore|checkout)\b|WriteAllText|writeFileSync|unlinkSync)/i;
 
-export const RUN_LOCKED_PREFIX =
-  /^\s*(?:[A-Za-z_]\w*=\S+\s+)*["']?(?:[^\s"']*[/\\])?node(?:\.exe)?["']?\s+(?:--[\w-]+(?:=\S+)?\s+)*["']?[^\s"']*run-locked\.mjs["']?\b/i;
+const NODE_BIN = `(?:"[^"]*[/\\\\]node(?:\\.exe)?"|'[^']*[/\\\\]node(?:\\.exe)?'|(?:[^\\s"']*[/\\\\])?node(?:\\.exe)?)`;
+const LOCK_SCRIPT = `(?:"[^"]*run-locked\\.mjs"|'[^']*run-locked\\.mjs'|[^\\s"']*run-locked\\.mjs)`;
+export const RUN_LOCKED_PREFIX = new RegExp(
+  `^\\s*(?:[A-Za-z_]\\w*=\\S+\\s+)*${NODE_BIN}(?=\\s)\\s+(?:--[\\w-]+(?:=\\S+)?\\s+)*${LOCK_SCRIPT}(?=\\s|$)`,
+  "i"
+);
 
 const SHELL_LAUNCHER =
-  /^\s*["']?(?:[^\s"']*[/\\])?(?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?["']?\s+(?:-(?:[a-zA-Z]+|Command|EncodedCommand)\s+|\/[dDsScC]\s+)+/i;
+  /^\s*(?:"[^"]*[/\\](?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?"|'[^']*[/\\](?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?'|(?:[^\s"']*[/\\])?(?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?)\s+(?:-(?:[a-zA-Z]+|Command|EncodedCommand)\s+|\/[dDsScC]\s+)+/i;
 
-export function stripShellLauncher(text) {
-  const stripped = text.replace(SHELL_LAUNCHER, "").trim();
-  if (stripped !== text.trim() && ((stripped.startsWith('"') && stripped.endsWith('"')) || (stripped.startsWith("'") && stripped.endsWith("'")))) {
-    return stripped.slice(1, -1).trim();
+export function unquoteWhole(text) {
+  const s = text.trim();
+  const q = s[0];
+  if ((q !== '"' && q !== "'") || s[s.length - 1] !== q || s.length < 2) return null;
+  for (let i = 1; i < s.length - 1; i++) {
+    if (q === '"' && s[i] === "\\" && s[i + 1] === '"') { i++; continue; }
+    if (s[i] === q) return null;
   }
-  return stripped;
+  return s.slice(1, -1);
 }
 
-export function splitShellSegments(command) {
-  const source = stripShellLauncher(command);
+function splitRawSegments(source) {
   const segments = [];
   let cur = "";
   let quote = null;
@@ -29,11 +35,8 @@ export function splitShellSegments(command) {
     const ch = source[i];
     if (quote) {
       cur += ch;
-      if (quote === '"' && ch === "\\" && source[i + 1] === '"') {
-        cur += source[++i];
-      } else if (ch === quote) {
-        quote = null;
-      }
+      if (quote === '"' && ch === "\\" && source[i + 1] === '"') cur += source[++i];
+      else if (ch === quote) quote = null;
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -41,18 +44,38 @@ export function splitShellSegments(command) {
       cur += ch;
     } else if (ch === ";" || ch === "\n" || ch === "|") {
       if (source[i + 1] === "|") i++;
-      if (cur.trim()) segments.push(stripShellLauncher(cur.trim()));
+      if (cur.trim()) segments.push(cur.trim());
       cur = "";
-    } else if (ch === "&" && source[i + 1] === "&") {
-      i++;
-      if (cur.trim()) segments.push(stripShellLauncher(cur.trim()));
+    } else if (ch === "&") {
+      if (source[i + 1] === "&") {
+        i++;
+      } else if (source[i - 1] === ">" || source[i + 1] === ">") {
+        cur += ch;
+        continue;
+      }
+      if (cur.trim()) segments.push(cur.trim());
       cur = "";
     } else {
       cur += ch;
     }
   }
-  if (cur.trim()) segments.push(stripShellLauncher(cur.trim()));
-  return segments.filter(Boolean);
+  if (cur.trim()) segments.push(cur.trim());
+  return segments;
+}
+
+export function splitShellSegments(command) {
+  const out = [];
+  for (const seg of splitRawSegments(command)) {
+    if (!SHELL_LAUNCHER.test(seg)) {
+      out.push(seg);
+      continue;
+    }
+    const rest = seg.replace(SHELL_LAUNCHER, "").trim();
+    const inner = unquoteWhole(rest);
+    if (inner !== null) out.push(...splitShellSegments(inner));
+    else if (rest) out.push(rest);
+  }
+  return out;
 }
 
 const SAFE_DEVNULL = /\b[12]?>\s*(?:\/dev\/null|\$null|nul)\b/gi;
@@ -62,8 +85,8 @@ const RUN_LOCKED_OPTS = new Set(["--lock", "--repo", "--wait", "--role", "--harn
 export function unwrapRunLocked(seg) {
   const m = seg.match(RUN_LOCKED_PREFIX);
   if (!m) return null;
-  let rest = seg.slice(m[0].length).trim();
-  const tokens = rest.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+  const rest = seg.slice(m[0].length).trim();
+  const tokens = rest.match(/(?:"(?:\\"|[^"])*"|'[^']*'|[^\s"']+)+/g) ?? [];
   let i = 0;
   while (i < tokens.length) {
     if (tokens[i] === "--") { i++; break; }
@@ -71,11 +94,8 @@ export function unwrapRunLocked(seg) {
     if (tokens[i].startsWith("-")) { i++; continue; }
     break;
   }
-  rest = tokens.slice(i).join(" ").trim();
-  if ((rest.startsWith('"') && rest.endsWith('"')) || (rest.startsWith("'") && rest.endsWith("'"))) {
-    rest = rest.slice(1, -1).trim();
-  }
-  return rest;
+  const joined = tokens.slice(i).join(" ").trim();
+  return unquoteWhole(joined) ?? joined;
 }
 
 export function expandShellSegments(command) {
@@ -95,6 +115,29 @@ export function hasShellWrite(segment) {
   return WRITE_OP.test(segment.replace(SAFE_DEVNULL, ""));
 }
 
+export function hasCommandSubstitution(segment) {
+  let quote = null;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (quote === '"' && ch === "\\" && (segment[i + 1] === '"' || segment[i + 1] === "\\" || segment[i + 1] === "$" || segment[i + 1] === "`")) {
+      i++;
+      continue;
+    }
+    if (!quote && (ch === "'" || ch === '"')) {
+      quote = ch;
+    } else if (quote === '"' && ch === '"') {
+      quote = null;
+    } else if (ch === "`" || (ch === "$" && segment[i + 1] === "(")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function stripLeadingEnv(segment) {
   return segment.replace(LEADING_ENV, "").trim();
 }
@@ -103,9 +146,7 @@ export function compilePatterns(patterns = []) {
   const compiled = [];
   for (const raw of patterns) {
     if (typeof raw !== "string") continue;
-    try {
-      compiled.push(new RegExp(raw, "i"));
-    } catch {}
+    try { compiled.push(new RegExp(raw, "i")); } catch {}
   }
   return compiled;
 }

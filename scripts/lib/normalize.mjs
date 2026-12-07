@@ -64,7 +64,7 @@ function fromAgy(p) {
 function fromClaude(p, env) {
   const name = String(p?.tool_name ?? "");
   const input = p?.tool_input ?? {};
-  const cwd = str(p?.cwd) ?? process.cwd();
+  const cwd = str(p?.cwd) ?? str(env.CLAUDE_PROJECT_DIR) ?? process.cwd();
   const key = CLAUDE_FILE_KEYS[name];
   return {
     harness: "claude",

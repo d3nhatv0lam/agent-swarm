@@ -15,24 +15,22 @@ export const LOCK_BUSY_EXIT = 73;
 
 export function isPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === "EPERM";
-  }
+  try { process.kill(pid, 0); return true; } catch (err) { return err?.code === "EPERM"; }
+}
+
+function isFreshFile(lockPath) {
+  try { return Date.now() - fs.statSync(lockPath).mtimeMs < FRESH_WRITE_MS; } catch { return false; }
 }
 
 function readLock(lockPath) {
   try {
     const raw = fs.readFileSync(lockPath, "utf8");
-    if (!raw.trim()) {
-      return Date.now() - fs.statSync(lockPath).mtimeMs < FRESH_WRITE_MS ? { initializing: true } : { corrupt: true };
-    }
+    if (!raw.trim()) return isFreshFile(lockPath) ? { initializing: true } : { corrupt: true };
     const parsed = JSON.parse(raw);
     return typeof parsed === "object" && parsed !== null ? parsed : { corrupt: true };
   } catch (err) {
-    return err?.code === "ENOENT" ? null : { corrupt: true };
+    if (err?.code === "ENOENT") return null;
+    return isFreshFile(lockPath) ? { initializing: true } : { corrupt: true };
   }
 }
 
@@ -91,6 +89,9 @@ export function releaseLock(lockPath, ownerPid = process.pid) {
 function isWinBatch(bin) {
   if (process.platform !== "win32" || /\.[a-z0-9]+$/i.test(bin)) {
     return /\.(cmd|bat)$/i.test(bin);
+  }
+  if (bin.includes("/") || bin.includes("\\")) {
+    return !fs.existsSync(`${bin}.exe`) && (fs.existsSync(`${bin}.cmd`) || fs.existsSync(`${bin}.bat`));
   }
   for (const dir of (process.env.PATH ?? "").split(path.delimiter).filter(Boolean)) {
     if (fs.existsSync(path.join(dir, `${bin}.exe`))) return false;
@@ -171,6 +172,6 @@ export async function runCli(argv = process.argv.slice(2)) {
   });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
   runCli().then((code) => { process.exitCode = code; });
 }

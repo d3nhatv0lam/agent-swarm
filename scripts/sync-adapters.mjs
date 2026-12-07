@@ -33,8 +33,8 @@ function readJsonOrEmpty(file, label) {
   }
 }
 
-export function hookCommandFor(outDir, scriptName) {
-  const absScript = path.join(BUNDLE_ROOT, "scripts", scriptName);
+export function hookCommandFor(outDir, scriptName, bundleRoot = BUNDLE_ROOT) {
+  const absScript = path.join(bundleRoot, "scripts", scriptName);
   const rel = relativeTo(absScript, outDir);
   const target = rel !== null && rel !== "" ? rel : toPosix(absScript);
   return /\s/.test(target) ? `node "${target}"` : `node ${target}`;
@@ -90,14 +90,14 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
       const claudeModel = resolveHarnessModel(modelsCfg, swarmCfg, agent, "claude") || "sonnet";
       const mappedTools = [...new Set(agent.tools.flatMap((t) => CLAUDE_TOOL_MAP[t] ?? []))];
       const body = agent.body.replace(/\binvoke_subagent\b/g, "Task");
-      const lines = ["---", `name: ${agent.name}`, `description: ${agent.description}`, `model: ${claudeModel}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
+      const lines = ["---", `name: ${agent.name}`, `description: ${JSON.stringify(agent.description)}`, `model: ${claudeModel}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
       fs.writeFileSync(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), "utf8");
     }
     const settingsPath = path.join(outDir, ".claude", "settings.json");
     const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
     const merged = mergePreToolUseHook(current, "hook-claude.mjs", {
       matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
-      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs"), timeout: 10 }]
+      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs", bundleRoot), timeout: 10 }]
     });
     fs.writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
     return { agentsDir: agentsOut, hookConfig: settingsPath };
@@ -123,8 +123,8 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
     const hooksPath = path.join(outDir, ".codex", "hooks.json");
     const currentHooks = readJsonOrEmpty(hooksPath, ".codex/hooks.json");
     const mergedHooks = mergePreToolUseHook(currentHooks, "hook-codex.mjs", {
-      matcher: "Bash|shell|local_shell|exec_command|apply_patch",
-      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-codex.mjs"), timeout: 10 }]
+      matcher: "Bash|shell|local_shell|exec_command|container\\.exec|apply_patch",
+      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-codex.mjs", bundleRoot), timeout: 10 }]
     });
     fs.writeFileSync(hooksPath, `${JSON.stringify(mergedHooks, null, 2)}\n`, "utf8");
     return {
@@ -161,7 +161,7 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
   throw new Error(`Unsupported --target "${target}". Expected: claude | codex${experimental ? " | byok" : ""}`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
   const args = process.argv.slice(2);
   const getArg = (flag, fallback) => { const i = args.indexOf(flag); return i !== -1 && args[i + 1] ? args[i + 1] : fallback; };
   const target = getArg("--target", "");

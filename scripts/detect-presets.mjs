@@ -140,14 +140,20 @@ export function runCli(argv = process.argv.slice(2)) {
     existing = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
   } catch {}
   const resolved = resolvePresetConfig(repoRoot, existing);
-  const merged = { ...existing, ...resolved };
+  const persisted = {
+    ...existing,
+    presets: resolved.presets,
+    serialize: resolved.serialize,
+    safeFlags: resolved.safeFlags,
+    uiGlobs: resolved.uiGlobs
+  };
   if (write) {
     fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
-    fs.writeFileSync(cfgPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+    fs.writeFileSync(cfgPath, `${JSON.stringify(persisted, null, 2)}\n`, "utf8");
   }
-  process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ ...persisted, heavyPatterns: resolved.heavyPatterns }, null, 2)}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
   runCli();
 }

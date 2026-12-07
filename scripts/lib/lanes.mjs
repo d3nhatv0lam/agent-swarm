@@ -4,7 +4,7 @@
  */
 
 import { matchesAny, relativeTo, toPosix } from "./glob.mjs";
-import { WRITE_OP } from "./shell.mjs";
+import { expandShellSegments, hasShellWrite } from "./shell.mjs";
 
 /** Files whose modification would disable enforcement. Repo-relative, POSIX. */
 export const HOOK_CONFIG_FILES = [
@@ -42,17 +42,21 @@ function protectedTokens(state) {
 }
 
 export function shellWritesProtected(command, state) {
-  if (!WRITE_OP.test(command)) return false;
-  const haystack = toPosix(command).toLowerCase();
-  return protectedTokens(state).some((t) => haystack.includes(t));
+  const tokens = protectedTokens(state);
+  return expandShellSegments(command).some((seg) => {
+    if (!hasShellWrite(seg)) return false;
+    const haystack = toPosix(seg).toLowerCase();
+    return tokens.some((t) => haystack.includes(t));
+  });
 }
 
 export function shellWritesStateFiles(command, roleEntry) {
-  if (!roleEntry || roleEntry.role === "orchestrator" || !WRITE_OP.test(command)) {
-    return false;
-  }
-  const haystack = toPosix(command).toLowerCase();
-  return ORCHESTRATOR_STATE_FILES.some((f) => haystack.includes(f));
+  if (!roleEntry || roleEntry.role === "orchestrator") return false;
+  return expandShellSegments(command).some((seg) => {
+    if (!hasShellWrite(seg)) return false;
+    const haystack = toPosix(seg).toLowerCase();
+    return ORCHESTRATOR_STATE_FILES.some((f) => haystack.includes(f));
+  });
 }
 
 export function checkLaneEdits(editPaths, state, roleEntry) {

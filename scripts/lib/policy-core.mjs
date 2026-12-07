@@ -8,7 +8,7 @@
 
 import { resolveRole } from "./state.mjs";
 import { HOOK_CONFIG_FILES, checkLaneEdits, isProtectedPath, shellWritesProtected, shellWritesStateFiles } from "./lanes.mjs";
-import { RUN_LOCKED_PREFIX, compilePatterns, expandShellSegments, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
+import { RUN_LOCKED_PREFIX, compilePatterns, expandShellSegments, hasCommandSubstitution, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
 
 export { HOOK_CONFIG_FILES, shellWritesProtected, splitShellSegments };
 
@@ -70,6 +70,9 @@ function checkRoleCommands(commands, roleEntry) {
 
   for (const cmd of commands) {
     for (const seg of expandShellSegments(cmd)) {
+      if ((roleEntry.readOnly || allow) && hasCommandSubstitution(seg)) {
+        return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${seg}).`;
+      }
       if (roleEntry.readOnly && hasShellWrite(seg)) {
         return `[Law #2] Read-only role "${roleEntry.role}" cannot run mutating shell command (${seg}).`;
       }
