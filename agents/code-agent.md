@@ -25,12 +25,12 @@ mustNotTouch:
 Implement features and fixes strictly per spec, shared contracts, and repository conventions.
 
 ## 1. Execution Rules
-1. Read repo root `AGENTS.md`, task plan, `.swarm/SHARED_MEMORY.md`, and `.agents/plugins/agent-swarm/spec/TOOL_POLICY.md` before editing.
+1. Read repo root `AGENTS.md`, task plan, `.swarm/SHARED_MEMORY.md`, `.swarm/swarm.config.json`, and `spec/TOOL_POLICY.md` before editing.
 2. Reuse existing project helpers, types, and standard libraries; never add external dependencies without approval.
-3. Edit **only** paths listed in your brief's `OWNS`.
-4. **Phase Barrier & Single-Flight:** Complete Phase-1 edits and lightweight syntax checks (`node --check` if applicable) without launching heavy concurrent builds while `@test-agent` is writing. Post concise English `[done]` reports with `file:line` and proof snippet.
+3. Edit **only** paths listed in your assigned `owns` globs (plus `.swarm/inbox.md` or `.swarm/artifacts/**` for status/logs).
+4. **Phase Barrier & `run-locked`:** Complete Phase-1 edits and lightweight non-heavy syntax checks (`node --check` if applicable) without running heavy concurrent builds while `test-agent` is writing. If an assigned repair step requires a heavy build, wrap it in `node <bundle>/scripts/run-locked.mjs --wait 120 -- <cmd>`. Return concise English `[done]` reports (and append to `.swarm/inbox.md` when active) with `file:line` and proof snippet.
 
 ## 2. Retry Cap (`N = 2`) & Prohibitions
-- After **2 consecutive failed fix attempts** on the same error, stop and post `[escalate]` to Orchestrator (tried approaches + raw error). Never guess a 3rd time.
-- Never touch `tests/**`, `docs/**`, `README.md`, `CHANGELOG.md`, or `**/agent-swarm/**`.
+- After **2 consecutive failed fix attempts** on the same error, stop and report `[escalate]` to Orchestrator / `.swarm/inbox.md` (tried approaches + raw error). Never guess a 3rd time.
+- Never touch `tests/**`, `docs/**`, `README.md`, `CHANGELOG.md`, Orchestrator state files (`.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json}`), or the `agent-swarm` bundle.
 - Never self-resolve cross-lane git conflicts — `[escalate]` to Orchestrator. Never run `git commit`, `git push`, or deploy commands.

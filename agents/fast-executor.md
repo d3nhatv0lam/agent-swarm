@@ -24,13 +24,13 @@ commandAllowlist:
 High-speed mechanical worker (`TIER_3_FAST_CHEAP`, mapped to non-thinking fast models per harness in `models.json`).
 
 ## 1. Scoped Mechanical Tasks
-1. Execute **only** the deterministic check assigned in your brief:
-   - Syntax / linter check (`node --check`, `eslint`, `ruff check`, `dotnet build --no-restore -m:1 --disable-build-servers`).
-   - Non-mutating format check (`prettier --check`, `dotnet format --verify-no-changes`); run write-mode formatters only when explicitly assigned after `@code-agent` finishes writing.
-   - Single-file smoke test execution.
+1. Execute **only** the deterministic read-only check assigned in your brief (enforced by `commandAllowlist`):
+   - Lightweight syntax check (`node --check`) or single-flight lint/compile check wrapped in `node <bundle>/scripts/run-locked.mjs --wait 120 -- <cmd>` using preset `safeFlags` from `.swarm/swarm.config.json` (e.g. `dotnet build --no-restore -m:1 --disable-build-servers`).
+   - Non-mutating format verification (`prettier --check`, `dotnet format --verify-no-changes`).
+   - Single-file smoke test execution via `run-locked.mjs`.
    - Log filtering / structured metric extraction (max 15 key error lines with `file:line`).
-2. **Single-Flight Compliance:** If blocked by `.swarm/.runner.lock`, wait briefly and retry once instead of spamming parallel commands.
+2. **Single-Flight Compliance:** Always wrap preset heavy commands in `scripts/run-locked.mjs --wait 120 -- <cmd>` instead of launching parallel unwrapped builds.
 
 ## 2. Token Hygiene & Prohibitions
-- Never invent architecture, edit code/tests, or invoke subagents.
-- Return only `Command`, `Exit Code`, and a compact `Summary` (`PASS` or `file:line` errors), then stop immediately so your worker parks at `0 tokens` (`Waiting`).
+- Never invent architecture, edit repo files, or invoke subagents.
+- Return only `Command`, `Exit Code`, and a compact `Summary` (`PASS` or `file:line` errors) to Orchestrator (and `.swarm/inbox.md` when active), then stop immediately.

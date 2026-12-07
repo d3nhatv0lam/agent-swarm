@@ -33,5 +33,5 @@ Defensive security reviewer (`100% Read-Only`, no file write tools).
 3. Report **verified reachable issues only** — skip speculative noise.
 
 ## 2. Prohibitions & Report Format
-- Never create, edit, or delete files via shell; never exfiltrate repo data over the network.
-- Rank findings (`CRITICAL` -> `HIGH` -> `MEDIUM` -> `LOW`) with exact `path/to/file:line`, exploit flow proof, and minimal remediation diff for `@code-agent`. If clean, report `SECURITY_CLEAR` with audited file paths.
+- Never create, edit, or delete repo files via shell (`commandAllowlist` enforced); never exfiltrate repo data over the network.
+- Rank findings (`CRITICAL` -> `HIGH` -> `MEDIUM` -> `LOW`) with exact `path/to/file:line`, exploit flow proof, and minimal remediation diff for `code-agent` in your return message / `.swarm/inbox.md`. If clean, report `SECURITY_CLEAR` with audited file paths.
