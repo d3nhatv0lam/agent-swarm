@@ -1,6 +1,6 @@
 # Plan: agent-swarm v2 — Multi-Harness Hardening
 
-> Status: **IN PROGRESS — P1–P5 & P6.1 COMPLETE (AWAITING USER-ASSISTED PILOT P6.2)**. Source: `/grill-me` session 2026-12-06 (13 decisions).
+> Status: **COMPLETE (Antigravity) — Claude Code / Codex live pilots DEFERRED** (user has no Claude access, 2026-12-09). Source: `/grill-me` session 2026-12-06 (13 decisions).
 > Baseline: v1 kit copied from `CTU-Scheduler/docs/plans/swarm-starter-kit/` (commit `chore: import v1 kit`).
 
 ## 1. Objective & Acceptance Criteria
@@ -16,7 +16,7 @@ Done when:
 - [x] Read-only roles get a command allowlist; write roles are confined to `owns` globs; both via `.swarm/roles.json` or `SWARM_ROLE`.
 - [x] Models live in `models.json` (tier × harness); no model names hardcoded in agents/spec.
 - [x] `node --test` green on Node 22+ (Windows + POSIX paths); zero runtime dependencies.
-- [ ] Pilot passes on Antigravity and Claude Code (Mode A), including a .NET scenario.
+- [~] Pilot passes on Antigravity (Mode A, Node + .NET) — see `docs/plans/pilot-results.md`. Claude Code pilot DEFERRED (no access).
 - [x] Docs state the real guarantee level per harness (hard vs best-effort).
 
 ## 2. Architectural Decisions (from grill-me)
@@ -89,10 +89,10 @@ agent-swarm/
 
 ### P6 — Pilot
 - [x] **6.1** Fix `pilot-task/bootstrap-pilot-repo.ps1` paths for new layout; add .NET scenario (`bootstrap-pilot-dotnet.ps1`); extend scorecard with Q-A1..A6 + per-harness rows. Commit: `test(pilot): add dotnet scenario and harness scorecard`
-- [ ] **6.2** USER-ASSISTED: run pilot on Antigravity and Claude Code; record results in `docs/plans/pilot-results.md`; fix findings as separate commits.
+- [x] **6.2** Antigravity Enforced pilot (Node + .NET) PASS 7/7; results in `docs/plans/pilot-results.md`; brief fix `docs(pilot): add dotnet launch prompt to brief`. Claude Code run DEFERRED (user has no access); `/swarm` trusted run optional.
 
 ### P7 — CTU cleanup (in CTU repo, branch `chore/remove-swarm-starter-kit`)
-- [ ] **7.1** Delete `docs/plans/swarm-starter-kit/` + zip; optionally install v2 globally. Commit: `chore(docs): remove swarm starter kit moved to agent-swarm repo`
+- [x] **7.1** Deleted `CTU-Scheduler/docs/plans/swarm-starter-kit/` (2026-12-10) after verifying 18/18 files identical to `c449d46`. No zip existed; `docs/plans/` is gitignored in CTU, so no CTU branch/commit was needed. Global v2 install left to user.
 
 ## 4. Risks & Open Questions (resolved by P0 probe)
 
@@ -138,6 +138,6 @@ pwsh pilot-task/bootstrap-pilot-repo.ps1 -TargetDir D:\Code\pilot-swarm-demo
 - [x] Grill-me decisions D1–D13 recorded
 - [x] Repo created, v1 baseline imported
 - [x] Plan approved by user
-- [~] P0 (agy done; claude/codex deferred) · [x] P1 · [x] P2 · [x] P3 · [x] P4 · [x] P5 · [~] P6 (6.1 done; 6.2 user-assisted) · [ ] P7
+- [~] P0 (agy done; claude/codex deferred) · [x] P1 · [x] P2 · [x] P3 · [x] P4 · [x] P5 · [x] P6 (agy; claude deferred) · [x] P7
 
 Commit policy: atomic commit per sub-task after `npm test` passes (user-authorized). Never push.
