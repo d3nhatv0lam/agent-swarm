@@ -26,6 +26,11 @@ pwsh ./pilot-task/bootstrap-pilot-dotnet.ps1 -TargetDir "D:\Code\pilot-swarm-dot
   ```text
   Execute the plan in docs/plans/2026-12-07-upgrade-v020.md using enforced agent-swarm subagents
   ```
+- **Antigravity — Enforced Mode, `.NET` scenario (Scenario B uses its own plan file):**
+  ```text
+  Execute docs/plans/2026-12-07-dotnet-pilot.md using enforced agent-swarm subagents
+  ```
+  *(For every other harness/mode below, substitute `docs/plans/2026-12-07-dotnet-pilot.md` when running Scenario B.)*
 - **Antigravity — Trusted Mode (`/swarm`, Optional UI Board):**
   ```text
   /swarm Execute the plan in docs/plans/2026-12-07-upgrade-v020.md
