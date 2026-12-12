@@ -12,6 +12,12 @@
       "codex": { "model": null, "effort": "medium" },
       "byok": "google/gemini-4-neon"
     },
+    "TIER_2_REVIEWER": {
+      "agy": { "subagentModel": "flash", "swarmPin": "gemini-4-carbon" },
+      "claude": "opus",
+      "codex": { "model": null, "effort": "high" },
+      "byok": "google/gemini-4-carbon"
+    },
     "TIER_3_FAST_CHEAP": {
       "agy": { "subagentModel": "flash", "swarmPin": "gemini-4-hydrogen" },
       "claude": "haiku",

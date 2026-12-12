@@ -159,3 +159,28 @@ test("byok: gated behind --experimental and rejects slow reasoning models", (t) 
   assert.equal(data.roles["fast-executor"].model, "moonshotai/kimi-k2-turbo");
   assert.equal(data.dataPolicy.requireZeroDataRetention, true);
 });
+
+test("reviewer/specialist override collision warns on stderr without blocking export", (t) => {
+  for (const [target, override, extraArgs] of [
+    ["claude", { TIER_2_REVIEWER: { claude: "sonnet" } }, []],
+    ["codex", { TIER_2_REVIEWER: { codex: { effort: "medium" } } }, []],
+    ["byok", { TIER_2_REVIEWER: { byok: "google/gemini-4-neon" } }, ["--experimental"]]
+  ]) {
+    const outDir = tempOut(t);
+    fs.mkdirSync(path.join(outDir, ".swarm"), { recursive: true });
+    fs.writeFileSync(path.join(outDir, ".swarm", "swarm.config.json"), JSON.stringify({ models: { tiers: override } }));
+
+    const res = exportAdapters({ target, outDir, experimental: extraArgs.includes("--experimental") });
+    assert.ok(res.warnings.length >= 1, `${target} should emit collision warning`);
+    assert.ok(
+      res.warnings.some((w) => /Warning.*TIER_2_REVIEWER.*TIER_2_SPECIALIST/.test(w)),
+      `${target} warning should cite reviewer/specialist collision`
+    );
+
+    const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", target, "--out", outDir, ...extraArgs], {
+      encoding: "utf8"
+    });
+    assert.equal(r.status, 0, `${target} collision must warn, not block: ${r.stderr}`);
+    assert.match(r.stderr, /Warning.*TIER_2_REVIEWER.*TIER_2_SPECIALIST/);
+  }
+});
