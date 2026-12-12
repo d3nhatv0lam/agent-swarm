@@ -11,11 +11,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ACTIVE_LINE, CLOSED_LINE, SOURCE_PLAN_LINE, extractSourcePlan, resolveRole } from "./state.mjs";
-import { relativeTo } from "./glob.mjs";
 import {
   HOOK_CONFIG_FILES,
   checkLaneEdits,
   checkReviewEdits,
+  effectiveRepoRels,
+  inspectShellSwarmWrites,
   isProtectedPath,
   shellWritesProtected,
   shellWritesReviews,
@@ -222,27 +223,39 @@ function validateSwarmClose(state, currentMemory, nextMemory) {
   return null;
 }
 
+function commandEntriesFor(ctx, state) {
+  if (Array.isArray(ctx.commandEntries) && ctx.commandEntries.length === ctx.commands.length) {
+    return ctx.commandEntries;
+  }
+  const fallbackCwd = ctx.cwd ?? state.repoRoot;
+  return ctx.commands.map((command) => ({ command, cwd: fallbackCwd }));
+}
+
+function isSharedMemoryPath(absPath, repoRoot) {
+  return effectiveRepoRels(absPath, repoRoot).rels.some((r) => r.toLowerCase() === ".swarm/shared_memory.md");
+}
+
 function checkSharedMemoryGate(ctx, state) {
-  const isSharedMemory = (p) => relativeTo(p, state.repoRoot)?.toLowerCase() === ".swarm/shared_memory.md";
+  const isSharedMemory = (p) => isSharedMemoryPath(p, state.repoRoot);
 
-  for (const cmd of ctx.commands) {
-    for (const seg of expandShellSegments(cmd)) {
-      if (hasShellWrite(seg) && /\bshared_memory\.md\b/i.test(seg)) {
-        if (/\bCLOSED\b/.test(seg) || (state.active && !/\bACTIVE\b/.test(seg))) {
-          return "[CLOSE_BLOCKED] Cannot verify review gate for shell write to .swarm/SHARED_MEMORY.md; run check-close and use a full write.";
-        }
-        return "[PLAN_NOT_READY] Cannot verify plan readiness for shell write to .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
+  for (const entry of commandEntriesFor(ctx, state)) {
+    const hits = inspectShellSwarmWrites(entry.command, { cwd: entry.cwd, repoRoot: state.repoRoot });
+    if (hits.swarmDir) {
+      return state.active
+        ? "[CLOSE_BLOCKED] [Law #2] Shell command cannot delete or move .swarm while the swarm is active; run check-close and use a full write."
+        : "[PLAN_NOT_READY] Cannot mutate .swarm directory directly via shell before activation; run check-plan and use a full write.";
+    }
+    if (hits.sharedMemory) {
+      const mentionsClosed = hits.segments.some((s) => /\bCLOSED\b/.test(s));
+      const mentionsActive = hits.segments.some((s) => /\bACTIVE\b/.test(s));
+      if (mentionsClosed || (state.active && !mentionsActive)) {
+        return "[CLOSE_BLOCKED] Cannot verify review gate for shell write to .swarm/SHARED_MEMORY.md; run check-close and use a full write.";
       }
+      return "[PLAN_NOT_READY] Cannot verify plan readiness for shell write to .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
     }
   }
 
-  const memChanges = Array.isArray(ctx.fileChanges) ? ctx.fileChanges.filter((c) => isSharedMemory(c.path)) : null;
-  if (memChanges === null) {
-    if (!state.active && ctx.editPaths.some(isSharedMemory)) {
-      return "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
-    }
-    return null;
-  }
+  const memChanges = Array.isArray(ctx.fileChanges) ? ctx.fileChanges.filter((c) => isSharedMemory(c.path)) : [];
   if (memChanges.length === 0) {
     if (ctx.editPaths.some(isSharedMemory)) {
       return state.active
@@ -306,7 +319,8 @@ export function evaluate(ctx, state) {
   if (alwaysHit) {
     return deny(alwaysHit);
   }
-  if (ctx.commands.some((c) => shellWritesReviews(c))) {
+  const cmdEntries = commandEntriesFor(ctx, state);
+  if (cmdEntries.some((e) => shellWritesReviews(e.command, { cwd: e.cwd, repoRoot: state.repoRoot }))) {
     return deny("[Law #2] Shell command appears to modify reviewer-only verdict files (.swarm/reviews/*).");
   }
   const roleEntry = resolveRole(state, ctx.sessionId);
@@ -335,7 +349,7 @@ export function evaluate(ctx, state) {
   if (heavySeg) {
     return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
   }
-  if (ctx.commands.some((c) => shellWritesStateFiles(c, roleEntry))) {
+  if (cmdEntries.some((e) => shellWritesStateFiles(e.command, roleEntry, { cwd: e.cwd, repoRoot: state.repoRoot }))) {
     return deny("[Law #2] Shell command appears to modify Orchestrator-only swarm state files.");
   }
   const laneHit = checkLaneEdits(ctx.editPaths, state, roleEntry);

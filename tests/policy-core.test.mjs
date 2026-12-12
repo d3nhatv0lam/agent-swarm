@@ -55,7 +55,10 @@ test("file edits inside the bundle or hook configs are denied while active", () 
   assert.equal(edit(".codex/hooks.json").verdict, "deny");
   assert.equal(edit(".agents/plugins/agent-swarm/hooks.json", idle).verdict, "pass");
   assert.equal(edit("src/app.ts").verdict, "pass");
-  assert.equal(edit(".swarm/SHARED_MEMORY.md").verdict, "pass");
+  assert.equal(edit(".swarm/roles.json").verdict, "pass");
+  const bareActiveMem = edit(".swarm/SHARED_MEMORY.md");
+  assert.equal(bareActiveMem.verdict, "deny");
+  assert.match(bareActiveMem.reason, /CLOSE_BLOCKED/);
 });
 
 test("bundle installed outside the repo (global) is still protected", () => {
@@ -162,6 +165,7 @@ test("read-only and restricted roles enforce commandAllowlist while unregistered
 test("lane ownership enforces owns, mustNotTouch, artifacts/inbox exception, and Orchestrator-only state files", () => {
   const withLanes = {
     ...active,
+    memory: "- **Status:** `ACTIVE`\n| T-CODE | PENDING |\n",
     roleDefaults: realDefaults,
     roles: {
       sessions: {
@@ -175,8 +179,14 @@ test("lane ownership enforces owns, mustNotTouch, artifacts/inbox exception, and
       }
     }
   };
-  const editAs = (sessionId, relOrAbs, st = withLanes) =>
-    evaluate({ sessionId, commands: [], editPaths: [path.resolve(repoRoot, relOrAbs)] }, st);
+  const editAs = (sessionId, relOrAbs, st = withLanes) => {
+    const abs = path.resolve(repoRoot, relOrAbs);
+    const fileChanges =
+      relOrAbs === ".swarm/SHARED_MEMORY.md"
+        ? [{ path: abs, full: false, content: "| T-CODE | DONE |", hunks: [{ oldText: "| T-CODE | PENDING |", newText: "| T-CODE | DONE |" }] }]
+        : undefined;
+    return evaluate({ sessionId, commands: [], editPaths: [abs], ...(fileChanges ? { fileChanges } : {}) }, st);
+  };
   const cmdAs = (sessionId, cmd, st = withLanes) =>
     evaluate({ sessionId, commands: [cmd], editPaths: [] }, st);
 
@@ -827,4 +837,130 @@ test("close gate (2.4b): denies Status: CLOSED via edit, full write, deactivatio
     evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Append: true, Content: "\n- **Status:** `CLOSED`\n" } }).verdict,
     "deny"
   );
+});
+
+test("review & close gate (2.4) red-team regressions: Move-to deletion, run_checks/apply_edits cwd, .swarm dir destruction, multi-hop cd, and symlinked lane paths", (t) => {
+  const bundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const root = tempRepo(t, {
+    "docs/plans/ready.md": READY_PLAN_FIXTURE,
+    "src/ok.mjs": "export const ok = 1;\n",
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ready.md`\n",
+    ".swarm/reviews/spec.md": "# Review: spec\nVerdict: FAIL\nReason: fail\nFindings:\n- [Critical] src/ok.mjs:1 — bug\nReviewed-Diff: HEAD\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        orch: { role: "orchestrator" },
+        code: { role: "code-agent", owns: ["src/**"] }
+      }
+    })
+  });
+  const st = loadState(root, { env: {}, bundleRoot: bundleDir });
+
+  // 1) Codex apply_patch Update File: .swarm/SHARED_MEMORY.md + Move to: <other> cannot bypass check-close.
+  const moveOutPatch = normalize("codex", {
+    cwd: root,
+    session_id: "orch",
+    tool_name: "apply_patch",
+    tool_input: {
+      input:
+        "*** Begin Patch\n*** Update File: .swarm/SHARED_MEMORY.md\n*** Move to: .swarm/artifacts/moved.md\n@@\n-- **Status:** `ACTIVE`\n+- **Status:** `ACTIVE`\n*** End Patch"
+    }
+  });
+  const moveOutRes = evaluate(moveOutPatch, st);
+  assert.equal(moveOutRes.verdict, "deny");
+  assert.match(moveOutRes.reason, /CLOSE_BLOCKED/);
+
+  // 2) run_checks (args.cwd and per-command c.cwd) and apply_edits(verify + args.cwd) inside .swarm/reviews are denied.
+  for (const agyPayload of [
+    {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "code",
+      toolCall: {
+        name: "mcp_agy-fast_fast_run_checks",
+        args: { cwd: ".swarm/reviews", commands: [{ command: "echo Verdict > spec.md" }] }
+      }
+    },
+    {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "code",
+      toolCall: {
+        name: "mcp_agy-fast_fast_run_checks",
+        args: { commands: [{ cwd: ".swarm/reviews", command: "echo Verdict > spec.md" }] }
+      }
+    },
+    {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "code",
+      toolCall: {
+        name: "mcp_agy-fast_fast_apply_edits",
+        args: { cwd: ".swarm/reviews", edits: [], verify: "echo Verdict > spec.md" }
+      }
+    },
+    {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "orch",
+      toolCall: {
+        name: "mcp_agy-fast_fast_run_checks",
+        args: { cwd: ".swarm", commands: [{ command: "echo CLOSED > SHARED_MEMORY.md" }] }
+      }
+    }
+  ]) {
+    const res = evaluate(normalize("agy", agyPayload), st);
+    assert.equal(res.verdict, "deny", JSON.stringify(agyPayload.toolCall));
+  }
+
+  // 3) Mutating .swarm itself (rm -rf .swarm, mv .swarm .swarm_bak) and multi-hop/relative .swarm shell writes are denied for both orchestrator and code-agent.
+  for (const who of ["orch", "code"]) {
+    for (const cmd of [
+      "rm -rf .swarm",
+      "mv .swarm .swarm_bak",
+      "cd .swarm && rm -rf .",
+      "cd .swarm && cd reviews && echo Verdict > spec.md",
+      "cd .swarm && ln -s artifacts/fake reviews",
+      "cd .swarm && mklink /J reviews artifacts\\fake",
+      "cd .swarm && cp artifacts/fake/spec.md reviews/",
+      "cd .swarm && rm SHARED_MEMORY.md"
+    ]) {
+      const res = evaluate({ sessionId: who, commands: [cmd], editPaths: [], cwd: root }, st);
+      assert.equal(res.verdict, "deny", `${who}: ${cmd}`);
+    }
+  }
+
+  // 4) Pre-existing junction / symlink inside an owned lane (src/...) pointing to .swarm/reviews is caught via realpathSync.native.
+  let hasSrcJunction = false;
+  try {
+    fs.symlinkSync(path.join(root, ".swarm", "reviews"), path.join(root, "src", "linked-reviews"), "junction");
+    hasSrcJunction = true;
+  } catch {}
+  if (hasSrcJunction) {
+    const viaJunction = normalize("agy", {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "code",
+      toolCall: { name: "write_file", args: { Path: "src/linked-reviews/spec.md", Content: SPEC_PASS_VERDICT } }
+    });
+    const jRes = evaluate(viaJunction, st);
+    assert.equal(jRes.verdict, "deny");
+    assert.match(jRes.reason, /Review verdict.*spec-reviewer/);
+  }
+
+  let hasFileSymlink = false;
+  try {
+    fs.symlinkSync(path.join(root, ".swarm", "reviews", "spec.md"), path.join(root, "src", "link.md"));
+    hasFileSymlink = true;
+  } catch {}
+  if (hasFileSymlink) {
+    const viaFileLink = normalize("agy", {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "code",
+      toolCall: { name: "write_file", args: { Path: "src/link.md", Content: SPEC_PASS_VERDICT } }
+    });
+    const fRes = evaluate(viaFileLink, st);
+    assert.equal(fRes.verdict, "deny");
+    assert.match(fRes.reason, /Review verdict.*spec-reviewer/);
+  }
 });

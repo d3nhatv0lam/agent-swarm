@@ -446,9 +446,35 @@ function checkLinkedPlan(repoRoot) {
   return validatePlanFile(repoRoot, extractSourcePlan(memory));
 }
 
+function invalidReviewResult(rel, kind, error) {
+  return {
+    exists: true,
+    rel,
+    parsed: { kind, verdict: null, reason: null, findings: [], reviewedDiff: null, valid: false, errors: [error] }
+  };
+}
+
 function readReviewFile(repoRoot, kind) {
   const rel = `.swarm/reviews/${kind}.md`;
-  const full = path.join(repoRoot, ".swarm", "reviews", `${kind}.md`);
+  const swarmDir = path.join(repoRoot, ".swarm");
+  const reviewsDir = path.join(swarmDir, "reviews");
+  const full = path.join(reviewsDir, `${kind}.md`);
+
+  for (const [dirPath, label] of [
+    [swarmDir, ".swarm"],
+    [reviewsDir, ".swarm/reviews"]
+  ]) {
+    let dst;
+    try {
+      dst = fs.lstatSync(dirPath);
+    } catch {
+      return { exists: false, rel, parsed: null };
+    }
+    if (dst.isSymbolicLink() || !dst.isDirectory()) {
+      return invalidReviewResult(rel, kind, `verdict parent "${label}" must be a real directory (symlinks/junctions are not allowed)`);
+    }
+  }
+
   let lst;
   try {
     lst = fs.lstatSync(full);
@@ -456,20 +482,23 @@ function readReviewFile(repoRoot, kind) {
     return { exists: false, rel, parsed: null };
   }
   if (lst.isSymbolicLink() || !lst.isFile()) {
-    return {
-      exists: true,
-      rel,
-      parsed: {
-        kind,
-        verdict: null,
-        reason: null,
-        findings: [],
-        reviewedDiff: null,
-        valid: false,
-        errors: ["verdict path must be a regular file (symlinks are not allowed)"]
-      }
-    };
+    return invalidReviewResult(rel, kind, "verdict path must be a regular file (symlinks are not allowed)");
   }
+  if (typeof lst.nlink === "number" && lst.nlink > 1) {
+    return invalidReviewResult(rel, kind, "verdict file must not be a hardlink");
+  }
+
+  try {
+    const realRoot = fs.realpathSync.native(repoRoot);
+    const realFile = fs.realpathSync.native(full);
+    const expectedReal = path.join(realRoot, ".swarm", "reviews", `${kind}.md`);
+    if (relativeTo(realFile, expectedReal) !== "") {
+      return invalidReviewResult(rel, kind, "verdict path resolves outside .swarm/reviews (symlink or junction detected)");
+    }
+  } catch {
+    return { exists: false, rel, parsed: null };
+  }
+
   let raw;
   try {
     raw = fs.readFileSync(full, "utf8");

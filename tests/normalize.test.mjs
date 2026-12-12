@@ -177,4 +177,34 @@ test("fileChanges extracts full content, edit hunks, and null unavailable conten
     }
   });
   assert.deepEqual(codexPlusOnlyChunk.fileChanges[0].hunks, []);
+
+  const codexMoveOut = normalize("codex", {
+    cwd,
+    tool_name: "apply_patch",
+    tool_input: {
+      input: "*** Begin Patch\n*** Update File: .swarm/SHARED_MEMORY.md\n*** Move to: .swarm/artifacts/moved.md\n@@\n-a\n+b\n*** End Patch"
+    }
+  });
+  assert.deepEqual(codexMoveOut.fileChanges, [
+    { path: path.join(cwd, ".swarm", "SHARED_MEMORY.md"), full: true, content: "", hunks: [] },
+    { path: path.join(cwd, ".swarm", "artifacts", "moved.md"), full: false, content: null, hunks: [] }
+  ]);
+
+  const agyChecksCwd = normalize("agy", {
+    cwd,
+    toolCall: {
+      name: "mcp_agy-fast_fast_run_checks",
+      args: {
+        cwd: ".swarm",
+        commands: [
+          { command: "echo a" },
+          { cwd: "reviews", command: "echo b" }
+        ]
+      }
+    }
+  });
+  assert.deepEqual(agyChecksCwd.commandEntries, [
+    { command: "echo a", cwd: path.join(cwd, ".swarm") },
+    { command: "echo b", cwd: path.join(cwd, ".swarm", "reviews") }
+  ]);
 });

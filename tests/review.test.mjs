@@ -388,6 +388,46 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   assert.equal(customStatsRes.quality, "SKIPPED");
   assert.match(customStatsRes.reasons.join("; "), /SKIPPED above threshold \(42 lines across 1/);
 
+  // Directory junction (.swarm/reviews -> .swarm/artifacts/fake) and hardlinked verdict files are rejected.
+  const linkRepo = makeTempDir(t, {
+    ".swarm/artifacts/fake/spec.md": VALID_SPEC_PASS,
+    ".swarm/artifacts/fake/quality.md": VALID_QUALITY_PASS
+  });
+  let createdReviewsJunction = false;
+  try {
+    fs.symlinkSync(
+      path.join(linkRepo, ".swarm", "artifacts", "fake"),
+      path.join(linkRepo, ".swarm", "reviews"),
+      "junction"
+    );
+    createdReviewsJunction = true;
+  } catch {}
+  if (createdReviewsJunction) {
+    const juncRes = checkClose(linkRepo);
+    assert.equal(juncRes.ok, false);
+    assert.equal(juncRes.spec, "INVALID");
+    assert.match(juncRes.reasons.join("; "), /symlinks\/junctions are not allowed|outside \.swarm\/reviews/);
+  }
+
+  const hardlinkRepo = makeTempDir(t, {
+    ".swarm/artifacts/forged-spec.md": VALID_SPEC_PASS,
+    ".swarm/reviews/quality.md": VALID_QUALITY_PASS
+  });
+  let createdHardlink = false;
+  try {
+    fs.linkSync(
+      path.join(hardlinkRepo, ".swarm", "artifacts", "forged-spec.md"),
+      path.join(hardlinkRepo, ".swarm", "reviews", "spec.md")
+    );
+    createdHardlink = true;
+  } catch {}
+  if (createdHardlink) {
+    const hlRes = checkClose(hardlinkRepo);
+    assert.equal(hlRes.ok, false);
+    assert.equal(hlRes.spec, "INVALID");
+    assert.match(hlRes.reasons.join("; "), /hardlink/);
+  }
+
   // Source Plan link validation (escaping repo, junction escape, unready plan, ready plan).
   const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-close-out-"));
   t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }));

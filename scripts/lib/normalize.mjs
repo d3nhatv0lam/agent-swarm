@@ -64,9 +64,11 @@ function parsePatchChanges(text, cwd) {
       }
       if (unsimulatable) hunks = [];
       const hasDiff = added.length > 0 || hasRemoved;
-      changes.push({ path: cur.path, full: false, content: hasDiff ? added.join("\n") : null, hunks });
-      if (cur.moveTo) {
+      if (cur.moveTo && path.resolve(cur.moveTo) !== path.resolve(cur.path)) {
+        changes.push({ path: cur.path, full: true, content: "", hunks: [] });
         changes.push({ path: cur.moveTo, full: false, content: null, hunks: [] });
+      } else {
+        changes.push({ path: cur.path, full: false, content: hasDiff ? added.join("\n") : null, hunks });
       }
     }
     cur = null;
@@ -98,14 +100,23 @@ function fromAgy(p) {
   const args = p?.toolCall?.args ?? {};
   const cwd = str(p?.cwd) ?? process.cwd();
   const commands = [];
+  const commandEntries = [];
   const editPaths = [];
   const fileChanges = [];
 
   if (str(args.CommandLine)) {
     commands.push(args.CommandLine);
+    commandEntries.push({ command: args.CommandLine, cwd });
   }
   if (name.endsWith("run_checks") && Array.isArray(args.commands)) {
-    commands.push(...args.commands.map((c) => str(c?.command)).filter(Boolean));
+    const checksBase = str(args.cwd) ? path.resolve(cwd, args.cwd) : cwd;
+    for (const c of args.commands) {
+      const cmd = str(c?.command);
+      if (!cmd) continue;
+      const cmdCwd = str(c?.cwd) ? path.resolve(checksBase, c.cwd) : checksBase;
+      commands.push(cmd);
+      commandEntries.push({ command: cmd, cwd: cmdCwd });
+    }
   }
   if (AGY_FILE_TOOLS.has(name) && str(args.Path)) {
     const abs = path.resolve(cwd, args.Path);
@@ -128,10 +139,11 @@ function fromAgy(p) {
     }
   }
   if (name.endsWith("apply_edits")) {
+    const base = str(args.cwd) ? path.resolve(cwd, args.cwd) : cwd;
     if (str(args.verify)) {
       commands.push(args.verify);
+      commandEntries.push({ command: args.verify, cwd: base });
     }
-    const base = str(args.cwd) ? path.resolve(cwd, args.cwd) : cwd;
     let rawEdits = args.edits;
     if (typeof rawEdits === "string") {
       try { rawEdits = JSON.parse(rawEdits); } catch {}
@@ -165,6 +177,7 @@ function fromAgy(p) {
     rootSessionId: str(p?.rootConversationId) ?? str(p?.conversationId),
     toolName: name,
     commands,
+    commandEntries,
     editPaths,
     fileChanges,
     cwd,
@@ -205,13 +218,15 @@ function fromClaude(p, env) {
       fileChanges.push({ path: abs, full: false, content: ok ? input.new_source : null, hunks: [] });
     }
   }
+  const commands = name === "Bash" && str(input.command) ? [input.command] : [];
   return {
     harness: "claude",
     event: str(p?.hook_event_name) ?? "PreToolUse",
     sessionId: str(p?.agent_id) ?? str(p?.session_id),
     rootSessionId: str(p?.session_id),
     toolName: name,
-    commands: name === "Bash" && str(input.command) ? [input.command] : [],
+    commands,
+    commandEntries: commands.map((command) => ({ command, cwd })),
     editPaths,
     fileChanges,
     cwd,
@@ -244,6 +259,7 @@ function fromCodex(p) {
     rootSessionId: str(p?.session_id),
     toolName: name,
     commands,
+    commandEntries: commands.map((command) => ({ command, cwd })),
     editPaths: resolveAll(patchPaths(patchText), cwd),
     fileChanges: parsePatchChanges(patchText, cwd),
     cwd,
