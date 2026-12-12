@@ -225,9 +225,18 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
       "git commit -m test",
       "git checkout -- .",
       "git diff --output=.swarm/reviews/spec.md",
+      'git diff "--output=.swarm/reviews/spec.md"',
+      "git diff '--output=.swarm/reviews/spec.md'",
+      'git diff "--output" .swarm/reviews/spec.md',
       "git diff > out.txt",
       "git show $(whoami)",
       'node -e "console.log(1)"',
+      `node "--eval=require('fs').rmSync('src',{recursive:true})//check-plan.mjs"`,
+      "node '--eval=console.log(1)//check-plan.mjs'",
+      "node --eval=1/check-plan.mjs",
+      "node evil-check-plan.mjs",
+      "node scripts/evil-check-plan.mjs",
+      'node "scripts/evil-check-plan.mjs"',
       "node scripts/check-plan.mjs.bak",
       "rm -rf src"
     ]) {

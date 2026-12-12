@@ -10,8 +10,8 @@ tools:
   - run_command
 readOnly: true
 commandAllowlist:
-  - '^git\s+(?:diff|log|show|status|rev-parse)\b(?!.*\s--output(?:=|\s|$))'
-  - '^node(?:\.exe)?\s+(?:"[^"]*check-plan\.mjs"|''[^'']*check-plan\.mjs''|[^\s"'']*check-plan\.mjs)(?:\s|$)'
+  - '^git\s+(?:diff|log|show|status|rev-parse)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
+  - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-plan\.mjs"|''(?!-)(?:[^'']*[/\\])?check-plan\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-plan\.mjs)(?:\s|$)'
 owns:
   - '.swarm/reviews/spec.md'
 ---
