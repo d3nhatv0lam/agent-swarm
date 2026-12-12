@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyzePlan, resolvePlanPath, splitSections } from "../scripts/lib/plan.mjs";
+import { analyzePlan, resolvePlanPath, SECTIONS, splitSections } from "../scripts/lib/plan.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const cli = path.join(repoRoot, "scripts", "check-plan.mjs");
@@ -159,4 +159,30 @@ test("the v2.1 plan itself passes check-plan (dogfood)", () => {
   const js = JSON.parse(r.stdout);
   assert.deepEqual(js.missing, []);
   assert.equal(r.status, 0);
+});
+
+test("skills/plan-intake/SKILL.md is portable, has valid frontmatter, and covers template + check-plan loop", () => {
+  const skillPath = path.join(repoRoot, "skills", "plan-intake", "SKILL.md");
+  const raw = fs.readFileSync(skillPath, "utf8");
+  const fm = raw.match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]*)$/);
+  assert.ok(fm, "SKILL.md must start with YAML frontmatter");
+  assert.match(fm[1], /^name:\s*plan-intake$/m);
+  assert.match(fm[1], /^description:\s*.+/m);
+
+  const body = fm[2];
+  for (const s of SECTIONS) {
+    assert.ok(body.includes(s.label), `SKILL.md must reference required section "${s.label}"`);
+  }
+  assert.match(body, /one question at a time/i);
+  assert.match(body, /recommended answer/i);
+  assert.match(body, /spec\/PLAN\.template\.md/);
+  assert.match(body, /check-plan\.mjs/);
+  assert.match(body, /PLAN_NOT_READY/);
+  assert.match(body, /SUGGEST_SINGLE_AGENT/);
+  assert.match(body, /\/grill-me/);
+  assert.doesNotMatch(
+    raw,
+    /\b(gemini-\d[\w-]*|claude-(?:opus|sonnet|haiku)[\w-]*|opus|sonnet|haiku|gpt-\d[\w.-]*|o[134]-mini|deepseek-[\w-]+|kimi-[\w-]+)\b/i,
+    "SKILL.md must not hardcode model names"
+  );
 });

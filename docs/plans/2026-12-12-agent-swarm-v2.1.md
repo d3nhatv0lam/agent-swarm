@@ -75,7 +75,7 @@ Live Claude/Codex verification (E2); Mode B mixed-harness runs; hook adapters fo
 ### Q1 — Plan intake core
 - [x] **1.1** `spec/PLAN.template.md` + `scripts/lib/plan.mjs` (parse sections, count criteria/scope files, open questions) + `scripts/check-plan.mjs` CLI (`--plan`, exit 0 READY / 2 NOT_READY, JSON `--json`, `SUGGEST_SINGLE_AGENT`) + tests on fixture plans. Commit: `feat(plan): add plan template and check-plan gate`
 - [x] **1.2** policy-core: deny edit/write of `.swarm/SHARED_MEMORY.md` that sets `Status: ACTIVE` when `Source Plan` fails `check-plan` (file tools: inspect new content where available; else deny-with-reason "run check-plan"). Table tests per harness payload. Commit: `feat(core): gate swarm activation on plan readiness`
-- [ ] **1.3** `skills/plan-intake/SKILL.md` (neutral; grill one-question-at-a-time with recommended answer → fill template → run `check-plan` → loop until READY). Commit: `feat(skills): add portable plan-intake skill`
+- [x] **1.3** `skills/plan-intake/SKILL.md` (neutral; grill one-question-at-a-time with recommended answer → fill template → run `check-plan` → loop until READY). Commit: `feat(skills): add portable plan-intake skill`
 
 ### Q2 — Two-stage review
 - [x] **2.1** `models.json` `TIER_2_REVIEWER` + `resolveHarnessModel` support + collision warning + tests. Commit: `feat(models): add reviewer tier distinct from specialist`
@@ -122,6 +122,6 @@ node scripts/check-close.mjs --repo <pilotRepo>
 
 - [x] Grill-me decisions E1–E13 recorded
 - [x] Plan approved by user
-- [~] Q1 (1.1, 1.2 done) · [~] Q2 (2.1, 2.2 done) · [ ] Q3 · [ ] Q4
+- [x] Q1 · [~] Q2 (2.1, 2.2 done) · [ ] Q3 · [ ] Q4
 
 Commit policy: atomic commit per sub-task after `npm test` passes. Never push.
