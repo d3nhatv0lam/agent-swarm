@@ -80,7 +80,7 @@ Live Claude/Codex verification (E2); Mode B mixed-harness runs; hook adapters fo
 ### Q2 — Two-stage review
 - [x] **2.1** `models.json` `TIER_2_REVIEWER` + `resolveHarnessModel` support + collision warning + tests. Commit: `feat(models): add reviewer tier distinct from specialist`
 - [x] **2.2** `agents/spec-reviewer.md`, `agents/quality-reviewer.md` (readOnly, `commandAllowlist`: git diff/log/show, `check-plan`; owns only `.swarm/reviews/<own>.md`). Commit: `feat(agents): add spec and quality reviewer roles`
-- [ ] **2.3** `scripts/lib/review.mjs` (parse verdict files, diff-size calc honoring `review.*` thresholds via `git diff --numstat`) + `scripts/check-close.mjs`. Tests. Commit: `feat(review): add verdict parser and check-close`
+- [x] **2.3** `scripts/lib/review.mjs` (parse verdict files, diff-size calc honoring `review.*` thresholds via `git diff --numstat`) + `scripts/check-close.mjs`. Tests. Commit: `feat(review): add verdict parser and check-close`
 - [ ] **2.4** policy-core: (a) `.swarm/reviews/*.md` writable only by matching reviewer role, (b) deny `Status: CLOSED` unless check-close passes. Tests incl. forgery attempts by code-agent / Orchestrator. Commit: `feat(core): enforce review gate before swarm close`
 
 ### Q3 — Multi-harness export
@@ -122,6 +122,6 @@ node scripts/check-close.mjs --repo <pilotRepo>
 
 - [x] Grill-me decisions E1–E13 recorded
 - [x] Plan approved by user
-- [x] Q1 · [~] Q2 (2.1, 2.2 done) · [ ] Q3 · [ ] Q4
+- [x] Q1 · [~] Q2 (2.1, 2.2, 2.3 done) · [ ] Q3 · [ ] Q4
 
 Commit policy: atomic commit per sub-task after `npm test` passes. Never push.
