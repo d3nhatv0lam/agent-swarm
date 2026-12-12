@@ -36,6 +36,8 @@ Done when:
 | E11 | **Generic target** = marker block `<!-- agent-swarm:start -->…<!-- agent-swarm:end -->` in `AGENTS.md` + `.agent-swarm/roles/*.md` + `.agent-swarm/plan-intake.md`; all gates via manual scripts. |
 | E12 | **Claude/Codex risk reduction:** `hook-selftest.mjs` (built on `hook-probe.mjs`) + doc-sourced contract tests; keep UNVERIFIED labels. |
 | E13 | **Release:** 2.1.0 on `feat/v2.1-review-intake`, atomic commit per sub-task after green `npm test`, never push; acceptance = Antigravity re-pilot. |
+| E14 | **Verdict freshness (added after review of 1.1–2.4, 2026-12-12).** On activation the Orchestrator records `- **Base Commit:** \`<sha>\`` in SHARED_MEMORY (hook denies `ACTIVE` without a resolvable Base Commit). `check-close.mjs --fingerprint` prints `sha256:<hex>` over `git diff --binary <base>` + untracked non-`.swarm` files (sorted, EOL-normalised). Reviewers put it in `Reviewed-Diff: sha256:<hex>`; check-close recomputes and rejects a mismatch (stale/other-run verdict). Diff-size threshold (E6) is measured against Base Commit, not `HEAD`. Phase order: docs-agent runs **before** reviews so the fingerprint covers docs. |
+| E15 | **No self-promotion to reviewer.** policy-core denies a write to `.swarm/roles.json` that maps the writing session (`sessionId` or `rootSessionId`) to `spec-reviewer` / `quality-reviewer`, and denies one session holding both a reviewer role and any write role. Residual risk (Orchestrator registering a *worker* session as reviewer) documented as best-effort in HARNESS_MATRIX. |
 
 ### Verdict file format (contract for check-close)
 
@@ -45,7 +47,7 @@ Verdict: PASS | FAIL | SKIPPED
 Reason: <one line; required for SKIPPED/FAIL>
 Findings:
 - [Critical|Important|Minor] <path:line> — <fact>
-Reviewed-Diff: <git diff --stat summary or HEAD sha>
+Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 ```
 
 ### Plan-to-state link
@@ -84,7 +86,8 @@ Live Claude/Codex verification (E2); Mode B mixed-harness runs; hook adapters fo
 - [x] **2.4** policy-core: (a) `.swarm/reviews/*.md` writable only by matching reviewer role, (b) deny `Status: CLOSED` unless check-close passes. Tests incl. forgery attempts by code-agent / Orchestrator. Commit: `feat(core): enforce review gate before swarm close`
 
 ### Q3 — Multi-harness export
-- [ ] **3.1** `sync-adapters --target claude`: export new agents + `plan-intake` → `.claude/skills/plan-intake/SKILL.md`; snapshot tests. Commit: `feat(adapters): export reviewers and plan-intake to Claude`
+- [ ] **2.5** (review fix, E14/E15) `Base Commit` gate on activation; `check-close --fingerprint` + fingerprint match in `checkClose`; thresholds vs Base Commit; roles.json self-promotion deny; update both reviewer agents (allowlist `check-close.mjs --fingerprint`, `Reviewed-Diff` format). Tests: stale run-1 verdicts rejected after new commits, edited-after-review rejected, matching fingerprint passes, self-promotion denied. Commit: `fix(review): bind verdicts to diff fingerprint and block reviewer self-assignment`
+- [ ] **3.1** `sync-adapters --target claude`: export new agents + `plan-intake` → `.claude/skills/plan-intake/SKILL.md` (rewrite `spec/PLAN.template.md` and `check-plan.mjs` references to the installed bundle path); snapshot tests. Commit: `feat(adapters): export reviewers and plan-intake to Claude`
 - [ ] **3.2** `sync-adapters --target codex`: new agents TOML (read-only sandbox for reviewers) + `.agents/skills/plan-intake/SKILL.md`; snapshot tests. Commit: `feat(adapters): export reviewers and plan-intake to Codex`
 - [ ] **3.3** `sync-adapters --target generic` (E11), marker-merge idempotency tests (re-run = no diff; user text outside markers preserved). Commit: `feat(adapters): add generic AGENTS.md target`
 - [ ] **3.4** `scripts/hook-selftest.mjs --harness claude|codex` (enable probe, run scripted tool calls guide, sanitize → `tests/fixtures/<harness>/`); doc-sourced contract fixtures with source/date headers. Commit: `test(adapters): add hook selftest and doc-sourced contracts`
