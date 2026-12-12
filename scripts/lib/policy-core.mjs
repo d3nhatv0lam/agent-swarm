@@ -2,12 +2,17 @@
  * Harness-neutral policy engine. Input: normalized ctx (normalize.mjs) + state (state.mjs).
  * Output: { verdict: "deny" | "pass", reason }.
  *   - Law #5 (push / publish / deploy / release) is ALWAYS enforced.
+ *   - Activation gate (E4) blocks setting Status: ACTIVE on .swarm/SHARED_MEMORY.md unless Source Plan passes check-plan.
  *   - Everything else applies only while the swarm is ACTIVE (D3).
  * Shell-write detection is a heuristic (best-effort); the Orchestrator git-diff audit is the final gate.
  */
 
-import { resolveRole } from "./state.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { ACTIVE_LINE, extractSourcePlan, resolveRole } from "./state.mjs";
+import { relativeTo } from "./glob.mjs";
 import { HOOK_CONFIG_FILES, checkLaneEdits, isProtectedPath, shellWritesProtected, shellWritesStateFiles } from "./lanes.mjs";
+import { analyzePlan, resolvePlanPath } from "./plan.mjs";
 import { RUN_LOCKED_PREFIX, compilePatterns, expandShellSegments, hasCommandSubstitution, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
 
 export { HOOK_CONFIG_FILES, shellWritesProtected, splitShellSegments };
@@ -84,13 +89,145 @@ function checkRoleCommands(commands, roleEntry) {
   return null;
 }
 
+function readDiskMemory(repoRoot) {
+  if (!repoRoot) return null;
+  try {
+    return fs.readFileSync(path.join(repoRoot, ".swarm", "SHARED_MEMORY.md"), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function applyHunks(base, hunks) {
+  if (typeof base !== "string" || !Array.isArray(hunks) || hunks.length === 0) return null;
+  let cur = base.replace(/\r\n?/g, "\n");
+  for (const h of hunks) {
+    if (typeof h?.oldText !== "string" || h.oldText.length === 0) return null;
+    const oldNorm = h.oldText.replace(/\r\n?/g, "\n");
+    const newNorm = String(h.newText ?? "").replace(/\r\n?/g, "\n");
+    if (!cur.includes(oldNorm)) return null;
+    cur = h.replaceAll ? cur.replaceAll(oldNorm, newNorm) : cur.replace(oldNorm, newNorm);
+  }
+  return cur;
+}
+
+function validateSourcePlan(repoRoot, rawPlan) {
+  if (!rawPlan) {
+    return "[PLAN_NOT_READY] Cannot set Status: ACTIVE without a Source Plan in .swarm/SHARED_MEMORY.md; run check-plan.";
+  }
+  const resolved = resolvePlanPath(repoRoot, rawPlan);
+  if (!resolved) {
+    return `[PLAN_NOT_READY] Source Plan "${rawPlan}" escapes the repository; run check-plan on an in-repo plan.`;
+  }
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync(repoRoot);
+  } catch {
+    realRoot = path.resolve(repoRoot);
+  }
+  let realPlan;
+  try {
+    realPlan = fs.realpathSync(resolved);
+  } catch {
+    return `[PLAN_NOT_READY] Cannot read Source Plan "${rawPlan}"; run check-plan.`;
+  }
+  if (!relativeTo(realPlan, realRoot)) {
+    return `[PLAN_NOT_READY] Source Plan "${rawPlan}" escapes the repository; run check-plan on an in-repo plan.`;
+  }
+  let planText;
+  try {
+    planText = fs.readFileSync(realPlan, "utf8");
+  } catch {
+    return `[PLAN_NOT_READY] Cannot read Source Plan "${rawPlan}"; run check-plan.`;
+  }
+  const analysis = analyzePlan(planText);
+  if (!analysis.ready) {
+    return `[PLAN_NOT_READY] Source Plan "${rawPlan}" failed check-plan (${analysis.missing.join("; ")}); run check-plan.`;
+  }
+  return null;
+}
+
+function isPureCodexApplyPatch(ctx, cmd) {
+  if (ctx.harness !== "codex" || !Array.isArray(ctx.fileChanges) || ctx.fileChanges.length === 0) return false;
+  const rest = cmd.replace(/\*\*\* Begin Patch[\s\S]*?\*\*\* End Patch\s*$/, "");
+  return rest !== cmd && /^\s*apply_patch\s*$/.test(rest);
+}
+
+function checkActivationGate(ctx, state) {
+  const isSharedMemory = (p) => relativeTo(p, state.repoRoot)?.toLowerCase() === ".swarm/shared_memory.md";
+
+  for (const cmd of ctx.commands) {
+    if (isPureCodexApplyPatch(ctx, cmd)) continue;
+    for (const seg of expandShellSegments(cmd)) {
+      if (hasShellWrite(seg) && /\bshared_memory\.md\b/i.test(seg)) {
+        if (!state.active || /\bACTIVE\b/.test(seg)) {
+          return "[PLAN_NOT_READY] Cannot verify plan readiness for shell write to .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
+        }
+      }
+    }
+  }
+
+  const memChanges = Array.isArray(ctx.fileChanges) ? ctx.fileChanges.filter((c) => isSharedMemory(c.path)) : null;
+  if (memChanges === null) {
+    if (!state.active && ctx.editPaths.some(isSharedMemory)) {
+      return "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
+    }
+    return null;
+  }
+  if (memChanges.length === 0) {
+    if (ctx.editPaths.some(isSharedMemory)) {
+      return "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
+    }
+    return null;
+  }
+
+  let currentMemory = state.memory !== undefined ? state.memory : readDiskMemory(state.repoRoot);
+  for (const change of memChanges) {
+    if (typeof change.content !== "string") {
+      return "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
+    }
+    if (change.full) {
+      if (ACTIVE_LINE.test(change.content)) {
+        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(change.content));
+        if (err) return err;
+      }
+      currentMemory = change.content;
+      continue;
+    }
+
+    const nextMemory = change.append ? `${currentMemory ?? ""}${change.content}` : applyHunks(currentMemory, change.hunks);
+    const wasActive = currentMemory !== null && ACTIVE_LINE.test(currentMemory);
+    if (nextMemory !== null) {
+      const nowActive = ACTIVE_LINE.test(nextMemory);
+      const planChanged = extractSourcePlan(nextMemory) !== extractSourcePlan(currentMemory);
+      if (nowActive && (!state.active || !wasActive || ACTIVE_LINE.test(change.content) || planChanged)) {
+        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
+        if (err) return err;
+      }
+      currentMemory = nextMemory;
+    } else {
+      const setsActive = ACTIVE_LINE.test(change.content) || (!state.active && /\bACTIVE\b/.test(change.content));
+      const touchesPlan = extractSourcePlan(change.content) !== null || /\bSource\s+Plan\b/i.test(change.content);
+      if (setsActive || (state.active && touchesPlan)) {
+        const planRef = touchesPlan
+          ? extractSourcePlan(change.content)
+          : extractSourcePlan(change.content) ?? extractSourcePlan(currentMemory);
+        const err = validateSourcePlan(state.repoRoot, planRef);
+        if (err) return err;
+      }
+    }
+  }
+  return null;
+}
+
 export function evaluate(ctx, state) {
   const alwaysHit = firstRuleHit(ctx.commands, ALWAYS_RULES);
   if (alwaysHit) {
     return deny(alwaysHit);
   }
   if (!state.active) {
-    return PASS;
+    const activationHit = checkActivationGate(ctx, state);
+    return activationHit ? deny(activationHit) : PASS;
   }
 
   const swarmHit = firstRuleHit(ctx.commands, SWARM_RULES);
@@ -120,6 +257,10 @@ export function evaluate(ctx, state) {
   const roleCmdHit = checkRoleCommands(ctx.commands, roleEntry);
   if (roleCmdHit) {
     return deny(roleCmdHit);
+  }
+  const activationHit = checkActivationGate(ctx, state);
+  if (activationHit) {
+    return deny(activationHit);
   }
   return PASS;
 }

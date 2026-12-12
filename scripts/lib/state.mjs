@@ -11,7 +11,19 @@ import path from "node:path";
 import { EMPTY_PRESET_CONFIG, resolvePresetConfig } from "../detect-presets.mjs";
 import { loadAgents } from "./agents.mjs";
 
-const ACTIVE_LINE = /^.*\bStatus\b.*\bACTIVE\b/m;
+export const ACTIVE_LINE = /^.*\bStatus\b.*\bACTIVE\b/m;
+export const SOURCE_PLAN_LINE = /^[ \t*-]*\**Source\s+Plan\**\s*:\**\s*(.*?)\s*$/im;
+
+export function extractSourcePlan(text) {
+  if (typeof text !== "string") return null;
+  const m = text.match(SOURCE_PLAN_LINE);
+  if (!m) return null;
+  const raw = m[1].trim();
+  const tick = raw.match(/^`([^`]+)`/);
+  const val = (tick ? tick[1] : raw.replace(/^["']|["']$/g, "")).trim();
+  if (!val || /^<.*>$/.test(val) || /^(none|n\/a|-)$/i.test(val)) return null;
+  return val;
+}
 
 function readText(file) {
   try {
@@ -57,6 +69,7 @@ export function loadState(repoRoot, { env = process.env, bundleRoot = null } = {
     repoRoot,
     bundleRoot,
     active,
+    memory,
     roles: readJson(path.join(swarmDir, "roles.json")) ?? {},
     roleDefaults: loadRoleDefaults(bundleRoot),
     config,

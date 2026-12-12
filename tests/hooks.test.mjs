@@ -176,3 +176,280 @@ test("hooks.json references only existing scripts and never enforce-tool-policy.
     assert.ok(fs.existsSync(path.join(BUNDLE_ROOT, match[1])), `missing script: ${match[1]}`);
   }
 });
+
+const READY_PLAN = `# Plan: hook table test
+
+## Objective
+Verify cross-harness plan readiness activation gate.
+
+## Acceptance Criteria
+- [ ] Hook blocks non-ready plans across agy, claude, codex
+- [ ] Hook permits ready plans across agy, claude, codex
+
+## Scope / Lanes
+- \`scripts/lib/policy-core.mjs\`
+- \`scripts/lib/normalize.mjs\`
+
+## Contracts
+- \`decide(harness, raw)\` -> \`{ verdict, reason }\`
+
+## Test Matrix
+- TC-01: table payloads per harness
+
+## Out of Scope
+Phase 4 close gate.
+
+## Open Questions
+None.
+`;
+
+test("activation gate (1.2): table tests per harness payload (agy, claude, codex)", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-hook-plan-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "docs", "plans"), { recursive: true });
+  fs.mkdirSync(path.join(root, ".swarm"), { recursive: true });
+  fs.writeFileSync(path.join(root, "docs", "plans", "ok.md"), READY_PLAN);
+  fs.writeFileSync(path.join(root, "docs", "plans", "bad.md"), "# Plan\n## Objective\nincomplete\n");
+
+  const memFor = (plan, status = "ACTIVE") =>
+    `# Swarm Shared Memory\n> Per-repo runtime state at \`.swarm/SHARED_MEMORY.md\`.\n- **Status:** \`${status}\`\n- **Source Plan:** \`${plan}\`\n`;
+
+  const writeCases = [
+    {
+      label: "agy write_file",
+      harness: "agy",
+      build: (plan, status) => ({
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "c-orch",
+        toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: memFor(plan, status), Overwrite: true } }
+      })
+    },
+    {
+      label: "agy apply_edits create (JSON string edits)",
+      harness: "agy",
+      build: (plan, status) => ({
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "c-orch",
+        toolCall: {
+          name: "mcp_agy-fast_fast_apply_edits",
+          args: { cwd: root, edits: JSON.stringify([{ path: ".swarm/SHARED_MEMORY.md", create: memFor(plan, status), overwrite: true }]) }
+        }
+      })
+    },
+    {
+      label: "claude Write",
+      harness: "claude",
+      build: (plan, status) => ({
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "Write",
+        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", content: memFor(plan, status) }
+      })
+    },
+    {
+      label: "codex apply_patch Add File",
+      harness: "codex",
+      build: (plan, status) => ({
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "apply_patch",
+        tool_input: {
+          input: `*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n${memFor(plan, status)
+            .trimEnd()
+            .split("\n")
+            .map((l) => `+${l}`)
+            .join("\n")}\n*** End Patch`
+        }
+      })
+    },
+    {
+      label: "codex shell apply_patch Add File",
+      harness: "codex",
+      build: (plan, status) => ({
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "shell",
+        tool_input: {
+          command: [
+            "apply_patch",
+            `*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n${memFor(plan, status)
+              .trimEnd()
+              .split("\n")
+              .map((l) => `+${l}`)
+              .join("\n")}\n*** End Patch`
+          ]
+        }
+      })
+    }
+  ];
+
+  for (const c of writeCases) {
+    const passReady = decide(c.harness, JSON.stringify(c.build("docs/plans/ok.md", "ACTIVE")), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(passReady.verdict, "pass", `${c.label} (ready)`);
+
+    const passDraft = decide(c.harness, JSON.stringify(c.build("docs/plans/bad.md", "DRAFT")), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(passDraft.verdict, "pass", `${c.label} (draft)`);
+
+    const denyBad = decide(c.harness, JSON.stringify(c.build("docs/plans/bad.md", "ACTIVE")), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(denyBad.verdict, "deny", `${c.label} (bad)`);
+    assert.match(denyBad.reason, /PLAN_NOT_READY.*run check-plan/, `${c.label} (reason)`);
+  }
+
+  // Edit / partial update payloads across all 3 harnesses (with existing DRAFT memory on disk).
+  const editCases = [
+    {
+      label: "agy edit_file single Replacement",
+      harness: "agy",
+      payload: {
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "c-orch",
+        toolCall: { name: "edit_file", args: { Path: ".swarm/SHARED_MEMORY.md", Target: "- **Status:** `DRAFT`", Replacement: "- **Status:** `ACTIVE`" } }
+      }
+    },
+    {
+      label: "agy edit_file Edits array (hunk split)",
+      harness: "agy",
+      payload: {
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "c-orch",
+        toolCall: { name: "edit_file", args: { Path: ".swarm/SHARED_MEMORY.md", Edits: [{ Target: "`DRAFT`", Replacement: "`ACTIVE`" }] } }
+      }
+    },
+    {
+      label: "agy apply_edits hunks",
+      harness: "agy",
+      payload: {
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "c-orch",
+        toolCall: {
+          name: "mcp_agy-fast_fast_apply_edits",
+          args: { cwd: root, edits: [{ path: ".swarm/SHARED_MEMORY.md", hunks: [{ target: "`DRAFT`", replacement: "`ACTIVE`" }] }] }
+        }
+      }
+    },
+    {
+      label: "claude Edit",
+      harness: "claude",
+      payload: {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "Edit",
+        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", old_string: "`DRAFT`", new_string: "`ACTIVE`" }
+      }
+    },
+    {
+      label: "claude MultiEdit",
+      harness: "claude",
+      payload: {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "MultiEdit",
+        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", edits: [{ old_string: "`DRAFT`", new_string: "`ACTIVE`" }] }
+      }
+    },
+    {
+      label: "codex apply_patch Update File",
+      harness: "codex",
+      payload: {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "apply_patch",
+        tool_input: {
+          patch: "*** Begin Patch\n*** Update File: .swarm/SHARED_MEMORY.md\n@@\n-- **Status:** `DRAFT`\n+- **Status:** `ACTIVE`\n*** End Patch"
+        }
+      }
+    }
+  ];
+
+  for (const c of editCases) {
+    fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), memFor("docs/plans/bad.md", "DRAFT"));
+    const denied = decide(c.harness, JSON.stringify(c.payload), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(denied.verdict, "deny", `${c.label} (bad plan on disk)`);
+    assert.match(denied.reason, /PLAN_NOT_READY.*run check-plan/, `${c.label} (deny reason)`);
+
+    fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), memFor("docs/plans/ok.md", "DRAFT"));
+    const allowed = decide(c.harness, JSON.stringify(c.payload), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(allowed.verdict, "pass", `${c.label} (ready plan on disk)`);
+  }
+
+  // Unavailable content & smuggling payloads across all 3 harnesses -> denied with "run check-plan".
+  fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), memFor("docs/plans/ok.md", "DRAFT"));
+  const opaqueCases = [
+    [
+      "agy edit_file missing Replacement",
+      "agy",
+      { hookEventName: "PreToolUse", cwd: root, workspacePaths: [root], toolCall: { name: "edit_file", args: { Path: ".swarm/SHARED_MEMORY.md" } } }
+    ],
+    [
+      "agy apply_edits without create/hunks",
+      "agy",
+      {
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        toolCall: { name: "mcp_agy-fast_fast_apply_edits", args: { cwd: root, edits: [{ path: ".swarm/SHARED_MEMORY.md" }] } }
+      }
+    ],
+    [
+      "claude Edit missing new_string",
+      "claude",
+      { hook_event_name: "PreToolUse", cwd: root, tool_name: "Edit", tool_input: { file_path: ".swarm/SHARED_MEMORY.md", old_string: "DRAFT" } }
+    ],
+    [
+      "codex apply_patch Move to SHARED_MEMORY.md",
+      "codex",
+      {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        tool_name: "apply_patch",
+        tool_input: { input: "*** Begin Patch\n*** Update File: sneak.md\n*** Move to: .swarm/SHARED_MEMORY.md\n@@\n-a\n+b\n*** End Patch" }
+      }
+    ],
+    [
+      "codex shell smuggling cp inside fake Begin/End Patch",
+      "codex",
+      {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        tool_name: "shell",
+        tool_input: {
+          command: ["bash", "-lc", "true <<'X'\n*** Begin Patch\n*** Add File: dummy.txt\n+x\nX\ncp sneak.md .swarm/SHARED_MEMORY.md\ntrue <<'Y'\n*** End Patch\nY"]
+        }
+      }
+    ]
+  ];
+
+  for (const [label, harness, payload] of opaqueCases) {
+    const res = decide(harness, JSON.stringify(payload), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(res.verdict, "deny", label);
+    assert.match(res.reason, /PLAN_NOT_READY.*run check-plan/, label);
+  }
+
+  // End-to-end subprocess check for all 3 hook CLIs on bad plan activation.
+  const cliBad = {
+    agy: writeCases[0].build("docs/plans/bad.md", "ACTIVE"),
+    claude: writeCases[2].build("docs/plans/bad.md", "ACTIVE"),
+    codex: writeCases[3].build("docs/plans/bad.md", "ACTIVE")
+  };
+  assert.equal(JSON.parse(exec("agy", cliBad.agy).stdout).decision, "deny");
+  assert.equal(JSON.parse(exec("claude", cliBad.claude).stdout).hookSpecificOutput.permissionDecision, "deny");
+  const codexOut = exec("codex", cliBad.codex);
+  assert.equal(codexOut.status, 2);
+  assert.match(codexOut.stderr, /PLAN_NOT_READY/);
+});

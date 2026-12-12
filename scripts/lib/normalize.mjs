@@ -1,6 +1,6 @@
 /**
  * Normalises harness-specific PreToolUse payloads into one shape:
- *   { harness, event, sessionId, rootSessionId, toolName, commands[], editPaths[], cwd, repoRoot }
+ *   { harness, event, sessionId, rootSessionId, toolName, commands[], editPaths[], fileChanges[], cwd, repoRoot }
  * - agy: verified against real payloads (tests/fixtures/agy, 2026-12-06).
  * - claude / codex: based on published docs; UNVERIFIED until probed (see PROBE_GUIDE.md).
  * editPaths are absolute (resolved against the payload cwd) so callers can compare roots.
@@ -23,12 +23,74 @@ export function patchPaths(text) {
   return typeof text === "string" ? [...text.matchAll(PATCH_PATH)].map((m) => m[1].trim()) : [];
 }
 
+function parsePatchChanges(text, cwd) {
+  if (typeof text !== "string" || !text.includes("*** ")) return [];
+  const changes = [];
+  let cur = null;
+  const flush = () => {
+    if (!cur) return;
+    if (cur.op === "Delete") {
+      changes.push({ path: cur.path, full: true, content: "", hunks: [] });
+    } else if (cur.op === "Add") {
+      const added = cur.lines.filter((l) => l.startsWith("+")).map((l) => l.slice(1));
+      changes.push({ path: cur.path, full: true, content: added.join("\n"), hunks: [] });
+    } else if (cur.op === "Update") {
+      const chunks = [];
+      let chunk = [];
+      for (const l of cur.lines) {
+        if (l.startsWith("@@")) {
+          if (chunk.length) chunks.push(chunk);
+          chunk = [];
+        } else if (!l.startsWith("\\ No newline")) {
+          chunk.push(l);
+        }
+      }
+      if (chunk.length) chunks.push(chunk);
+      const added = cur.lines.filter((l) => l.startsWith("+")).map((l) => l.slice(1));
+      const hasRemoved = cur.lines.some((l) => l.startsWith("-"));
+      const hunks = [];
+      for (const c of chunks) {
+        const oldLines = c.filter((l) => l.startsWith(" ") || l.startsWith("-")).map((l) => l.slice(1));
+        const newLines = c.filter((l) => l.startsWith(" ") || l.startsWith("+")).map((l) => l.slice(1));
+        if (oldLines.length) hunks.push({ oldText: oldLines.join("\n"), newText: newLines.join("\n"), replaceAll: false });
+      }
+      const hasDiff = added.length > 0 || hasRemoved;
+      changes.push({ path: cur.path, full: false, content: hasDiff ? added.join("\n") : null, hunks });
+      if (cur.moveTo) {
+        changes.push({ path: cur.moveTo, full: false, content: null, hunks: [] });
+      }
+    }
+    cur = null;
+  };
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const header = line.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
+    if (header) {
+      flush();
+      cur = { op: header[1], path: path.resolve(cwd, header[2].trim()), moveTo: null, lines: [] };
+      continue;
+    }
+    const move = cur && line.match(/^\*\*\* Move to: (.+)$/);
+    if (move) {
+      cur.moveTo = path.resolve(cwd, move[1].trim());
+      continue;
+    }
+    if (/^\*\*\* End Patch\b/.test(line)) {
+      flush();
+      continue;
+    }
+    if (cur) cur.lines.push(line);
+  }
+  flush();
+  return changes;
+}
+
 function fromAgy(p) {
   const name = String(p?.toolCall?.name ?? "");
   const args = p?.toolCall?.args ?? {};
   const cwd = str(p?.cwd) ?? process.cwd();
   const commands = [];
   const editPaths = [];
+  const fileChanges = [];
 
   if (str(args.CommandLine)) {
     commands.push(args.CommandLine);
@@ -37,15 +99,52 @@ function fromAgy(p) {
     commands.push(...args.commands.map((c) => str(c?.command)).filter(Boolean));
   }
   if (AGY_FILE_TOOLS.has(name) && str(args.Path)) {
-    editPaths.push(path.resolve(cwd, args.Path));
+    const abs = path.resolve(cwd, args.Path);
+    editPaths.push(abs);
+    if (name === "write_file") {
+      const hasContent = typeof args.Content === "string";
+      const append = Boolean(args.Append);
+      fileChanges.push({ path: abs, full: hasContent && !append, append, content: hasContent ? args.Content : null, hunks: [] });
+    } else if (Array.isArray(args.Edits)) {
+      const ok = args.Edits.length > 0 && args.Edits.every((e) => typeof e?.Replacement === "string");
+      const hunks = ok
+        ? args.Edits.map((e) => ({ oldText: typeof e.Target === "string" ? e.Target : null, newText: e.Replacement, replaceAll: true }))
+        : [];
+      fileChanges.push({ path: abs, full: false, content: ok ? hunks.map((h) => h.newText).join("\n") : null, hunks });
+    } else if (typeof args.Replacement === "string") {
+      const hunks = [{ oldText: typeof args.Target === "string" ? args.Target : null, newText: args.Replacement, replaceAll: true }];
+      fileChanges.push({ path: abs, full: false, content: args.Replacement, hunks });
+    } else {
+      fileChanges.push({ path: abs, full: false, content: null, hunks: [] });
+    }
   }
   if (name.endsWith("apply_edits")) {
     if (str(args.verify)) {
       commands.push(args.verify);
     }
     const base = str(args.cwd) ?? cwd;
-    const edits = Array.isArray(args.edits) ? args.edits : [];
-    editPaths.push(...resolveAll(edits.map((e) => str(e?.path)), base));
+    let rawEdits = args.edits;
+    if (typeof rawEdits === "string") {
+      try { rawEdits = JSON.parse(rawEdits); } catch {}
+    }
+    const edits = Array.isArray(rawEdits) ? rawEdits : [];
+    for (const e of edits) {
+      if (!str(e?.path)) continue;
+      const abs = path.resolve(base, e.path);
+      editPaths.push(abs);
+      if (typeof e.create === "string") {
+        fileChanges.push({ path: abs, full: true, content: e.create, hunks: [] });
+      } else if (Array.isArray(e.hunks) && e.hunks.length > 0 && e.hunks.every((h) => typeof h?.replacement === "string")) {
+        const hunks = e.hunks.map((h) => ({
+          oldText: typeof h.target === "string" ? h.target : null,
+          newText: h.replacement,
+          replaceAll: Boolean(h.replaceAll)
+        }));
+        fileChanges.push({ path: abs, full: false, content: hunks.map((h) => h.newText).join("\n"), hunks });
+      } else {
+        fileChanges.push({ path: abs, full: false, content: null, hunks: [] });
+      }
+    }
   }
 
   return {
@@ -56,6 +155,7 @@ function fromAgy(p) {
     toolName: name,
     commands,
     editPaths,
+    fileChanges,
     cwd,
     repoRoot: str(p?.workspacePaths?.[0]) ?? cwd
   };
@@ -66,6 +166,34 @@ function fromClaude(p, env) {
   const input = p?.tool_input ?? {};
   const cwd = str(p?.cwd) ?? str(env.CLAUDE_PROJECT_DIR) ?? process.cwd();
   const key = CLAUDE_FILE_KEYS[name];
+  const editPaths = key ? resolveAll([str(input[key])], cwd) : [];
+  const fileChanges = [];
+  if (editPaths.length === 1) {
+    const abs = editPaths[0];
+    if (name === "Write") {
+      const ok = typeof input.content === "string";
+      fileChanges.push({ path: abs, full: ok, content: ok ? input.content : null, hunks: [] });
+    } else if (name === "Edit") {
+      const ok = typeof input.new_string === "string";
+      const hunks = ok
+        ? [{ oldText: typeof input.old_string === "string" ? input.old_string : null, newText: input.new_string, replaceAll: Boolean(input.replace_all) }]
+        : [];
+      fileChanges.push({ path: abs, full: false, content: ok ? input.new_string : null, hunks });
+    } else if (name === "MultiEdit") {
+      const ok = Array.isArray(input.edits) && input.edits.length > 0 && input.edits.every((e) => typeof e?.new_string === "string");
+      const hunks = ok
+        ? input.edits.map((e) => ({
+            oldText: typeof e.old_string === "string" ? e.old_string : null,
+            newText: e.new_string,
+            replaceAll: Boolean(e.replace_all)
+          }))
+        : [];
+      fileChanges.push({ path: abs, full: false, content: ok ? hunks.map((h) => h.newText).join("\n") : null, hunks });
+    } else if (name === "NotebookEdit") {
+      const ok = typeof input.new_source === "string";
+      fileChanges.push({ path: abs, full: false, content: ok ? input.new_source : null, hunks: [] });
+    }
+  }
   return {
     harness: "claude",
     event: str(p?.hook_event_name) ?? "PreToolUse",
@@ -73,7 +201,8 @@ function fromClaude(p, env) {
     rootSessionId: str(p?.session_id),
     toolName: name,
     commands: name === "Bash" && str(input.command) ? [input.command] : [],
-    editPaths: key ? resolveAll([str(input[key])], cwd) : [],
+    editPaths,
+    fileChanges,
     cwd,
     repoRoot: str(env.CLAUDE_PROJECT_DIR) ?? cwd
   };
@@ -94,6 +223,7 @@ function fromCodex(p) {
     toolName: name,
     commands,
     editPaths: resolveAll(patchPaths(patchText), cwd),
+    fileChanges: parsePatchChanges(patchText, cwd),
     cwd,
     repoRoot: cwd
   };

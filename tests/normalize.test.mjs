@@ -89,3 +89,53 @@ test("patchPaths handles move and non-strings", () => {
 test("unknown harness throws", () => {
   assert.throws(() => normalize("other", {}), /Unknown harness/);
 });
+
+test("fileChanges extracts full content, edit hunks, and null unavailable content across agy, claude, codex", () => {
+  const cwd = path.resolve("/repo");
+
+  const agyWrite = normalize("agy", {
+    cwd,
+    toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: "Status: ACTIVE\n" } }
+  });
+  assert.deepEqual(agyWrite.fileChanges, [
+    { path: path.join(cwd, ".swarm", "SHARED_MEMORY.md"), full: true, append: false, content: "Status: ACTIVE\n", hunks: [] }
+  ]);
+
+  const agyEditMulti = normalize("agy", {
+    cwd,
+    toolCall: {
+      name: "edit_file",
+      args: { Path: ".swarm/SHARED_MEMORY.md", Edits: [{ Target: "DRAFT", Replacement: "ACTIVE" }] }
+    }
+  });
+  assert.equal(agyEditMulti.fileChanges[0].full, false);
+  assert.equal(agyEditMulti.fileChanges[0].content, "ACTIVE");
+  assert.deepEqual(agyEditMulti.fileChanges[0].hunks, [{ oldText: "DRAFT", newText: "ACTIVE", replaceAll: true }]);
+
+  const agyOpaque = normalize("agy", {
+    cwd,
+    toolCall: { name: "edit_file", args: { Path: ".swarm/SHARED_MEMORY.md" } }
+  });
+  assert.equal(agyOpaque.fileChanges[0].content, null);
+
+  const claudeMulti = normalize(
+    "claude",
+    {
+      cwd,
+      tool_name: "MultiEdit",
+      tool_input: { file_path: ".swarm/SHARED_MEMORY.md", edits: [{ old_string: "DRAFT", new_string: "ACTIVE" }] }
+    },
+    { CLAUDE_PROJECT_DIR: cwd }
+  );
+  assert.equal(claudeMulti.fileChanges[0].content, "ACTIVE");
+  assert.equal(claudeMulti.fileChanges[0].hunks[0].oldText, "DRAFT");
+
+  const codexAdd = normalize("codex", {
+    cwd,
+    tool_name: "apply_patch",
+    tool_input: { input: "*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n+Status: ACTIVE\n*** End Patch" }
+  });
+  assert.deepEqual(codexAdd.fileChanges, [
+    { path: path.join(cwd, ".swarm", "SHARED_MEMORY.md"), full: true, content: "Status: ACTIVE", hunks: [] }
+  ]);
+});
