@@ -108,7 +108,7 @@ test("parseVerdict accepts valid PASS, FAIL, and quality SKIPPED verdicts (inclu
   assert.equal(sp.reviewedDiff, "1 file changed, 12 insertions(+)");
 
   const qp = parseVerdict(
-    "# Review: quality\r\nVerdict: PASS\r\nReason: Clean diff.\r\nFindings:\r\n- [Minor] scripts/check-close.mjs:10-20 - nit on -1 exit\r\nReviewed-Diff:\r\n src/a.mjs | 4 ++++\r\n 1 file changed, 4 insertions(+)\r\n",
+    "# Review: quality\r\nVerdict: PASS\r\nReason: Clean diff.\r\nFindings:\r\n- [Minor] scripts/check-close.mjs:10-20 - nit on -1 exit\r\nReviewed-Diff:\r\n```text\r\n src/a.mjs | 4 ++++\r\n 1 file changed, 4 insertions(+)\r\n```\r\n",
     "quality"
   );
   assert.equal(qp.valid, true);
@@ -173,6 +173,24 @@ test("parseVerdict rejects malformed headers, template placeholders, SKIPPED spe
       /cannot contain Critical or Important/
     ],
     [
+      "fenced Critical finding smuggled inside Findings",
+      "# Review: spec\nVerdict: PASS\nFindings:\n```\n- [Critical] src/a.mjs:1 — hidden bug\n```\nReviewed-Diff: abc1234\n",
+      "spec",
+      /cannot contain Critical or Important|malformed finding line/
+    ],
+    [
+      "fenced duplicate Verdict line smuggled inside Reviewed-Diff",
+      "# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff:\n```\n1 file changed\nVerdict: FAIL\n```\n",
+      "spec",
+      /duplicate Verdict/
+    ],
+    [
+      "empty code fence under Reviewed-Diff",
+      "# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff:\n```\n```\n",
+      "spec",
+      /missing Reviewed-Diff/
+    ],
+    [
       "malformed finding bullet",
       "# Review: quality\nVerdict: FAIL\nReason: broken\nFindings:\n- src/a.mjs:1 missing severity tag\nReviewed-Diff: abc1234\n",
       "quality",
@@ -198,6 +216,9 @@ test("isCountedDiffPath and parseNumstat exclude tests, docs, and .swarm across 
     "src/app.mjs",
     "scripts/lib/review.mjs",
     "src/PilotScheduler/SlotChecker.cs",
+    "src/Domain/Contest.cs",
+    "src/main/java/Latest.java",
+    "src/auth/Attest.kt",
     "public/index.html",
     "requirements.txt",
     "package.json"
@@ -335,7 +356,37 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   const failRes = checkClose(missingRepo);
   assert.equal(failRes.ok, false);
   assert.equal(failRes.spec, "FAIL");
-  assert.match(failRes.reasons.join("; "), /verdict is FAIL/);
+  assert.match(failRes.reasons.join("; "), /\.swarm\/reviews\/spec\.md: verdict is FAIL/);
+
+  // Direct checkClose coverage for quality: FAIL, malformed -> INVALID, and diffStats override without thresholds.
+  writeFiles(missingRepo, {
+    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
+    ".swarm/reviews/quality.md":
+      "# Review: quality\nVerdict: FAIL\nReason: Unhandled rejection\nFindings:\n- [Important] src/a.mjs:9 — missing catch\nReviewed-Diff: 1234567\n"
+  });
+  const qualFailRes = checkClose(missingRepo);
+  assert.equal(qualFailRes.ok, false);
+  assert.equal(qualFailRes.spec, "PASS");
+  assert.equal(qualFailRes.quality, "FAIL");
+  assert.match(qualFailRes.reasons.join("; "), /\.swarm\/reviews\/quality\.md: verdict is FAIL/);
+
+  writeFiles(missingRepo, {
+    ".swarm/reviews/spec.md": "# Review: spec\nVerdict: PASS\nFindings:\n- [Critical] src/a.mjs:1 — contradiction\nReviewed-Diff: 123\n",
+    ".swarm/reviews/quality.md": "# Review: quality\nVerdict: UNKNOWN\nFindings:\n- None.\nReviewed-Diff: 123\n"
+  });
+  const invalidRes = checkClose(missingRepo);
+  assert.equal(invalidRes.ok, false);
+  assert.equal(invalidRes.spec, "INVALID");
+  assert.equal(invalidRes.quality, "INVALID");
+
+  writeFiles(missingRepo, {
+    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
+    ".swarm/reviews/quality.md": VALID_QUALITY_SKIPPED
+  });
+  const customStatsRes = checkClose(missingRepo, { diffStats: { qualityRequired: true, lines: 42, files: 1 } });
+  assert.equal(customStatsRes.ok, false);
+  assert.equal(customStatsRes.quality, "SKIPPED");
+  assert.match(customStatsRes.reasons.join("; "), /SKIPPED above threshold \(42 lines across 1/);
 
   // Source Plan link validation (escaping repo, junction escape, unready plan, ready plan).
   const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-close-out-"));
@@ -367,13 +418,20 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   writeFiles(planRepo, { ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ready.md`\n" });
   assert.equal(checkClose(planRepo).ok, true);
 
-  // Unborn HEAD git repo (git init with zero commits).
+  // Unborn HEAD git repo: staged-then-edited and staged-then-deleted files must not double-count.
   const unborn = makeTempDir(t, {
-    "src/only.mjs": "export const x = 1;\n",
+    "src/only.mjs": "export const x = 1;\nexport const y = 2;\n",
+    "src/temp.mjs": "export const gone = true;\n",
     ".swarm/reviews/spec.md": VALID_SPEC_PASS,
     ".swarm/reviews/quality.md": VALID_QUALITY_SKIPPED
   });
   git(unborn, ["init", "-q"]);
+  git(unborn, ["add", "src/only.mjs", "src/temp.mjs"]);
+  writeFiles(unborn, { "src/only.mjs": "export const x = 1;\nexport const y = 2;\nexport const z = 3;\n" });
+  fs.rmSync(path.join(unborn, "src", "temp.mjs"));
+  const unbornDiff = measureReviewDiff(unborn);
+  assert.equal(unbornDiff.files, 1);
+  assert.equal(unbornDiff.lines, 3);
   assert.equal(checkClose(unborn).ok, true);
 });
 

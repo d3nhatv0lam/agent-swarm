@@ -21,8 +21,8 @@ const EMPTY_TOKEN_RE = /^(?:none|\(none\)|n\/a|-)\.?$/i;
 const FINDING_RE = /^\[(Critical|Important|Minor)\]\s+(\S.*?)(?:\s*(?:—|–)\s*|\s+(?:--|-)\s+)(\S.*)$/i;
 const DOC_EXT_RE = /\.(?:md|mdx|rst|adoc)$/i;
 const DOC_BASE_RE = /^(?:LICENSE|LICENCE|NOTICE|AUTHORS|CONTRIBUTORS|COPYING|PATENTS)(?:\.[^/]+)?$/i;
-const TEST_FILE_RE =
-  /(?:\.(?:test|spec)\.[^.]+|_(?:test|spec)\.[^.]+|^test_[^/]+\.[^.]+|^conftest\.py$|Tests?\.(?:cs|fs|java|kt|groovy|scala))$/i;
+const DELIMITED_TEST_FILE_RE = /(?:[._-](?:tests?|specs?)\.[^.]+|^tests?_[^/]+\.[^.]+|^conftest\.py$)$/i;
+const CAMEL_TEST_CLASS_RE = /(?:^|[A-Za-z0-9])Tests?\.(?:cs|fs|java|kt|groovy|scala)$/;
 
 function normalizeSeverity(raw) {
   const lower = raw.toLowerCase();
@@ -40,7 +40,7 @@ export function isTestPath(relPath) {
   if (dirs.some((d) => /^(?:tests?|__tests__)$/i.test(d) || /\.(?:Tests?|Specs?)$/i.test(d))) {
     return true;
   }
-  return TEST_FILE_RE.test(base);
+  return DELIMITED_TEST_FILE_RE.test(base) || CAMEL_TEST_CLASS_RE.test(base);
 }
 
 export function isDocPath(relPath) {
@@ -123,7 +123,6 @@ export function parseVerdict(text, expectedKind = null) {
   const findings = [];
   const diffLines = [];
   let mode = "meta";
-  let fence = null;
 
   const parseFindingItem = (rawLine) => {
     const body = rawLine.replace(/^\s*[-*+]\s+/, "").trim();
@@ -142,12 +141,6 @@ export function parseVerdict(text, expectedKind = null) {
 
   for (let i = headerMatch ? startIdx + 1 : startIdx; i < lines.length; i++) {
     const line = lines[i];
-    const fenceMatch = line.match(/^\s*(```|~~~)/);
-    if (fenceMatch) {
-      fence = fence === fenceMatch[1] ? null : fence ?? fenceMatch[1];
-      continue;
-    }
-    if (fence) continue;
     if (!line.trim()) continue;
 
     const vm = line.match(/^Verdict:\s*(.*?)\s*$/i);
@@ -190,6 +183,7 @@ export function parseVerdict(text, expectedKind = null) {
     if (mode === "findings") {
       parseFindingItem(line);
     } else if (mode === "diff") {
+      if (/^\s*(?:```|~~~)\S*\s*$/.test(line)) continue;
       diffLines.push(line.trim());
     } else {
       errors.push(`unexpected line "${line.trim()}"`);
@@ -301,12 +295,18 @@ export function parseNumstat(raw, { zeroDelimited = false } = {}) {
   return { files: byFile.size, lines, byFile };
 }
 
-function runGit(repoRoot, args) {
+function runGit(repoRoot, args, input = undefined) {
   return spawnSync("git", ["-c", "core.quotepath=false", ...args], {
     cwd: repoRoot,
+    input,
     encoding: "utf8",
     windowsHide: true
   });
+}
+
+function resolveEmptyTree(repoRoot) {
+  const r = runGit(repoRoot, ["hash-object", "-t", "tree", "--stdin"], "");
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
 function countUntrackedFileLines(absFile) {
@@ -337,7 +337,7 @@ export function measureReviewDiff(repoRoot, { base = null, config = null } = {})
   }
   let sameRoot = false;
   try {
-    sameRoot = relativeTo(fs.realpathSync(top.stdout.trim()), fs.realpathSync(repoRoot)) === "";
+    sameRoot = relativeTo(fs.realpathSync.native(top.stdout.trim()), fs.realpathSync.native(repoRoot)) === "";
   } catch {
     sameRoot = relativeTo(path.resolve(top.stdout.trim()), path.resolve(repoRoot)) === "";
   }
@@ -361,24 +361,21 @@ export function measureReviewDiff(repoRoot, { base = null, config = null } = {})
     mergeStat(diff.stdout);
   } else {
     const hasHead = runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]).status === 0;
-    if (hasHead) {
-      const diff = runGit(repoRoot, ["diff", "--numstat", "-z", "HEAD"]);
-      if (diff.status !== 0) {
-        return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
-      }
-      mergeStat(diff.stdout);
-    } else {
-      const staged = runGit(repoRoot, ["diff", "--cached", "--numstat", "-z"]);
-      const unstaged = runGit(repoRoot, ["diff", "--numstat", "-z"]);
-      if (staged.status !== 0 || unstaged.status !== 0) {
-        return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
-      }
-      mergeStat(staged.stdout);
-      mergeStat(unstaged.stdout);
+    const ref = hasHead ? "HEAD" : resolveEmptyTree(repoRoot);
+    if (!ref) {
+      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
     }
+    const diff = runGit(repoRoot, ["diff", "--numstat", "-z", ref]);
+    if (diff.status !== 0) {
+      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
+    }
+    mergeStat(diff.stdout);
 
     const untracked = runGit(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z"]);
-    if (untracked.status === 0 && untracked.stdout) {
+    if (untracked.status !== 0) {
+      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
+    }
+    if (untracked.stdout) {
       for (const rel of untracked.stdout.split("\0")) {
         if (!rel) continue;
         const clean = toPosix(rel).replace(/^\.\//, "");
@@ -402,16 +399,7 @@ export function measureReviewDiff(repoRoot, { base = null, config = null } = {})
   };
 }
 
-function checkLinkedPlan(repoRoot) {
-  let memory;
-  try {
-    memory = fs.readFileSync(path.join(repoRoot, ".swarm", "SHARED_MEMORY.md"), "utf8");
-  } catch {
-    return null;
-  }
-  if (!SOURCE_PLAN_LINE.test(memory)) return null;
-
-  const rawPlan = extractSourcePlan(memory);
+export function validatePlanFile(repoRoot, rawPlan) {
   if (!rawPlan) {
     return "Source Plan in .swarm/SHARED_MEMORY.md is empty or a placeholder";
   }
@@ -421,13 +409,13 @@ function checkLinkedPlan(repoRoot) {
   }
   let realRoot;
   try {
-    realRoot = fs.realpathSync(repoRoot);
+    realRoot = fs.realpathSync.native(repoRoot);
   } catch {
     realRoot = path.resolve(repoRoot);
   }
   let realPlan;
   try {
-    realPlan = fs.realpathSync(resolved);
+    realPlan = fs.realpathSync.native(resolved);
   } catch {
     return `Cannot read Source Plan "${rawPlan}"`;
   }
@@ -445,6 +433,17 @@ function checkLinkedPlan(repoRoot) {
     return `Source Plan "${rawPlan}" failed check-plan (${analysis.missing.join("; ")})`;
   }
   return null;
+}
+
+function checkLinkedPlan(repoRoot) {
+  let memory;
+  try {
+    memory = fs.readFileSync(path.join(repoRoot, ".swarm", "SHARED_MEMORY.md"), "utf8");
+  } catch {
+    return null;
+  }
+  if (!SOURCE_PLAN_LINE.test(memory)) return null;
+  return validatePlanFile(repoRoot, extractSourcePlan(memory));
 }
 
 function readReviewFile(repoRoot, kind) {
@@ -470,6 +469,7 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
   if (planErr) reasons.push(planErr);
 
   const diff = diffStats ?? measureReviewDiff(root, { base, config });
+  const thresholds = diff.thresholds ?? loadReviewThresholds(root, config);
   const qualityRequired = Boolean(diff.qualityRequired);
 
   const specFile = readReviewFile(root, "spec");
@@ -505,7 +505,7 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
           reasons.push(`${qualityFile.rel}: verdict is SKIPPED, but diff size could not be verified via git`);
         } else {
           reasons.push(
-            `${qualityFile.rel}: verdict is SKIPPED above threshold (${diff.lines} lines across ${diff.files} non-test/non-doc files; requires < ${diff.thresholds.qualityMinLines} lines and <= ${diff.thresholds.qualityMinFiles} files)`
+            `${qualityFile.rel}: verdict is SKIPPED above threshold (${diff.lines} lines across ${diff.files} non-test/non-doc files; requires < ${thresholds.qualityMinLines} lines and <= ${thresholds.qualityMinFiles} files)`
           );
         }
       }
