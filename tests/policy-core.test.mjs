@@ -212,7 +212,8 @@ test("lane ownership enforces owns, mustNotTouch, artifacts/inbox exception, and
   }
   assert.equal(editAs("orch", "src/engine.mjs").verdict, "deny");
   assert.equal(cmdAs("code", "echo Status: CLOSED > .swarm/SHARED_MEMORY.md").verdict, "deny");
-  assert.equal(cmdAs("orch", "Set-Content .swarm/SHARED_MEMORY.md 'Status: CLOSED'").verdict, "pass");
+  assert.equal(cmdAs("orch", "Set-Content .swarm/roles.json '{}'").verdict, "pass");
+  assert.equal(cmdAs("orch", "Set-Content .swarm/SHARED_MEMORY.md 'Status: CLOSED'").verdict, "deny");
 
   const idleLanes = { ...withLanes, active: false };
   assert.equal(editAs("sec", "src/engine.mjs", idleLanes).verdict, "pass");
@@ -323,8 +324,13 @@ test("activation gate (1.2): Test Matrix seeds — missing section, empty/checkb
     fs.symlinkSync(outsidePlan, path.join(root, "docs", "plans", "symlink-escape.md"));
     hasSymlink = true;
   } catch {
-    // Windows without Developer Mode / SeCreateSymbolicLinkPrivilege skips symlink creation.
+    // Windows without Developer Mode / SeCreateSymbolicLinkPrivilege skips file symlink creation.
   }
+  let hasJunction = false;
+  try {
+    fs.symlinkSync(outsideDir, path.join(root, "docs", "escaped-junction"), "junction");
+    hasJunction = true;
+  } catch {}
 
   const writeMemory = (content) => {
     const ctx = normalize("agy", {
@@ -337,7 +343,7 @@ test("activation gate (1.2): Test Matrix seeds — missing section, empty/checkb
 
   assert.equal(writeMemory("- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ready.md`\n").verdict, "pass");
   assert.equal(writeMemory("- **Status:** `DRAFT`\n- **Source Plan:** `docs/plans/missing-section.md`\n").verdict, "pass");
-  assert.equal(writeMemory("- **Status:** `CLOSED`\n").verdict, "pass");
+  assert.equal(writeMemory("- **Status:** `CLOSED`\n").verdict, "deny");
 
   const denyCases = [
     ["missing Source Plan", "- **Status:** `ACTIVE`\n", /Source Plan.*run check-plan/i],
@@ -355,6 +361,13 @@ test("activation gate (1.2): Test Matrix seeds — missing section, empty/checkb
     denyCases.push([
       "in-repo symlink escaping repo",
       "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/symlink-escape.md`\n",
+      /escapes the repository.*run check-plan/i
+    ]);
+  }
+  if (hasJunction) {
+    denyCases.push([
+      "in-repo directory junction escaping repo",
+      "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/escaped-junction/outside-ready.md`\n",
       /escapes the repository.*run check-plan/i
     ]);
   }
@@ -589,4 +602,229 @@ test("activation gate (1.2) review regressions: startLine/endLine bounds, simult
   const unsimRes = evaluate(unsimulatableActiveEdit, loadState(root, { env: {} }));
   assert.equal(unsimRes.verdict, "deny");
   assert.match(unsimRes.reason, /Cannot simulate edit.*run check-plan/);
+});
+
+const SPEC_PASS_VERDICT = `# Review: spec
+Verdict: PASS
+Findings:
+- None.
+Reviewed-Diff: 1 file changed, 5 insertions(+)
+`;
+
+const QUALITY_PASS_VERDICT = `# Review: quality
+Verdict: PASS
+Findings:
+- None.
+Reviewed-Diff: 1 file changed, 5 insertions(+)
+`;
+
+const QUALITY_SKIPPED_VERDICT = `# Review: quality
+Verdict: SKIPPED
+Reason: 4 changed lines in 1 file (< 30 lines and <= 2 files)
+Findings:
+- None.
+Reviewed-Diff: 1 file changed, 4 insertions(+)
+`;
+
+test("review anti-forgery (2.4a): .swarm/reviews/{spec,quality}.md writable only by matching reviewer; blocks code-agent, Orchestrator, unregistered, idle pre-seed, relative args.cwd, and shell writes", (t) => {
+  const bundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const root = tempRepo(t, {
+    "docs/plans/ready.md": READY_PLAN_FIXTURE,
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ready.md`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        orch: { role: "orchestrator" },
+        code: { role: "code-agent", owns: ["src/**"] },
+        tester: { role: "test-agent" },
+        docs: { role: "docs-agent" },
+        sec: { role: "security-agent" },
+        ui: { role: "ui-agent" },
+        exec: { role: "fast-executor" },
+        specRev: { role: "spec-reviewer" },
+        qualRev: { role: "quality-reviewer" }
+      }
+    })
+  });
+
+  const st = loadState(root, { env: {}, bundleRoot: bundleDir });
+  const idleSt = { ...st, active: false };
+
+  const writeAs = (conversationId, relPath, content = SPEC_PASS_VERDICT, stateObj = st) => {
+    const ctx = normalize("agy", {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId,
+      toolCall: { name: "write_file", args: { Path: relPath, Content: content } }
+    });
+    return evaluate(ctx, stateObj);
+  };
+
+  // Matching reviewer succeeds on its own verdict file (+ inbox/artifacts) and is denied everywhere else.
+  assert.equal(writeAs("specRev", ".swarm/reviews/spec.md", SPEC_PASS_VERDICT).verdict, "pass");
+  assert.equal(writeAs("specRev", ".swarm/inbox.md", "[done] spec PASS\n").verdict, "pass");
+  assert.equal(writeAs("specRev", ".swarm/artifacts/notes.txt", "ok").verdict, "pass");
+  assert.equal(writeAs("specRev", ".swarm/reviews/quality.md", QUALITY_PASS_VERDICT).verdict, "deny");
+  assert.equal(writeAs("specRev", ".swarm/reviews/other.md", "x").verdict, "deny");
+  assert.equal(writeAs("specRev", ".swarm/SHARED_MEMORY.md", "- **Status:** `CLOSED`\n").verdict, "deny");
+  assert.equal(writeAs("specRev", "src/app.mjs", "export default 1;\n").verdict, "deny");
+
+  assert.equal(writeAs("qualRev", ".swarm/reviews/quality.md", QUALITY_PASS_VERDICT).verdict, "pass");
+  assert.equal(writeAs("qualRev", ".swarm/reviews/spec.md", SPEC_PASS_VERDICT).verdict, "deny");
+  assert.equal(writeAs("qualRev", "src/app.mjs", "export default 1;\n").verdict, "deny");
+
+  // Forgery attempts by code-agent, registered Orchestrator (owns .swarm/**), unregistered main session, and every other role.
+  for (const forger of ["orch", "code", "tester", "docs", "sec", "ui", "exec", "unregistered-main"]) {
+    for (const target of [".swarm/reviews/spec.md", ".swarm/reviews/quality.md", ".swarm/reviews/extra.md"]) {
+      const activeRes = writeAs(forger, target, SPEC_PASS_VERDICT, st);
+      assert.equal(activeRes.verdict, "deny", `${forger} -> ${target} (active)`);
+      assert.match(activeRes.reason, /Law #2.*Review/, `${forger} -> ${target} reason`);
+
+      const idleRes = writeAs(forger, target, SPEC_PASS_VERDICT, idleSt);
+      assert.equal(idleRes.verdict, "deny", `${forger} -> ${target} (idle pre-seed)`);
+    }
+  }
+
+  // Relative args.cwd on apply_edits cannot escape repoRoot to forge .swarm/reviews/spec.md.
+  const relCwdForge = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "code",
+    toolCall: {
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: { cwd: ".swarm/reviews", edits: [{ path: "spec.md", create: SPEC_PASS_VERDICT }] }
+    }
+  });
+  assert.equal(evaluate(relCwdForge, st).verdict, "deny");
+
+  // Shell writes to .swarm/reviews/* are denied for ALL roles (including Orchestrator, code-agent, unregistered, and reviewers).
+  for (const who of ["orch", "code", "unregistered-main", "specRev"]) {
+    for (const cmd of [
+      "echo 'Verdict: PASS' > .swarm/reviews/spec.md",
+      "Set-Content .swarm\\reviews\\quality.md 'Verdict: PASS'",
+      "cp fake.md .swarm/reviews/spec.md",
+      "ln -s ../../src/forged.md .swarm/reviews/spec.md",
+      "cd .swarm/reviews && echo 'Verdict: PASS' > spec.md",
+      "node -e \"require('fs').symlinkSync('../../src/a.md', '.swarm/reviews/spec.md')\""
+    ]) {
+      const res = evaluate({ sessionId: who, commands: [cmd], editPaths: [] }, st);
+      assert.equal(res.verdict, "deny", `${who}: ${cmd}`);
+      assert.match(res.reason, /reviews/i);
+    }
+  }
+});
+
+test("close gate (2.4b): denies Status: CLOSED via edit, full write, deactivation, or shell until check-close passes", async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  const bundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const tpl = fs.readFileSync(path.join(bundleDir, "spec", "SHARED_MEMORY.template.md"), "utf8");
+  const activeMemory = tpl.replace("<e.g. docs/plans/YYYY-MM-DD-task.md>", "docs/plans/ready.md");
+
+  const root = tempRepo(t, {
+    ".gitignore": ".swarm/\n",
+    "src/app.mjs": "export const v = 1;\n",
+    "docs/plans/ready.md": READY_PLAN_FIXTURE,
+    ".swarm/SHARED_MEMORY.md": activeMemory
+  });
+  spawnSync("git", ["init", "-q"], { cwd: root, windowsHide: true });
+  spawnSync("git", ["add", "."], { cwd: root, windowsHide: true });
+  spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "init"], {
+    cwd: root,
+    windowsHide: true
+  });
+
+  const evalAgy = (toolCall) =>
+    evaluate(
+      normalize("agy", { cwd: root, workspacePaths: [root], conversationId: "orch-main", toolCall }),
+      loadState(root, { env: {}, bundleRoot: bundleDir })
+    );
+
+  const closedFull = activeMemory.replace("- **Status:** `ACTIVE`", "- **Status:** `CLOSED`");
+
+  // 1) Missing verdicts -> both full write and hunk-split edit (`ACTIVE` -> `CLOSED`) are denied.
+  const denyMissingFull = evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: closedFull } });
+  assert.equal(denyMissingFull.verdict, "deny");
+  assert.match(denyMissingFull.reason, /CLOSE_BLOCKED.*missing verdict file.*run check-close/);
+
+  const denyMissingEdit = evalAgy({
+    name: "edit_file",
+    args: {
+      Path: ".swarm/SHARED_MEMORY.md",
+      Target: "## 1. Lifecycle Status, Presets & Repo Commands\n- **Status:** `ACTIVE`",
+      Replacement: "## 1. Lifecycle Status, Presets & Repo Commands\n- **Status:** `CLOSED`"
+    }
+  });
+  assert.equal(denyMissingEdit.verdict, "deny");
+  assert.match(denyMissingEdit.reason, /CLOSE_BLOCKED.*run check-close/);
+
+  // 2) Deactivating to Status: IDLE or deleting SHARED_MEMORY.md without passing check-close is also denied.
+  const denyDeactivate = evalAgy({
+    name: "edit_file",
+    args: {
+      Path: ".swarm/SHARED_MEMORY.md",
+      Target: "## 1. Lifecycle Status, Presets & Repo Commands\n- **Status:** `ACTIVE`",
+      Replacement: "## 1. Lifecycle Status, Presets & Repo Commands\n- **Status:** `IDLE`"
+    }
+  });
+  assert.equal(denyDeactivate.verdict, "deny");
+  assert.match(denyDeactivate.reason, /CLOSE_BLOCKED/);
+
+  const codexDelete = normalize("codex", {
+    cwd: root,
+    tool_name: "apply_patch",
+    tool_input: { input: "*** Begin Patch\n*** Delete File: .swarm/SHARED_MEMORY.md\n*** End Patch" }
+  });
+  assert.equal(evaluate(codexDelete, loadState(root, { env: {}, bundleRoot: bundleDir })).verdict, "deny");
+
+  // 3) FAIL verdict and SKIPPED above threshold are denied.
+  fs.mkdirSync(path.join(root, ".swarm", "reviews"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".swarm", "reviews", "spec.md"),
+    "# Review: spec\nVerdict: FAIL\nReason: Missing criterion\nFindings:\n- [Important] src/app.mjs:1 — missing\nReviewed-Diff: HEAD\n"
+  );
+  fs.writeFileSync(path.join(root, ".swarm", "reviews", "quality.md"), QUALITY_PASS_VERDICT);
+  assert.equal(evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: closedFull } }).verdict, "deny");
+
+  // 35 changed lines in src/app.mjs (>= 30 threshold) + quality SKIPPED -> denied!
+  const bigSrc = Array.from({ length: 35 }, (_, i) => `export const x${i} = ${i};`).join("\n") + "\n";
+  fs.writeFileSync(path.join(root, "src", "app.mjs"), bigSrc);
+  fs.writeFileSync(path.join(root, ".swarm", "reviews", "spec.md"), SPEC_PASS_VERDICT);
+  fs.writeFileSync(path.join(root, ".swarm", "reviews", "quality.md"), QUALITY_SKIPPED_VERDICT);
+  const skipAboveRes = evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: closedFull } });
+  assert.equal(skipAboveRes.verdict, "deny");
+  assert.match(skipAboveRes.reason, /SKIPPED above threshold/);
+
+  // 4) Once quality = PASS (or diff < 30 lines with valid SKIPPED), both edit and full write PASS — unless Source Plan is tampered/stripped!
+  fs.writeFileSync(path.join(root, ".swarm", "reviews", "quality.md"), QUALITY_PASS_VERDICT);
+  assert.equal(evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: closedFull } }).verdict, "pass");
+  assert.equal(
+    evalAgy({
+      name: "edit_file",
+      args: {
+        Path: ".swarm/SHARED_MEMORY.md",
+        Target: "## 1. Lifecycle Status, Presets & Repo Commands\n- **Status:** `ACTIVE`",
+        Replacement: "## 1. Lifecycle Status, Presets & Repo Commands\n- **Status:** `CLOSED`"
+      }
+    }).verdict,
+    "pass"
+  );
+
+  // Tampering or stripping Source Plan in the closing write is denied.
+  const tamperedClose = closedFull.replace("docs/plans/ready.md", "../outside.md");
+  const tamperRes = evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: tamperedClose } });
+  assert.equal(tamperRes.verdict, "deny");
+  assert.match(tamperRes.reason, /CLOSE_BLOCKED.*escapes the repository/);
+
+  const strippedClose = closedFull.replace(/^.*Source Plan:.*\n/m, "");
+  assert.equal(evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: strippedClose } }).verdict, "deny");
+
+  // Small diff (< 30 lines, <= 2 files) + valid quality SKIPPED -> PASS.
+  fs.writeFileSync(path.join(root, "src", "app.mjs"), "export const v = 2;\n");
+  fs.writeFileSync(path.join(root, ".swarm", "reviews", "quality.md"), QUALITY_SKIPPED_VERDICT);
+  assert.equal(evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: closedFull } }).verdict, "pass");
+
+  // Appending Status: CLOSED while keeping Status: ACTIVE is rejected (ambiguous dual status).
+  assert.equal(
+    evalAgy({ name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Append: true, Content: "\n- **Status:** `CLOSED`\n" } }).verdict,
+    "deny"
+  );
 });

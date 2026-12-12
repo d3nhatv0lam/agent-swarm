@@ -4,7 +4,7 @@
  */
 
 export const WRITE_OP =
-  /(>|\b(rm|rmdir|del|erase|mv|move|cp|copy|tee|touch|truncate|ren|rename|Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|ri|mi|ci|sc|ac)\b|\bsed\s+-i\b|\bgit\s+(rm|mv|restore|checkout)\b|WriteAllText|writeFileSync|unlinkSync)/i;
+  /(>|\b(rm|rmdir|del|erase|mv|move|cp|copy|ln|mklink|tee|touch|truncate|ren|rename|Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|ri|mi|ci|sc|ac)\b|\bsed\s+-i\b|\bgit\s+(rm|mv|restore|checkout)\b|WriteAllText|writeFileSync|appendFileSync|copyFileSync|renameSync|rmSync|symlinkSync|unlinkSync)/i;
 
 const NODE_BIN = `(?:"[^"]*[/\\\\]node(?:\\.exe)?"|'[^']*[/\\\\]node(?:\\.exe)?'|(?:[^\\s"']*[/\\\\])?node(?:\\.exe)?)`;
 const LOCK_SCRIPT = `(?:"[^"]*run-locked\\.mjs"|'[^']*run-locked\\.mjs'|[^\\s"']*run-locked\\.mjs)`;

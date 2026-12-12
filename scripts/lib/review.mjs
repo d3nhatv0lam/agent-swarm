@@ -448,9 +448,31 @@ function checkLinkedPlan(repoRoot) {
 
 function readReviewFile(repoRoot, kind) {
   const rel = `.swarm/reviews/${kind}.md`;
+  const full = path.join(repoRoot, ".swarm", "reviews", `${kind}.md`);
+  let lst;
+  try {
+    lst = fs.lstatSync(full);
+  } catch {
+    return { exists: false, rel, parsed: null };
+  }
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    return {
+      exists: true,
+      rel,
+      parsed: {
+        kind,
+        verdict: null,
+        reason: null,
+        findings: [],
+        reviewedDiff: null,
+        valid: false,
+        errors: ["verdict path must be a regular file (symlinks are not allowed)"]
+      }
+    };
+  }
   let raw;
   try {
-    raw = fs.readFileSync(path.join(repoRoot, ".swarm", "reviews", `${kind}.md`), "utf8");
+    raw = fs.readFileSync(full, "utf8");
   } catch {
     return { exists: false, rel, parsed: null };
   }

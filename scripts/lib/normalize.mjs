@@ -131,7 +131,7 @@ function fromAgy(p) {
     if (str(args.verify)) {
       commands.push(args.verify);
     }
-    const base = str(args.cwd) ?? cwd;
+    const base = str(args.cwd) ? path.resolve(cwd, args.cwd) : cwd;
     let rawEdits = args.edits;
     if (typeof rawEdits === "string") {
       try { rawEdits = JSON.parse(rawEdits); } catch {}

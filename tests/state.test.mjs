@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadRoleDefaults, loadState, resolveRole } from "../scripts/lib/state.mjs";
+import { ACTIVE_LINE, CLOSED_LINE, loadRoleDefaults, loadState, resolveRole } from "../scripts/lib/state.mjs";
 
 const realBundle = fileURLToPath(new URL("..", import.meta.url));
 
@@ -41,6 +41,13 @@ test("active only for an ACTIVE status line", (t) => {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     assert.equal(loadState(root, { env: {} }).active, expected, memory);
   }
+
+  const tpl = fs.readFileSync(path.join(realBundle, "spec", "SHARED_MEMORY.template.md"), "utf8");
+  assert.equal(ACTIVE_LINE.test(tpl), true);
+  assert.equal(CLOSED_LINE.test(tpl), false);
+  const closedTpl = tpl.replace("- **Status:** `ACTIVE`", "- **Status:** `CLOSED`");
+  assert.equal(ACTIVE_LINE.test(closedTpl), false);
+  assert.equal(CLOSED_LINE.test(closedTpl), true);
 });
 
 test("reads roles.json, config and SWARM_ROLE; tolerates bad JSON", (t) => {

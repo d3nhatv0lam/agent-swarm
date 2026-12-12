@@ -11,7 +11,8 @@ import path from "node:path";
 import { EMPTY_PRESET_CONFIG, resolvePresetConfig } from "../detect-presets.mjs";
 import { loadAgents } from "./agents.mjs";
 
-export const ACTIVE_LINE = /^.*\bStatus\b.*\bACTIVE\b/m;
+export const ACTIVE_LINE = /^[ \t*-]*\**Status\**\s*:\**\s*`?ACTIVE`?(?:\s|$)/m;
+export const CLOSED_LINE = /^[ \t*-]*\**Status\**\s*:\**\s*`?CLOSED`?(?:\s|$)/m;
 export const SOURCE_PLAN_LINE = /^[ \t*-]*\**Source\s+Plan\**\s*:\**\s*(.*?)\s*$/im;
 
 export function extractSourcePlan(text) {

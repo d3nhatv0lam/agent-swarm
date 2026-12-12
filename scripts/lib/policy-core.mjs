@@ -2,17 +2,26 @@
  * Harness-neutral policy engine. Input: normalized ctx (normalize.mjs) + state (state.mjs).
  * Output: { verdict: "deny" | "pass", reason }.
  *   - Law #5 (push / publish / deploy / release) is ALWAYS enforced.
- *   - Activation gate (E4) blocks setting Status: ACTIVE on .swarm/SHARED_MEMORY.md unless Source Plan passes check-plan.
+ *   - Review verdicts (.swarm/reviews/{spec,quality}.md) are writable ONLY by their matching reviewer role (E9).
+ *   - Lifecycle gates on .swarm/SHARED_MEMORY.md block Status: ACTIVE without a ready plan (E4) and Status: CLOSED without passing check-close (E8).
  *   - Everything else applies only while the swarm is ACTIVE (D3).
  * Shell-write detection is a heuristic (best-effort); the Orchestrator git-diff audit is the final gate.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { ACTIVE_LINE, extractSourcePlan, resolveRole } from "./state.mjs";
+import { ACTIVE_LINE, CLOSED_LINE, SOURCE_PLAN_LINE, extractSourcePlan, resolveRole } from "./state.mjs";
 import { relativeTo } from "./glob.mjs";
-import { HOOK_CONFIG_FILES, checkLaneEdits, isProtectedPath, shellWritesProtected, shellWritesStateFiles } from "./lanes.mjs";
-import { analyzePlan, resolvePlanPath } from "./plan.mjs";
+import {
+  HOOK_CONFIG_FILES,
+  checkLaneEdits,
+  checkReviewEdits,
+  isProtectedPath,
+  shellWritesProtected,
+  shellWritesReviews,
+  shellWritesStateFiles
+} from "./lanes.mjs";
+import { checkClose, validatePlanFile } from "./review.mjs";
 import { RUN_LOCKED_PREFIX, compilePatterns, expandShellSegments, hasCommandSubstitution, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
 
 export { HOOK_CONFIG_FILES, shellWritesProtected, splitShellSegments };
@@ -193,47 +202,36 @@ function validateSourcePlan(repoRoot, rawPlan) {
   if (!rawPlan) {
     return "[PLAN_NOT_READY] Cannot set Status: ACTIVE without a Source Plan in .swarm/SHARED_MEMORY.md; run check-plan.";
   }
-  const resolved = resolvePlanPath(repoRoot, rawPlan);
-  if (!resolved) {
-    return `[PLAN_NOT_READY] Source Plan "${rawPlan}" escapes the repository; run check-plan on an in-repo plan.`;
+  const err = validatePlanFile(repoRoot, rawPlan);
+  return err ? `[PLAN_NOT_READY] ${err}; run check-plan.` : null;
+}
+
+function validateSwarmClose(state, currentMemory, nextMemory) {
+  if (SOURCE_PLAN_LINE.test(nextMemory)) {
+    const planErr = validatePlanFile(state.repoRoot, extractSourcePlan(nextMemory));
+    if (planErr) {
+      return `[CLOSE_BLOCKED] Cannot set Status: CLOSED (${planErr}); run check-close.`;
+    }
+  } else if (currentMemory && extractSourcePlan(currentMemory)) {
+    return "[CLOSE_BLOCKED] Cannot strip Source Plan from .swarm/SHARED_MEMORY.md when closing; run check-close.";
   }
-  let realRoot;
-  try {
-    realRoot = fs.realpathSync(repoRoot);
-  } catch {
-    realRoot = path.resolve(repoRoot);
-  }
-  let realPlan;
-  try {
-    realPlan = fs.realpathSync(resolved);
-  } catch {
-    return `[PLAN_NOT_READY] Cannot read Source Plan "${rawPlan}"; run check-plan.`;
-  }
-  if (!relativeTo(realPlan, realRoot)) {
-    return `[PLAN_NOT_READY] Source Plan "${rawPlan}" escapes the repository; run check-plan on an in-repo plan.`;
-  }
-  let planText;
-  try {
-    planText = fs.readFileSync(realPlan, "utf8");
-  } catch {
-    return `[PLAN_NOT_READY] Cannot read Source Plan "${rawPlan}"; run check-plan.`;
-  }
-  const analysis = analyzePlan(planText);
-  if (!analysis.ready) {
-    return `[PLAN_NOT_READY] Source Plan "${rawPlan}" failed check-plan (${analysis.missing.join("; ")}); run check-plan.`;
+  const res = checkClose(state.repoRoot, { config: state.config });
+  if (!res.ok) {
+    return `[CLOSE_BLOCKED] Cannot set Status: CLOSED (${res.reasons.join("; ")}); run check-close.`;
   }
   return null;
 }
 
-function checkActivationGate(ctx, state) {
+function checkSharedMemoryGate(ctx, state) {
   const isSharedMemory = (p) => relativeTo(p, state.repoRoot)?.toLowerCase() === ".swarm/shared_memory.md";
 
   for (const cmd of ctx.commands) {
     for (const seg of expandShellSegments(cmd)) {
       if (hasShellWrite(seg) && /\bshared_memory\.md\b/i.test(seg)) {
-        if (!state.active || /\bACTIVE\b/.test(seg)) {
-          return "[PLAN_NOT_READY] Cannot verify plan readiness for shell write to .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
+        if (/\bCLOSED\b/.test(seg) || (state.active && !/\bACTIVE\b/.test(seg))) {
+          return "[CLOSE_BLOCKED] Cannot verify review gate for shell write to .swarm/SHARED_MEMORY.md; run check-close and use a full write.";
         }
+        return "[PLAN_NOT_READY] Cannot verify plan readiness for shell write to .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
       }
     }
   }
@@ -247,7 +245,9 @@ function checkActivationGate(ctx, state) {
   }
   if (memChanges.length === 0) {
     if (ctx.editPaths.some(isSharedMemory)) {
-      return "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
+      return state.active
+        ? "[CLOSE_BLOCKED] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-close and use a full write."
+        : "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
     }
     return null;
   }
@@ -255,30 +255,47 @@ function checkActivationGate(ctx, state) {
   let currentMemory = state.memory !== undefined ? state.memory : readDiskMemory(state.repoRoot);
   for (const change of memChanges) {
     if (typeof change.content !== "string") {
-      return "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
-    }
-    if (change.full) {
-      if (ACTIVE_LINE.test(change.content)) {
-        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(change.content));
-        if (err) return err;
-      }
-      currentMemory = change.content;
-      continue;
+      return state.active
+        ? "[CLOSE_BLOCKED] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-close and use a full write."
+        : "[PLAN_NOT_READY] Cannot inspect new content for .swarm/SHARED_MEMORY.md; run check-plan and use a full write.";
     }
 
-    const nextMemory = change.append
-      ? `${currentMemory ?? ""}${change.content}`
-      : applyHunks(currentMemory, change.hunks, { simultaneous: Boolean(change.simultaneous) });
+    const nextMemory = change.full
+      ? change.content
+      : change.append
+        ? `${currentMemory ?? ""}${change.content}`
+        : applyHunks(currentMemory, change.hunks, { simultaneous: Boolean(change.simultaneous) });
     if (nextMemory === null) {
-      return "[PLAN_NOT_READY] Cannot simulate edit on .swarm/SHARED_MEMORY.md; run check-plan and use a full write or unambiguous edit.";
+      return "[PLAN_NOT_READY] [CLOSE_BLOCKED] Cannot simulate edit on .swarm/SHARED_MEMORY.md; run check-plan / check-close and use a full write or unambiguous edit.";
     }
+
     const wasActive = currentMemory !== null && ACTIVE_LINE.test(currentMemory);
     const nowActive = ACTIVE_LINE.test(nextMemory);
-    const planChanged = extractSourcePlan(nextMemory) !== extractSourcePlan(currentMemory);
-    if (nowActive && (!state.active || !wasActive || ACTIVE_LINE.test(change.content) || planChanged)) {
-      const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
-      if (err) return err;
+    const nowClosed = CLOSED_LINE.test(nextMemory);
+    const deactivating = (state.active || wasActive) && !nowActive;
+
+    if (nowActive && nowClosed) {
+      return "[CLOSE_BLOCKED] .swarm/SHARED_MEMORY.md cannot contain both Status: ACTIVE and Status: CLOSED; replace ACTIVE with CLOSED.";
     }
+
+    if (change.full) {
+      if (nowActive) {
+        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
+        if (err) return err;
+      }
+    } else {
+      const planChanged = extractSourcePlan(nextMemory) !== extractSourcePlan(currentMemory);
+      if (nowActive && (!state.active || !wasActive || ACTIVE_LINE.test(change.content) || planChanged)) {
+        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
+        if (err) return err;
+      }
+    }
+
+    if (nowClosed || deactivating) {
+      const closeErr = validateSwarmClose(state, currentMemory, nextMemory);
+      if (closeErr) return closeErr;
+    }
+
     currentMemory = nextMemory;
   }
   return null;
@@ -289,9 +306,17 @@ export function evaluate(ctx, state) {
   if (alwaysHit) {
     return deny(alwaysHit);
   }
+  if (ctx.commands.some((c) => shellWritesReviews(c))) {
+    return deny("[Law #2] Shell command appears to modify reviewer-only verdict files (.swarm/reviews/*).");
+  }
+  const roleEntry = resolveRole(state, ctx.sessionId);
   if (!state.active) {
-    const activationHit = checkActivationGate(ctx, state);
-    return activationHit ? deny(activationHit) : PASS;
+    const idleReviewHit = checkReviewEdits(ctx.editPaths, state, roleEntry);
+    if (idleReviewHit) {
+      return deny(idleReviewHit);
+    }
+    const memHit = checkSharedMemoryGate(ctx, state);
+    return memHit ? deny(memHit) : PASS;
   }
 
   const swarmHit = firstRuleHit(ctx.commands, SWARM_RULES);
@@ -310,7 +335,6 @@ export function evaluate(ctx, state) {
   if (heavySeg) {
     return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
   }
-  const roleEntry = resolveRole(state, ctx.sessionId);
   if (ctx.commands.some((c) => shellWritesStateFiles(c, roleEntry))) {
     return deny("[Law #2] Shell command appears to modify Orchestrator-only swarm state files.");
   }
@@ -322,9 +346,9 @@ export function evaluate(ctx, state) {
   if (roleCmdHit) {
     return deny(roleCmdHit);
   }
-  const activationHit = checkActivationGate(ctx, state);
-  if (activationHit) {
-    return deny(activationHit);
+  const memHit = checkSharedMemoryGate(ctx, state);
+  if (memHit) {
+    return deny(memHit);
   }
   return PASS;
 }

@@ -23,6 +23,46 @@ export const ORCHESTRATOR_STATE_FILES = [
 
 export const SHARED_SWARM_WRITABLE = [".swarm/artifacts/**", ".swarm/inbox.md"];
 
+export const REVIEW_ROLE_OWNERS = Object.freeze({
+  ".swarm/reviews/spec.md": "spec-reviewer",
+  ".swarm/reviews/quality.md": "quality-reviewer"
+});
+
+export function isReviewPath(relPosix) {
+  const lower = toPosix(relPosix).toLowerCase();
+  return lower === ".swarm/reviews" || lower.startsWith(".swarm/reviews/");
+}
+
+export function shellWritesReviews(command) {
+  const fullPosix = toPosix(command).toLowerCase();
+  const touchesReviewsDir = /\.swarm\/reviews(?:\b|\/|$)/.test(fullPosix);
+  return expandShellSegments(command).some((seg) => {
+    if (!hasShellWrite(seg)) return false;
+    const haystack = toPosix(seg).toLowerCase();
+    return (
+      /\.swarm\/reviews(?:\b|\/|$)|\breviews\/(?:spec|quality)\.md\b/.test(haystack) ||
+      (touchesReviewsDir && /\b(?:spec|quality)\.md\b/.test(haystack))
+    );
+  });
+}
+
+export function checkReviewEdits(editPaths, state, roleEntry) {
+  if (!Array.isArray(editPaths) || editPaths.length === 0) return null;
+  for (const absPath of editPaths) {
+    const rel = relativeTo(absPath, state.repoRoot);
+    if (rel === null || !isReviewPath(rel)) continue;
+    const requiredRole = REVIEW_ROLE_OWNERS[rel.toLowerCase()] ?? null;
+    const actualRole = roleEntry?.role ?? null;
+    if (!requiredRole) {
+      return `[Law #2] Review path "${rel}" is locked; only ".swarm/reviews/spec.md" and ".swarm/reviews/quality.md" are writable by their matching reviewer roles.`;
+    }
+    if (actualRole !== requiredRole) {
+      return `[Law #2] Review verdict "${rel}" is writable only by "${requiredRole}" (current role: "${actualRole ?? "unregistered"}").`;
+    }
+  }
+  return null;
+}
+
 export function isProtectedPath(absPath, state) {
   if (state.bundleRoot && relativeTo(absPath, state.bundleRoot) !== null) {
     return true;
@@ -60,12 +100,17 @@ export function shellWritesStateFiles(command, roleEntry) {
 }
 
 export function checkLaneEdits(editPaths, state, roleEntry) {
+  const reviewHit = checkReviewEdits(editPaths, state, roleEntry);
+  if (reviewHit) return reviewHit;
   if (!roleEntry || editPaths.length === 0) return null;
 
   for (const absPath of editPaths) {
     const rel = relativeTo(absPath, state.repoRoot);
     if (rel === null || rel === "") {
       return `[Law #1] Role "${roleEntry.role}" cannot edit paths outside the repository (${absPath}).`;
+    }
+    if (isReviewPath(rel)) {
+      continue;
     }
     if (ORCHESTRATOR_STATE_FILES.includes(rel.toLowerCase())) {
       if (roleEntry.role !== "orchestrator") {

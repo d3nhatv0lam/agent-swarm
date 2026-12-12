@@ -477,3 +477,162 @@ test("activation gate (1.2): table tests per harness payload (agy, claude, codex
   assert.equal(codexOut.status, 2);
   assert.match(codexOut.stderr, /PLAN_NOT_READY/);
 });
+
+test("review & close gate (2.4): cross-harness forgery denial and CLOSED via edit vs full write (agy, claude, codex)", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-hook-close-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "docs", "plans"), { recursive: true });
+  fs.mkdirSync(path.join(root, ".swarm", "reviews"), { recursive: true });
+  fs.writeFileSync(path.join(root, "docs", "plans", "ok.md"), READY_PLAN);
+  fs.writeFileSync(
+    path.join(root, ".swarm", "SHARED_MEMORY.md"),
+    "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ok.md`\n"
+  );
+  fs.writeFileSync(
+    path.join(root, ".swarm", "roles.json"),
+    JSON.stringify({
+      sessions: {
+        "s-orch": { role: "orchestrator" },
+        "s-code": { role: "code-agent", owns: ["src/**"] },
+        "s-spec": { role: "spec-reviewer" },
+        "s-qual": { role: "quality-reviewer" }
+      }
+    })
+  );
+
+  const specPass = "# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: HEAD\n";
+  const qualPass = "# Review: quality\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: HEAD\n";
+
+  // 1) Forged verdict writes by code-agent and Orchestrator denied across all 3 harnesses; matching reviewer passes.
+  for (const badSession of ["s-code", "s-orch", "unregistered"]) {
+    assert.equal(
+      decide("agy", JSON.stringify({
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: badSession,
+        toolCall: { name: "write_file", args: { Path: ".swarm/reviews/spec.md", Content: specPass } }
+      })).verdict,
+      "deny"
+    );
+    assert.equal(
+      decide("claude", JSON.stringify({
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: badSession,
+        tool_name: "Write",
+        tool_input: { file_path: ".swarm/reviews/quality.md", content: qualPass }
+      }), { env: { CLAUDE_PROJECT_DIR: root } }).verdict,
+      "deny"
+    );
+    assert.equal(
+      decide("codex", JSON.stringify({
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: badSession,
+        tool_name: "apply_patch",
+        tool_input: { input: "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n*** End Patch" }
+      })).verdict,
+      "deny"
+    );
+  }
+
+  assert.equal(
+    decide("agy", JSON.stringify({
+      hookEventName: "PreToolUse",
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "s-spec",
+      toolCall: { name: "write_file", args: { Path: ".swarm/reviews/spec.md", Content: specPass } }
+    })).verdict,
+    "pass"
+  );
+  assert.equal(
+    decide("codex", JSON.stringify({
+      hook_event_name: "PreToolUse",
+      cwd: root,
+      session_id: "unknown-codex",
+      tool_name: "apply_patch",
+      tool_input: { input: "*** Begin Patch\n*** Add File: .swarm/reviews/quality.md\n+# Review: quality\n*** End Patch" }
+    }), { env: { SWARM_ROLE: "quality-reviewer" } }).verdict,
+    "pass"
+  );
+
+  // 2) CLOSED via edit vs full write across agy, claude, codex: denied before verdicts exist, allowed once verdicts pass.
+  const closePayloads = [
+    [
+      "agy edit_file hunk-split",
+      "agy",
+      {
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "s-orch",
+        toolCall: { name: "edit_file", args: { Path: ".swarm/SHARED_MEMORY.md", Target: "`ACTIVE`", Replacement: "`CLOSED`" } }
+      }
+    ],
+    [
+      "agy write_file full",
+      "agy",
+      {
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "s-orch",
+        toolCall: {
+          name: "write_file",
+          args: { Path: ".swarm/SHARED_MEMORY.md", Content: "- **Status:** `CLOSED`\n- **Source Plan:** `docs/plans/ok.md`\n" }
+        }
+      }
+    ],
+    [
+      "claude Edit hunk-split",
+      "claude",
+      {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "Edit",
+        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", old_string: "`ACTIVE`", new_string: "`CLOSED`" }
+      }
+    ],
+    [
+      "claude Write full",
+      "claude",
+      {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "Write",
+        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", content: "- **Status:** `CLOSED`\n- **Source Plan:** `docs/plans/ok.md`\n" }
+      }
+    ],
+    [
+      "codex apply_patch Update File",
+      "codex",
+      {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        session_id: "s-orch",
+        tool_name: "apply_patch",
+        tool_input: {
+          input: "*** Begin Patch\n*** Update File: .swarm/SHARED_MEMORY.md\n@@\n-- **Status:** `ACTIVE`\n+- **Status:** `CLOSED`\n*** End Patch"
+        }
+      }
+    ]
+  ];
+
+  for (const [label, harness, payload] of closePayloads) {
+    const blocked = decide(harness, JSON.stringify(payload), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(blocked.verdict, "deny", `${label} (before verdicts)`);
+    assert.match(blocked.reason, /CLOSE_BLOCKED.*run check-close/, label);
+  }
+
+  fs.writeFileSync(path.join(root, ".swarm", "reviews", "spec.md"), specPass);
+  fs.writeFileSync(path.join(root, ".swarm", "reviews", "quality.md"), qualPass);
+
+  for (const [label, harness, payload] of closePayloads) {
+    const allowed = decide(harness, JSON.stringify(payload), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(allowed.verdict, "pass", `${label} (after verdicts pass)`);
+  }
+});
