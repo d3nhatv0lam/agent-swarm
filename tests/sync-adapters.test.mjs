@@ -16,7 +16,7 @@ function tempOut(t) {
   return dir;
 }
 
-test("claude: exports all 7 agents from models.json and maps invoke_subagent -> Task", (t) => {
+test("claude: exports all 9 agents from models.json and maps invoke_subagent -> Task", (t) => {
   const outDir = tempOut(t);
   const res = exportAdapters({ target: "claude", outDir });
   const files = fs.readdirSync(res.agentsDir).sort();
@@ -25,7 +25,9 @@ test("claude: exports all 7 agents from models.json and maps invoke_subagent -> 
     "docs-agent.md",
     "fast-executor.md",
     "orchestrator.md",
+    "quality-reviewer.md",
     "security-agent.md",
+    "spec-reviewer.md",
     "test-agent.md",
     "ui-agent.md"
   ]);

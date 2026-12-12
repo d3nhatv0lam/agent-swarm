@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAgents } from "../scripts/lib/agents.mjs";
+import { evaluate } from "../scripts/lib/policy-core.mjs";
+import { loadRoleDefaults } from "../scripts/lib/state.mjs";
 import { resolveHarnessModel } from "../scripts/sync-adapters.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -161,13 +163,79 @@ test("resolveHarnessModel supports agy overrides (R2) and warns without blocking
 test("agents/*.md declare tier only, drop unsupported model: frontmatter, and contain zero model names", () => {
   const agentsDir = path.join(root, "agents");
   const agents = loadAgents(agentsDir);
-  assert.equal(agents.size, 7);
+  assert.equal(agents.size, 9);
   for (const [name, agent] of agents.entries()) {
     assert.ok(models.tiers[agent.tier], `${name} invalid tier ${agent.tier}`);
     assert.doesNotMatch(agent.frontmatter, /^model\s*:/m, `${name} still has model: frontmatter`);
     const raw = fs.readFileSync(path.join(agentsDir, `${name}.md`), "utf8");
     assert.doesNotMatch(raw, /CAPABILITY_TIER:/, `${name} still has legacy HTML tier comment`);
     assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${name} contains hardcoded model name`);
+  }
+});
+
+test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, strict owns, and safe commandAllowlist", () => {
+  const agents = loadAgents(path.join(root, "agents"));
+  const roleDefaults = loadRoleDefaults(root);
+  const repoRoot = path.join(root, "__reviewer_virtual_repo__");
+
+  for (const [name, expectedVerdictFile, heading] of [
+    ["spec-reviewer", ".swarm/reviews/spec.md", "# Review: spec"],
+    ["quality-reviewer", ".swarm/reviews/quality.md", "# Review: quality"]
+  ]) {
+    const agent = agents.get(name);
+    assert.ok(agent, `${name} must exist in agents/`);
+    assert.equal(agent.tier, "TIER_2_REVIEWER");
+    assert.equal(agent.readOnly, true);
+    assert.equal(agent.mainAgent, false);
+    assert.equal(agent.subagent, true);
+    assert.deepEqual(agent.tools, ["read_file", "write_file", "run_command"]);
+    assert.deepEqual(agent.owns, [expectedVerdictFile]);
+    assert.ok(Array.isArray(agent.commandAllowlist) && agent.commandAllowlist.length >= 2);
+    assert.ok(agent.body.includes(heading), `${name} body must document ${heading}`);
+    assert.ok(agent.body.includes("Reviewed-Diff:"), `${name} body must document verdict contract`);
+
+    const state = {
+      repoRoot,
+      bundleRoot: root,
+      active: true,
+      roles: { sessions: { s1: { role: name } } },
+      roleDefaults,
+      config: {},
+      presets: { serialize: false, heavyPatterns: [] },
+      envRole: null
+    };
+    const run = (cmd) => evaluate({ sessionId: "s1", commands: [cmd], editPaths: [] }, state);
+
+    for (const okCmd of [
+      "git diff --stat",
+      "git diff --numstat HEAD~1",
+      "git log -n 5 --oneline",
+      "git show HEAD:package.json",
+      "git status --short",
+      "git rev-parse --short HEAD",
+      "node scripts/check-plan.mjs --plan docs/plans/task.md --json",
+      'node "C:\\bundle\\scripts\\check-plan.mjs" --plan docs/plans/task.md',
+      "node '/opt/swarm/scripts/check-plan.mjs' --plan docs/plans/task.md"
+    ]) {
+      assert.equal(run(okCmd).verdict, "pass", `${name} should allow "${okCmd}"`);
+    }
+
+    for (const badCmd of [
+      "npm test",
+      "git commit -m test",
+      "git checkout -- .",
+      "git diff --output=.swarm/reviews/spec.md",
+      "git diff > out.txt",
+      "git show $(whoami)",
+      'node -e "console.log(1)"',
+      "node scripts/check-plan.mjs.bak",
+      "rm -rf src"
+    ]) {
+      assert.equal(run(badCmd).verdict, "deny", `${name} should deny "${badCmd}"`);
+    }
+
+    const editSrc = evaluate({ sessionId: "s1", commands: [], editPaths: [path.join(repoRoot, "src", "app.js")] }, state);
+    assert.equal(editSrc.verdict, "deny", `${name} must not modify repo source files`);
   }
 });
 

@@ -69,7 +69,14 @@ test("resolveRole precedence: session > SWARM_ROLE > null", () => {
 test("loadRoleDefaults hydrates readOnly and commandAllowlist from agents/*.md", (t) => {
   const root = repoWith({
     ".swarm/SHARED_MEMORY.md": "Status: ACTIVE\n",
-    ".swarm/roles.json": JSON.stringify({ sessions: { sSec: { role: "security-agent" }, sDoc: { role: "docs-agent" } } })
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        sSec: { role: "security-agent" },
+        sDoc: { role: "docs-agent" },
+        sSpec: { role: "spec-reviewer" },
+        sQual: { role: "quality-reviewer" }
+      }
+    })
   });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const s = loadState(root, { env: {}, bundleRoot: realBundle });
@@ -78,5 +85,13 @@ test("loadRoleDefaults hydrates readOnly and commandAllowlist from agents/*.md",
   assert.ok(Array.isArray(sec.commandAllowlist) && sec.commandAllowlist.length > 0);
   const doc = resolveRole(s, "sDoc");
   assert.deepEqual(doc.commandAllowlist, []);
+  const spec = resolveRole(s, "sSpec");
+  assert.equal(spec.readOnly, true);
+  assert.deepEqual(spec.owns, [".swarm/reviews/spec.md"]);
+  assert.ok(Array.isArray(spec.commandAllowlist) && spec.commandAllowlist.length >= 2);
+  const qual = resolveRole(s, "sQual");
+  assert.equal(qual.readOnly, true);
+  assert.deepEqual(qual.owns, [".swarm/reviews/quality.md"]);
+  assert.ok(Array.isArray(qual.commandAllowlist) && qual.commandAllowlist.length >= 2);
   assert.equal(loadRoleDefaults(null).orchestrator, undefined);
 });
