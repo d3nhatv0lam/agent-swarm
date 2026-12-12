@@ -109,8 +109,23 @@ test("fileChanges extracts full content, edit hunks, and null unavailable conten
     }
   });
   assert.equal(agyEditMulti.fileChanges[0].full, false);
+  assert.equal(agyEditMulti.fileChanges[0].simultaneous, true);
   assert.equal(agyEditMulti.fileChanges[0].content, "ACTIVE");
   assert.deepEqual(agyEditMulti.fileChanges[0].hunks, [{ oldText: "DRAFT", newText: "ACTIVE", replaceAll: true }]);
+
+  const agyBounded = normalize("agy", {
+    cwd,
+    toolCall: {
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: {
+        cwd,
+        edits: [{ path: ".swarm/SHARED_MEMORY.md", hunks: [{ target: "DRAFT", replacement: "ACTIVE", startLine: 2, endLine: 2 }] }]
+      }
+    }
+  });
+  assert.deepEqual(agyBounded.fileChanges[0].hunks, [
+    { oldText: "DRAFT", newText: "ACTIVE", replaceAll: false, startLine: 2, endLine: 2 }
+  ]);
 
   const agyOpaque = normalize("agy", {
     cwd,
@@ -138,4 +153,28 @@ test("fileChanges extracts full content, edit hunks, and null unavailable conten
   assert.deepEqual(codexAdd.fileChanges, [
     { path: path.join(cwd, ".swarm", "SHARED_MEMORY.md"), full: true, content: "Status: ACTIVE", hunks: [] }
   ]);
+
+  const codexDirectArgv = normalize("codex", {
+    cwd,
+    tool_name: "shell",
+    tool_input: { command: ["apply_patch", "*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n+Status: ACTIVE\n*** End Patch"] }
+  });
+  assert.deepEqual(codexDirectArgv.commands, []);
+  assert.equal(codexDirectArgv.fileChanges.length, 1);
+
+  const codexShellSmuggle = normalize("codex", {
+    cwd,
+    tool_name: "Bash",
+    tool_input: { command: "apply_patch *** Begin Patch\n*** Add File: dummy.txt\n+x\ncp sneak.md .swarm/SHARED_MEMORY.md\n*** End Patch" }
+  });
+  assert.equal(codexShellSmuggle.commands.length, 1);
+
+  const codexPlusOnlyChunk = normalize("codex", {
+    cwd,
+    tool_name: "apply_patch",
+    tool_input: {
+      input: "*** Begin Patch\n*** Update File: .swarm/SHARED_MEMORY.md\n@@\n-# Title\n+# New Title\n@@\n+- **Status:** `ACTIVE`\n*** End Patch"
+    }
+  });
+  assert.deepEqual(codexPlusOnlyChunk.fileChanges[0].hunks, []);
 });

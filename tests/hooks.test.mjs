@@ -432,6 +432,30 @@ test("activation gate (1.2): table tests per harness payload (agy, claude, codex
           command: ["bash", "-lc", "true <<'X'\n*** Begin Patch\n*** Add File: dummy.txt\n+x\nX\ncp sneak.md .swarm/SHARED_MEMORY.md\ntrue <<'Y'\n*** End Patch\nY"]
         }
       }
+    ],
+    [
+      "codex Bash string smuggling apply_patch prefix + cp before End Patch",
+      "codex",
+      {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        tool_name: "Bash",
+        tool_input: {
+          command: "apply_patch *** Begin Patch\n*** Add File: dummy.txt\n+x\ncp sneak.md .swarm/SHARED_MEMORY.md\n*** End Patch"
+        }
+      }
+    ],
+    [
+      "codex exec_command string smuggling two End Patch markers",
+      "codex",
+      {
+        hook_event_name: "PreToolUse",
+        cwd: root,
+        tool_name: "exec_command",
+        tool_input: {
+          command: "apply_patch *** Begin Patch\n*** Add File: dummy.txt\n+x\n*** End Patch\ncp sneak.md .swarm/SHARED_MEMORY.md\n*** End Patch"
+        }
+      }
     ]
   ];
 

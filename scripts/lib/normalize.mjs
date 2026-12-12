@@ -48,12 +48,21 @@ function parsePatchChanges(text, cwd) {
       if (chunk.length) chunks.push(chunk);
       const added = cur.lines.filter((l) => l.startsWith("+")).map((l) => l.slice(1));
       const hasRemoved = cur.lines.some((l) => l.startsWith("-"));
-      const hunks = [];
+      let hunks = [];
+      let unsimulatable = false;
       for (const c of chunks) {
         const oldLines = c.filter((l) => l.startsWith(" ") || l.startsWith("-")).map((l) => l.slice(1));
         const newLines = c.filter((l) => l.startsWith(" ") || l.startsWith("+")).map((l) => l.slice(1));
-        if (oldLines.length) hunks.push({ oldText: oldLines.join("\n"), newText: newLines.join("\n"), replaceAll: false });
+        const badLine = c.some((l) => l.length > 0 && !l.startsWith(" ") && !l.startsWith("+") && !l.startsWith("-"));
+        if (badLine || (oldLines.length === 0 && newLines.length > 0)) {
+          unsimulatable = true;
+          break;
+        }
+        if (oldLines.length > 0) {
+          hunks.push({ oldText: oldLines.join("\n"), newText: newLines.join("\n"), replaceAll: false });
+        }
       }
+      if (unsimulatable) hunks = [];
       const hasDiff = added.length > 0 || hasRemoved;
       changes.push({ path: cur.path, full: false, content: hasDiff ? added.join("\n") : null, hunks });
       if (cur.moveTo) {
@@ -110,7 +119,7 @@ function fromAgy(p) {
       const hunks = ok
         ? args.Edits.map((e) => ({ oldText: typeof e.Target === "string" ? e.Target : null, newText: e.Replacement, replaceAll: true }))
         : [];
-      fileChanges.push({ path: abs, full: false, content: ok ? hunks.map((h) => h.newText).join("\n") : null, hunks });
+      fileChanges.push({ path: abs, full: false, simultaneous: true, content: ok ? hunks.map((h) => h.newText).join("\n") : null, hunks });
     } else if (typeof args.Replacement === "string") {
       const hunks = [{ oldText: typeof args.Target === "string" ? args.Target : null, newText: args.Replacement, replaceAll: true }];
       fileChanges.push({ path: abs, full: false, content: args.Replacement, hunks });
@@ -138,7 +147,9 @@ function fromAgy(p) {
         const hunks = e.hunks.map((h) => ({
           oldText: typeof h.target === "string" ? h.target : null,
           newText: h.replacement,
-          replaceAll: Boolean(h.replaceAll)
+          replaceAll: Boolean(h.replaceAll),
+          ...(h.startLine !== undefined ? { startLine: h.startLine } : {}),
+          ...(h.endLine !== undefined ? { endLine: h.endLine } : {})
         }));
         fileChanges.push({ path: abs, full: false, content: hunks.map((h) => h.newText).join("\n"), hunks });
       } else {
@@ -212,9 +223,20 @@ function fromCodex(p) {
   const name = String(p?.tool_name ?? "");
   const input = p?.tool_input ?? {};
   const cwd = str(p?.cwd) ?? process.cwd();
+  const isDirectPatchArgv =
+    CODEX_SHELL_TOOLS.has(name) &&
+    Array.isArray(input.command) &&
+    input.command.length === 2 &&
+    input.command[0] === "apply_patch" &&
+    typeof input.command[1] === "string";
   const raw = Array.isArray(input.command) ? input.command.join(" ") : str(input.command);
-  const commands = CODEX_SHELL_TOOLS.has(name) && raw ? [raw] : [];
-  const patchText = name === "apply_patch" ? str(input.patch) ?? str(input.input) ?? raw : raw;
+  const commands = CODEX_SHELL_TOOLS.has(name) && !isDirectPatchArgv && raw ? [raw] : [];
+  const patchText =
+    name === "apply_patch"
+      ? str(input.patch) ?? str(input.input) ?? raw
+      : isDirectPatchArgv
+        ? input.command[1]
+        : raw;
   return {
     harness: "codex",
     event: str(p?.hook_event_name) ?? "PreToolUse",

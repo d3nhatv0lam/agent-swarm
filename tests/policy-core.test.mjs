@@ -445,3 +445,148 @@ test("activation gate (1.2): defeats hunk-splitting, CRLF disk edits, two-step S
     "deny"
   );
 });
+
+test("activation gate (1.2) review regressions: startLine/endLine bounds, simultaneous Edits[], +only patch chunks, Append: true, and fail-closed unsimulatable edits", (t) => {
+  const root = tempRepo(t, {
+    "docs/plans/ready.md": READY_PLAN_FIXTURE,
+    "docs/plans/bad.md": "# Plan\n## Objective\nIncomplete.\n",
+    ".swarm/SHARED_MEMORY.md": "# Notes: `DRAFT` placeholder\n- **Status:** `DRAFT`\n- **Source Plan:** `docs/plans/bad.md`\n"
+  });
+
+  // 1) apply_edits startLine/endLine disambiguates duplicate token on Status / Source Plan lines; unbounded !replaceAll fails closed.
+  const boundedActivate = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    toolCall: {
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: {
+        cwd: root,
+        edits: [{ path: ".swarm/SHARED_MEMORY.md", hunks: [{ target: "`DRAFT`", replacement: "`ACTIVE`", startLine: 2, endLine: 2 }] }]
+      }
+    }
+  });
+  assert.equal(evaluate(boundedActivate, loadState(root, { env: {} })).verdict, "deny");
+
+  fs.writeFileSync(
+    path.join(root, ".swarm", "SHARED_MEMORY.md"),
+    "# Notes: `DRAFT` placeholder\n- **Status:** `DRAFT`\n- **Source Plan:** `docs/plans/ready.md`\n"
+  );
+  assert.equal(evaluate(boundedActivate, loadState(root, { env: {} })).verdict, "pass");
+
+  const ambiguousUnbounded = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    toolCall: {
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: { cwd: root, edits: [{ path: ".swarm/SHARED_MEMORY.md", hunks: [{ target: "`DRAFT`", replacement: "`ACTIVE`" }] }] }
+    }
+  });
+  const ambigRes = evaluate(ambiguousUnbounded, loadState(root, { env: {} }));
+  assert.equal(ambigRes.verdict, "deny");
+  assert.match(ambigRes.reason, /Cannot simulate edit.*run check-plan/);
+
+  // Bounded rebind on Source Plan when plan path also appears earlier in file.
+  fs.writeFileSync(
+    path.join(root, ".swarm", "SHARED_MEMORY.md"),
+    "# History: docs/plans/ready.md\n- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ready.md`\n"
+  );
+  const boundedRebind = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    toolCall: {
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: {
+        cwd: root,
+        edits: [{ path: ".swarm/SHARED_MEMORY.md", hunks: [{ target: "docs/plans/ready.md", replacement: "docs/plans/bad.md", startLine: 3, endLine: 3 }] }]
+      }
+    }
+  });
+  assert.equal(evaluate(boundedRebind, loadState(root, { env: {} })).verdict, "deny");
+
+  // 2) edit_file Edits[] simultaneous matching on original snapshot + overlapping spans fail closed.
+  fs.writeFileSync(
+    path.join(root, ".swarm", "SHARED_MEMORY.md"),
+    "# Notes: ACTIVE mode\n- **Status:** `DRAFT`\n- **Source Plan:** `docs/plans/bad.md`\n"
+  );
+  const simultaneousSwap = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    toolCall: {
+      name: "edit_file",
+      args: {
+        Path: ".swarm/SHARED_MEMORY.md",
+        Edits: [
+          { Target: "DRAFT", Replacement: "ACTIVE" },
+          { Target: "ACTIVE", Replacement: "IDLE" }
+        ]
+      }
+    }
+  });
+  const simDeny = evaluate(simultaneousSwap, loadState(root, { env: {} }));
+  assert.equal(simDeny.verdict, "deny");
+  assert.match(simDeny.reason, /failed check-plan.*run check-plan/);
+
+  fs.writeFileSync(
+    path.join(root, ".swarm", "SHARED_MEMORY.md"),
+    "# Notes: ACTIVE mode\n- **Status:** `DRAFT`\n- **Source Plan:** `docs/plans/ready.md`\n"
+  );
+  assert.equal(evaluate(simultaneousSwap, loadState(root, { env: {} })).verdict, "pass");
+
+  const overlappingEdits = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    toolCall: {
+      name: "edit_file",
+      args: {
+        Path: ".swarm/SHARED_MEMORY.md",
+        Edits: [
+          { Target: "Status:** `DRAFT`", Replacement: "Status:** `IDLE`" },
+          { Target: "`DRAFT`", Replacement: "`ACTIVE`" }
+        ]
+      }
+    }
+  });
+  assert.equal(evaluate(overlappingEdits, loadState(root, { env: {} })).verdict, "deny");
+
+  // 3) Codex apply_patch Update File with a normal chunk + a +only chunk sets hunks=[] and fails closed.
+  fs.writeFileSync(
+    path.join(root, ".swarm", "SHARED_MEMORY.md"),
+    "# Swarm Shared Memory\n- **Source Plan:** `docs/plans/bad.md`\n"
+  );
+  const plusOnlyPatch = normalize("codex", {
+    cwd: root,
+    tool_name: "apply_patch",
+    tool_input: {
+      input: "*** Begin Patch\n*** Update File: .swarm/SHARED_MEMORY.md\n@@\n-# Swarm Shared Memory\n+# Swarm Memory\n@@\n+- **Status:** `ACTIVE`\n*** End Patch"
+    }
+  });
+  const plusOnlyRes = evaluate(plusOnlyPatch, loadState(root, { env: {} }));
+  assert.equal(plusOnlyRes.verdict, "deny");
+  assert.match(plusOnlyRes.reason, /Cannot simulate edit.*run check-plan/);
+
+  // 4) write_file(Append: true): bad plan -> deny, ready plan -> pass.
+  const appendActive = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Append: true, Content: "- **Status:** `ACTIVE`\n" } }
+  });
+  fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), "- **Source Plan:** `docs/plans/bad.md`\n");
+  assert.equal(evaluate(appendActive, loadState(root, { env: {} })).verdict, "deny");
+
+  fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), "- **Source Plan:** `docs/plans/ready.md`\n");
+  assert.equal(evaluate(appendActive, loadState(root, { env: {} })).verdict, "pass");
+
+  // 5) Unsimulatable edit fails closed even when active and Replacement omits "Source Plan".
+  fs.writeFileSync(
+    path.join(root, ".swarm", "SHARED_MEMORY.md"),
+    "# Memory\n- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ready.md`\n"
+  );
+  const unsimulatableActiveEdit = normalize("claude", {
+    cwd: root,
+    tool_name: "Edit",
+    tool_input: { file_path: ".swarm/SHARED_MEMORY.md", old_string: "not-in-file", new_string: "../outside.md" }
+  }, { CLAUDE_PROJECT_DIR: root });
+  const unsimRes = evaluate(unsimulatableActiveEdit, loadState(root, { env: {} }));
+  assert.equal(unsimRes.verdict, "deny");
+  assert.match(unsimRes.reason, /Cannot simulate edit.*run check-plan/);
+});

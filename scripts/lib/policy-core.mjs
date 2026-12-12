@@ -98,15 +98,93 @@ function readDiskMemory(repoRoot) {
   }
 }
 
-function applyHunks(base, hunks) {
+function lineWindow(text, startLine, endLine) {
+  const hasStart = startLine !== undefined && startLine !== null;
+  const hasEnd = endLine !== undefined && endLine !== null;
+  if (!hasStart && !hasEnd) return { from: 0, to: text.length };
+  if (hasStart && (!Number.isInteger(startLine) || startLine < 1)) return null;
+  if (hasEnd && (!Number.isInteger(endLine) || endLine < 1)) return null;
+
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\n") lineStarts.push(i + 1);
+  }
+  const s = hasStart ? startLine : 1;
+  const e = hasEnd ? endLine : lineStarts.length;
+  if (s > e || s > lineStarts.length) return null;
+  return {
+    from: lineStarts[s - 1],
+    to: e < lineStarts.length ? lineStarts[e] : text.length
+  };
+}
+
+function findHunkSpans(text, h) {
+  if (typeof h?.oldText !== "string" || h.oldText.length === 0) return null;
+  const win = lineWindow(text, h.startLine, h.endLine);
+  if (!win) return null;
+  const oldNorm = h.oldText.replace(/\r\n?/g, "\n");
+  const newNorm = String(h.newText ?? "").replace(/\r\n?/g, "\n");
+  if (oldNorm.length === 0) return null;
+  const slice = text.slice(win.from, win.to);
+  const first = slice.indexOf(oldNorm);
+  if (first === -1) return null;
+  if (!h.replaceAll) {
+    if (slice.indexOf(oldNorm, first + 1) !== -1) return null;
+    return [{ start: win.from + first, end: win.from + first + oldNorm.length, newText: newNorm }];
+  }
+  const spans = [];
+  let pos = 0;
+  while (pos <= slice.length - oldNorm.length) {
+    const idx = slice.indexOf(oldNorm, pos);
+    if (idx === -1) break;
+    spans.push({ start: win.from + idx, end: win.from + idx + oldNorm.length, newText: newNorm });
+    pos = idx + oldNorm.length;
+  }
+  return spans;
+}
+
+function countNewlines(s) {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\n") n++;
+  }
+  return n;
+}
+
+function applyHunks(base, hunks, { simultaneous = false } = {}) {
   if (typeof base !== "string" || !Array.isArray(hunks) || hunks.length === 0) return null;
   let cur = base.replace(/\r\n?/g, "\n");
+
+  if (simultaneous) {
+    const allSpans = [];
+    for (const h of hunks) {
+      const spans = findHunkSpans(cur, h);
+      if (!spans) return null;
+      allSpans.push(...spans);
+    }
+    allSpans.sort((a, b) => a.start - b.start || a.end - b.end);
+    for (let i = 1; i < allSpans.length; i++) {
+      if (allSpans[i].start < allSpans[i - 1].end) return null;
+    }
+    for (let i = allSpans.length - 1; i >= 0; i--) {
+      const sp = allSpans[i];
+      cur = cur.slice(0, sp.start) + sp.newText + cur.slice(sp.end);
+    }
+    return cur;
+  }
+
+  let lineShifted = false;
   for (const h of hunks) {
-    if (typeof h?.oldText !== "string" || h.oldText.length === 0) return null;
-    const oldNorm = h.oldText.replace(/\r\n?/g, "\n");
-    const newNorm = String(h.newText ?? "").replace(/\r\n?/g, "\n");
-    if (!cur.includes(oldNorm)) return null;
-    cur = h.replaceAll ? cur.replaceAll(oldNorm, newNorm) : cur.replace(oldNorm, newNorm);
+    if (lineShifted && (h?.startLine !== undefined || h?.endLine !== undefined)) return null;
+    const spans = findHunkSpans(cur, h);
+    if (!spans) return null;
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const sp = spans[i];
+      if (countNewlines(sp.newText) !== countNewlines(cur.slice(sp.start, sp.end))) {
+        lineShifted = true;
+      }
+      cur = cur.slice(0, sp.start) + sp.newText + cur.slice(sp.end);
+    }
   }
   return cur;
 }
@@ -147,17 +225,10 @@ function validateSourcePlan(repoRoot, rawPlan) {
   return null;
 }
 
-function isPureCodexApplyPatch(ctx, cmd) {
-  if (ctx.harness !== "codex" || !Array.isArray(ctx.fileChanges) || ctx.fileChanges.length === 0) return false;
-  const rest = cmd.replace(/\*\*\* Begin Patch[\s\S]*?\*\*\* End Patch\s*$/, "");
-  return rest !== cmd && /^\s*apply_patch\s*$/.test(rest);
-}
-
 function checkActivationGate(ctx, state) {
   const isSharedMemory = (p) => relativeTo(p, state.repoRoot)?.toLowerCase() === ".swarm/shared_memory.md";
 
   for (const cmd of ctx.commands) {
-    if (isPureCodexApplyPatch(ctx, cmd)) continue;
     for (const seg of expandShellSegments(cmd)) {
       if (hasShellWrite(seg) && /\bshared_memory\.md\b/i.test(seg)) {
         if (!state.active || /\bACTIVE\b/.test(seg)) {
@@ -195,27 +266,20 @@ function checkActivationGate(ctx, state) {
       continue;
     }
 
-    const nextMemory = change.append ? `${currentMemory ?? ""}${change.content}` : applyHunks(currentMemory, change.hunks);
-    const wasActive = currentMemory !== null && ACTIVE_LINE.test(currentMemory);
-    if (nextMemory !== null) {
-      const nowActive = ACTIVE_LINE.test(nextMemory);
-      const planChanged = extractSourcePlan(nextMemory) !== extractSourcePlan(currentMemory);
-      if (nowActive && (!state.active || !wasActive || ACTIVE_LINE.test(change.content) || planChanged)) {
-        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
-        if (err) return err;
-      }
-      currentMemory = nextMemory;
-    } else {
-      const setsActive = ACTIVE_LINE.test(change.content) || (!state.active && /\bACTIVE\b/.test(change.content));
-      const touchesPlan = extractSourcePlan(change.content) !== null || /\bSource\s+Plan\b/i.test(change.content);
-      if (setsActive || (state.active && touchesPlan)) {
-        const planRef = touchesPlan
-          ? extractSourcePlan(change.content)
-          : extractSourcePlan(change.content) ?? extractSourcePlan(currentMemory);
-        const err = validateSourcePlan(state.repoRoot, planRef);
-        if (err) return err;
-      }
+    const nextMemory = change.append
+      ? `${currentMemory ?? ""}${change.content}`
+      : applyHunks(currentMemory, change.hunks, { simultaneous: Boolean(change.simultaneous) });
+    if (nextMemory === null) {
+      return "[PLAN_NOT_READY] Cannot simulate edit on .swarm/SHARED_MEMORY.md; run check-plan and use a full write or unambiguous edit.";
     }
+    const wasActive = currentMemory !== null && ACTIVE_LINE.test(currentMemory);
+    const nowActive = ACTIVE_LINE.test(nextMemory);
+    const planChanged = extractSourcePlan(nextMemory) !== extractSourcePlan(currentMemory);
+    if (nowActive && (!state.active || !wasActive || ACTIVE_LINE.test(change.content) || planChanged)) {
+      const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
+      if (err) return err;
+    }
+    currentMemory = nextMemory;
   }
   return null;
 }
