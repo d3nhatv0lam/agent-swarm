@@ -12,7 +12,7 @@ readOnly: true
 commandAllowlist:
   - '^git\s+(?:diff|log|show|status|rev-parse)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
   - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-plan\.mjs"|''(?!-)(?:[^'']*[/\\])?check-plan\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-plan\.mjs)(?:\s|$)'
-  - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-close\.mjs"|''(?!-)(?:[^'']*[/\\])?check-close\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-close\.mjs)(?=\s(?:.*\s)?--fingerprint(?:\s|$))(?:\s+(?:--fingerprint|--json|--repo\s+(?:"[^"]+"|''[^'']+''|(?!-)[^\s"'']+)))+\s*$'
+  - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-close\.mjs"|''(?!-)(?:[^'']*[/\\])?check-close\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-close\.mjs)(?:\s+(?:--json|--repo\s+(?:"[^"]+"|''[^'']+''|(?!-)[^\s"'']+)))*\s+--fingerprint(?:\s+(?:--fingerprint|--json|--repo\s+(?:"[^"]+"|''[^'']+''|(?!-)[^\s"'']+)))*\s*$'
 owns:
   - '.swarm/reviews/quality.md'
 ---

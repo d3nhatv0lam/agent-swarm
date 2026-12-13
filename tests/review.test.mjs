@@ -711,7 +711,44 @@ test("verdict freshness (2.5 / E14): edited-after-review (tracked, untracked, do
   writeFiles(root, { "README.md": "# App\n" });
   assert.equal(checkClose(root).ok, true);
 
-  // 4) Run 1 commits and closes; Run 2 starts with new Base Commit -> leftover Run 1 verdicts are rejected even before any Run 2 edits!
+  // 4) Staged-in-index backdoor (`git add`) while restoring working tree back to reviewed bytes -> rejected via `git diff --cached`!
+  writeFiles(root, { "src/app.mjs": "export const v = 2;\nexport const stagedBackdoor = true;\n" });
+  git(root, ["add", "src/app.mjs"]);
+  writeFiles(root, { "src/app.mjs": "export const v = 2;\n" });
+  const afterStagedOnly = checkClose(root);
+  assert.equal(afterStagedOnly.ok, false, "unreviewed staged index changes must invalidate fingerprint");
+  assert.equal(afterStagedOnly.spec, "STALE");
+  git(root, ["reset", "-q", "HEAD", "--", "src/app.mjs"]);
+  assert.equal(checkClose(root).ok, true);
+
+  // 5) `..` range / `--output=...` injection in Base Commit (SHARED_MEMORY.md or measureReviewDiff({ base })) fails closed without writing files!
+  const pwnFile = path.join(root, "pwn..out");
+  const flagInjection = `--output=${pwnFile}`;
+  const injectDirect = measureReviewDiff(root, { base: flagInjection });
+  assert.equal(injectDirect.available, false);
+  assert.equal(injectDirect.qualityRequired, true);
+  assert.equal(fs.existsSync(pwnFile), false, "measureReviewDiff must never pass --output= flag to git diff");
+
+  const rangeDirect = measureReviewDiff(root, { base: "HEAD..HEAD" });
+  assert.equal(rangeDirect.available, false);
+  assert.equal(rangeDirect.qualityRequired, true);
+
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${flagInjection}\`\n`
+  });
+  const injectMem = measureReviewDiff(root);
+  assert.equal(injectMem.available, false);
+  assert.equal(injectMem.qualityRequired, true);
+  assert.equal(fs.existsSync(pwnFile), false);
+
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`HEAD..HEAD\`\n`
+  });
+  const rangeMem = measureReviewDiff(root);
+  assert.equal(rangeMem.available, false);
+  assert.equal(rangeMem.qualityRequired, true);
+
+  // 6) Run 1 commits and closes; Run 2 starts with new Base Commit -> leftover Run 1 verdicts are rejected even before any Run 2 edits!
   git(root, ["add", "src/app.mjs", "src/new-helper.mjs"]);
   git(root, ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "run1 done"]);
   const run2Base = git(root, ["rev-parse", "HEAD"]).trim();

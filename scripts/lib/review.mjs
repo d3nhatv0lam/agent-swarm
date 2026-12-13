@@ -391,30 +391,36 @@ export function computeReviewFingerprint(repoRoot, { base = null } = {}) {
     return { ok: false, base: null, fingerprint: null, error: resolved.error };
   }
 
+  const diffCommonArgs = [
+    "-c",
+    "core.quotepath=false",
+    "-c",
+    "color.ui=false",
+    "diff",
+    "--no-ext-diff",
+    "--no-color",
+    "--no-renames",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--full-index",
+    "--binary"
+  ];
   const diff = spawnSync(
     "git",
-    [
-      "-c",
-      "core.quotepath=false",
-      "-c",
-      "color.ui=false",
-      "diff",
-      "--no-ext-diff",
-      "--no-color",
-      "--no-renames",
-      "--src-prefix=a/",
-      "--dst-prefix=b/",
-      "--full-index",
-      "--binary",
-      resolved.sha,
-      "--",
-      ".",
-      ":(exclude).swarm"
-    ],
+    [...diffCommonArgs, resolved.sha, "--", ".", ":(exclude).swarm"],
     { cwd: root, windowsHide: true, maxBuffer: GIT_MAX_BUFFER }
   );
   if (diff.status !== 0 || diff.error) {
     return { ok: false, base: resolved.sha, fingerprint: null, error: "git diff --binary failed while computing fingerprint" };
+  }
+
+  const cachedDiff = spawnSync(
+    "git",
+    [...diffCommonArgs, "--cached", resolved.sha, "--", ".", ":(exclude).swarm"],
+    { cwd: root, windowsHide: true, maxBuffer: GIT_MAX_BUFFER }
+  );
+  if (cachedDiff.status !== 0 || cachedDiff.error) {
+    return { ok: false, base: resolved.sha, fingerprint: null, error: "git diff --cached --binary failed while computing fingerprint" };
   }
 
   const untracked = runGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
@@ -426,6 +432,8 @@ export function computeReviewFingerprint(repoRoot, { base = null } = {}) {
   hash.update(`base\0${resolved.sha}\n`);
   hash.update("diff\0");
   hash.update(normalizeTextEolBuffer(diff.stdout));
+  hash.update("\n--cached--\n");
+  hash.update(normalizeTextEolBuffer(cachedDiff.stdout));
   hash.update("\n--untracked--\n");
 
   const untrackedPaths = [];
@@ -514,18 +522,12 @@ export function measureReviewDiff(repoRoot, { base = null, config = null } = {})
   const effectiveBase = base ?? (hasMemBase ? extractBaseCommit(memText) : null);
 
   let ref = null;
-  let includeUntracked = true;
   if (effectiveBase !== null || hasMemBase) {
-    if (effectiveBase && /\.\./.test(effectiveBase)) {
-      ref = effectiveBase;
-      includeUntracked = false;
-    } else {
-      const resolved = resolveBaseCommit(repoRoot, effectiveBase);
-      if (!resolved.ok) {
-        return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
-      }
-      ref = resolved.sha;
+    const resolved = resolveBaseCommit(repoRoot, effectiveBase);
+    if (!resolved.ok) {
+      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
     }
+    ref = resolved.sha;
   } else {
     const hasHead = runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]).status === 0;
     ref = hasHead ? "HEAD" : resolveEmptyTree(repoRoot);
@@ -542,25 +544,23 @@ export function measureReviewDiff(repoRoot, { base = null, config = null } = {})
     }
   };
 
-  const diff = runGit(repoRoot, ["diff", "--numstat", "-z", ref]);
+  const diff = runGit(repoRoot, ["diff", "--numstat", "-z", ref, "--"]);
   if (diff.status !== 0) {
     return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
   }
   mergeStat(diff.stdout);
 
-  if (includeUntracked) {
-    const untracked = runGit(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z"]);
-    if (untracked.status !== 0) {
-      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
-    }
-    if (untracked.stdout) {
-      for (const rel of untracked.stdout.split("\0")) {
-        if (!rel) continue;
-        const clean = toPosix(rel).replace(/^\.\//, "");
-        if (!isCountedDiffPath(clean) || byFile.has(clean)) continue;
-        const lineCount = countUntrackedFileLines(path.join(repoRoot, rel));
-        if (lineCount !== null) byFile.set(clean, lineCount);
-      }
+  const untracked = runGit(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  if (untracked.status !== 0) {
+    return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
+  }
+  if (untracked.stdout) {
+    for (const rel of untracked.stdout.split("\0")) {
+      if (!rel) continue;
+      const clean = toPosix(rel).replace(/^\.\//, "");
+      if (!isCountedDiffPath(clean) || byFile.has(clean)) continue;
+      const lineCount = countUntrackedFileLines(path.join(repoRoot, rel));
+      if (lineCount !== null) byFile.set(clean, lineCount);
     }
   }
 

@@ -293,7 +293,7 @@ function isWriteCapableEntry(entry, roleDefaults) {
   return false;
 }
 
-function validateRolesObject(nextRoles, priorSessions, ctx, state) {
+function validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewers, ctx, state) {
   if (!isPlainObject(nextRoles)) {
     return "[Law #2] .swarm/roles.json must contain a valid JSON object.";
   }
@@ -314,6 +314,23 @@ function validateRolesObject(nextRoles, priorSessions, ctx, state) {
     }
   }
 
+  if (state.active && priorSessions.size > 0) {
+    if (!isPlainObject(nextRoles.sessions)) {
+      return "[Law #2] Cannot remove registered sessions from .swarm/roles.json while the swarm is active.";
+    }
+    for (const [prevSid, prevEntry] of priorSessions.entries()) {
+      if (!Object.hasOwn(nextRoles.sessions, prevSid)) {
+        return `[Law #2] Cannot remove registered session "${prevSid}" from .swarm/roles.json while the swarm is active.`;
+      }
+      const prevRole = typeof prevEntry.role === "string" ? prevEntry.role : null;
+      const nextEntry = nextRoles.sessions[prevSid];
+      const nextRole = isPlainObject(nextEntry) && typeof nextEntry.role === "string" ? nextEntry.role : null;
+      if (prevRole !== nextRole) {
+        return `[Law #2] Cannot change role of registered session "${prevSid}" ("${prevRole ?? "unassigned"}" -> "${nextRole ?? "unassigned"}") in .swarm/roles.json while the swarm is active.`;
+      }
+    }
+  }
+
   if (nextRoles.sessions !== undefined) {
     if (!isPlainObject(nextRoles.sessions)) {
       return '[Law #2] "sessions" in .swarm/roles.json must be a JSON object.';
@@ -323,14 +340,14 @@ function validateRolesObject(nextRoles, priorSessions, ctx, state) {
       if (!isPlainObject(entry)) {
         return `[Law #2] Session "${sid}" in .swarm/roles.json must map to a JSON object.`;
       }
-      if (entry.role !== undefined && typeof entry.role !== "string") {
-        return `[Law #2] Session "${sid}" in .swarm/roles.json must declare a single string "role".`;
+      if (typeof entry.role !== "string" || !entry.role.trim()) {
+        return `[Law #2] Session "${sid}" in .swarm/roles.json must declare a single non-empty string "role".`;
       }
       if ("roles" in entry) {
         return `[Law #2] Session "${sid}" in .swarm/roles.json cannot hold multiple roles.`;
       }
-      const roleName = entry.role ?? null;
-      const isRev = Boolean(roleName && REVIEWER_ROLES.has(roleName));
+      const roleName = entry.role;
+      const isRev = REVIEWER_ROLES.has(roleName);
       if (isRev) {
         if (callerIds.size === 0) {
           return `[Law #2] Cannot assign reviewer role "${roleName}" in .swarm/roles.json without a caller sessionId.`;
@@ -346,20 +363,16 @@ function validateRolesObject(nextRoles, priorSessions, ctx, state) {
       }
 
       const nextIsWriter = isWriteCapableEntry(entry, state.roleDefaults);
-      const prev = priorSessions.get(sid);
-      if (prev) {
-        const prevIsRev = typeof prev.role === "string" && REVIEWER_ROLES.has(prev.role);
-        const prevIsWriter = isWriteCapableEntry(prev, state.roleDefaults);
-        if ((prevIsWriter && isRev) || (prevIsRev && nextIsWriter)) {
-          return `[Law #2] Session "${sid}" cannot hold both a reviewer role and a write role ("${prev.role ?? "writer"}" -> "${roleName ?? "writer"}").`;
-        }
+      if ((seenWriters.has(sid) && isRev) || (seenReviewers.has(sid) && nextIsWriter)) {
+        const prev = priorSessions.get(sid);
+        return `[Law #2] Session "${sid}" cannot hold both a reviewer role and a write role ("${prev?.role ?? "prior"}" -> "${roleName}").`;
       }
 
       if (state.envRole && (sid === ctx.sessionId || sid === ctx.rootSessionId)) {
         const envIsRev = REVIEWER_ROLES.has(state.envRole);
         const envIsWriter = CANONICAL_WRITE_ROLES.has(state.envRole) || state.roleDefaults?.[state.envRole]?.readOnly === false;
         if ((envIsRev && nextIsWriter) || (envIsWriter && isRev)) {
-          return `[Law #2] Session "${sid}" cannot hold both SWARM_ROLE="${state.envRole}" and "${roleName ?? "writer"}".`;
+          return `[Law #2] Session "${sid}" cannot hold both SWARM_ROLE="${state.envRole}" and "${roleName}".`;
         }
       }
     }
@@ -394,9 +407,18 @@ function checkRolesGate(ctx, state, roleEntry) {
   }
 
   const priorSessions = new Map();
+  const seenWriters = new Set();
+  const seenReviewers = new Set();
+  const recordSessionHistory = (sid, entry) => {
+    if (!isPlainObject(entry)) return;
+    priorSessions.set(sid, entry);
+    if (typeof entry.role === "string" && REVIEWER_ROLES.has(entry.role)) seenReviewers.add(sid);
+    if (isWriteCapableEntry(entry, state.roleDefaults)) seenWriters.add(sid);
+  };
+
   if (isPlainObject(state.roles?.sessions)) {
     for (const [sid, entry] of Object.entries(state.roles.sessions)) {
-      if (isPlainObject(entry)) priorSessions.set(sid, entry);
+      recordSessionHistory(sid, entry);
     }
   }
   const diskText = readDiskRolesText(state.repoRoot);
@@ -405,7 +427,7 @@ function checkRolesGate(ctx, state, roleEntry) {
       const diskParsed = JSON.parse(diskText);
       if (isPlainObject(diskParsed?.sessions)) {
         for (const [sid, entry] of Object.entries(diskParsed.sessions)) {
-          if (isPlainObject(entry) && !priorSessions.has(sid)) priorSessions.set(sid, entry);
+          if (!priorSessions.has(sid)) recordSessionHistory(sid, entry);
         }
       }
     } catch {}
@@ -432,7 +454,11 @@ function checkRolesGate(ctx, state, roleEntry) {
     }
 
     let nextRoles = {};
-    if (!(change.full && nextText.trim() === "")) {
+    if (change.full && nextText.trim() === "") {
+      if (state.active) {
+        return "[Law #2] Cannot delete or empty .swarm/roles.json while the swarm is active.";
+      }
+    } else {
       try {
         nextRoles = JSON.parse(nextText);
       } catch {
@@ -440,12 +466,12 @@ function checkRolesGate(ctx, state, roleEntry) {
       }
     }
 
-    const err = validateRolesObject(nextRoles, priorSessions, ctx, state);
+    const err = validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewers, ctx, state);
     if (err) return err;
 
     if (isPlainObject(nextRoles.sessions)) {
       for (const [sid, entry] of Object.entries(nextRoles.sessions)) {
-        if (isPlainObject(entry)) priorSessions.set(sid, entry);
+        recordSessionHistory(sid, entry);
       }
     }
     currentText = nextText;

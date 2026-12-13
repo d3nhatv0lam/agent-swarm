@@ -219,6 +219,7 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
       "node '/opt/swarm/scripts/check-plan.mjs' --plan docs/plans/task.md",
       "node scripts/check-close.mjs --fingerprint",
       'node "C:\\bundle\\scripts\\check-close.mjs" --repo "D:\\target repo" --fingerprint',
+      'node scripts/check-close.mjs --json --repo "D:\\target repo" --fingerprint',
       "node '/opt/swarm/scripts/check-close.mjs' --fingerprint --repo . --json"
     ]) {
       assert.equal(run(okCmd).verdict, "pass", `${name} should allow "${okCmd}"`);
@@ -245,6 +246,9 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
       "node scripts/check-close.mjs",
       "node scripts/check-close.mjs --repo .",
       "node scripts/check-close.mjs --json",
+      'node scripts/check-close.mjs --repo "foo --fingerprint bar"',
+      "node scripts/check-close.mjs --repo 'foo --fingerprint bar'",
+      "node scripts/check-close.mjs --repo --fingerprint",
       'node "--eval=1//check-close.mjs" --fingerprint',
       "node scripts/evil-check-close.mjs --fingerprint",
       "node scripts/check-close.mjs.bak --fingerprint",

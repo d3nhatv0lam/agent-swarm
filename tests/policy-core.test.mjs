@@ -1215,20 +1215,94 @@ test("roles.json anti-elevation gate (2.5 / E15): blocks self-promotion (session
   );
 
   //    (b) Reviewer role with readOnly: false, widened owns, custom commandAllowlist, multi-role fields, or roles.<reviewer> escalation
+  const baseSessions = {
+    "orch-1": { role: "orchestrator" },
+    "worker-code": { role: "code-agent", owns: ["src/**"] },
+    "rev-spec": { role: "spec-reviewer" }
+  };
   for (const badObj of [
-    { sessions: { "new-rev": { role: "spec-reviewer", readOnly: false } } },
-    { sessions: { "new-rev": { role: "spec-reviewer", owns: ["src/**", ".swarm/reviews/spec.md"] } } },
-    { sessions: { "new-rev": { role: "quality-reviewer", owns: [".swarm/reviews/spec.md"] } } },
-    { sessions: { "new-rev": { role: "spec-reviewer", commandAllowlist: [".*"] } } },
-    { sessions: { "new-rev": { role: ["spec-reviewer", "code-agent"] } } },
-    { sessions: { "new-rev": { role: "spec-reviewer", roles: ["code-agent"] } } },
-    { roles: { "spec-reviewer": { readOnly: false } }, sessions: { "new-rev": { role: "spec-reviewer" } } },
-    { roles: { "code-agent": { owns: [".swarm/reviews/**"] } } },
-    { sessions: { "other-w": { role: "code-agent", owns: [".swarm/reviews/spec.md"] } } }
+    { sessions: { ...baseSessions, "new-rev": { role: "spec-reviewer", readOnly: false } } },
+    { sessions: { ...baseSessions, "new-rev": { role: "spec-reviewer", owns: ["src/**", ".swarm/reviews/spec.md"] } } },
+    { sessions: { ...baseSessions, "new-rev": { role: "quality-reviewer", owns: [".swarm/reviews/spec.md"] } } },
+    { sessions: { ...baseSessions, "new-rev": { role: "spec-reviewer", commandAllowlist: [".*"] } } },
+    { sessions: { ...baseSessions, "new-rev": { role: ["spec-reviewer", "code-agent"] } } },
+    { sessions: { ...baseSessions, "new-rev": { role: "spec-reviewer", roles: ["code-agent"] } } },
+    { sessions: { ...baseSessions, "new-rev": {} } },
+    { roles: { "spec-reviewer": { readOnly: false } }, sessions: { ...baseSessions, "new-rev": { role: "spec-reviewer" } } },
+    { roles: { "code-agent": { owns: [".swarm/reviews/**"] } }, sessions: baseSessions },
+    { sessions: { ...baseSessions, "other-w": { role: "code-agent", owns: [".swarm/reviews/spec.md"] } } }
   ]) {
     const r = writeRolesAgy(JSON.stringify(badObj));
     assert.equal(r.verdict, "deny", JSON.stringify(badObj));
+    const rIdle = writeRolesAgy(JSON.stringify(badObj), { st: idleSt });
+    assert.equal(rIdle.verdict, "deny", `idle: ${JSON.stringify(badObj)}`);
   }
+
+  //    (b2) Two-write laundering while active is denied (2.5 review regressions):
+  //         - deleting a write-role session from roles.json while active (to re-add as spec-reviewer) -> denied!
+  const dropWorkerWhileActive = writeRolesAgy(
+    JSON.stringify({
+      sessions: {
+        "orch-1": { role: "orchestrator" },
+        "rev-spec": { role: "spec-reviewer" }
+      }
+    })
+  );
+  assert.equal(dropWorkerWhileActive.verdict, "deny");
+  assert.match(dropWorkerWhileActive.reason, /Cannot remove registered session "worker-code"/);
+
+  //         - wiping roles.json to "" or Codex Delete File while active -> denied; allowed when idle for reset!
+  const emptyWhileActive = writeRolesAgy("");
+  assert.equal(emptyWhileActive.verdict, "deny");
+  assert.match(emptyWhileActive.reason, /Cannot delete or empty \.swarm\/roles\.json while the swarm is active/);
+
+  const codexDeleteRoles = normalize("codex", {
+    cwd: root,
+    session_id: "orch-1",
+    tool_name: "apply_patch",
+    tool_input: { input: "*** Begin Patch\n*** Delete File: .swarm/roles.json\n*** End Patch" }
+  });
+  assert.equal(evaluate(codexDeleteRoles, activeSt).verdict, "deny");
+  assert.equal(evaluate(codexDeleteRoles, idleSt).verdict, "pass");
+  assert.equal(writeRolesAgy(JSON.stringify({ sessions: { "orch-1": { role: "orchestrator" } } }), { st: idleSt }).verdict, "pass");
+
+  //         - two-hop role laundering (code-agent -> fast-executor -> spec-reviewer) while active is blocked at hop 1!
+  const hopToReadOnlyWhileActive = writeRolesAgy(
+    JSON.stringify({
+      sessions: {
+        "orch-1": { role: "orchestrator" },
+        "worker-code": { role: "fast-executor" },
+        "rev-spec": { role: "spec-reviewer" }
+      }
+    })
+  );
+  assert.equal(hopToReadOnlyWhileActive.verdict, "deny");
+  assert.match(hopToReadOnlyWhileActive.reason, /Cannot change role of registered session "worker-code"/);
+
+  //         - multi-edit batch hopping code-agent -> fast-executor -> spec-reviewer even while idle is blocked via seenWriters!
+  const multiHopIdleBatch = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "orch-1",
+    rootConversationId: "orch-1",
+    toolCall: {
+      name: "mcp_agy-fast_fast_apply_edits",
+      args: {
+        cwd: root,
+        edits: [
+          {
+            path: ".swarm/roles.json",
+            create: JSON.stringify({ sessions: { "orch-1": { role: "orchestrator" }, "worker-code": { role: "fast-executor" } } })
+          },
+          {
+            path: ".swarm/roles.json",
+            create: JSON.stringify({ sessions: { "orch-1": { role: "orchestrator" }, "worker-code": { role: "spec-reviewer" } } })
+          }
+        ]
+      }
+    }
+  });
+  assert.equal(evaluate(multiHopIdleBatch, idleSt).verdict, "deny");
 
   //    (c) SWARM_ROLE env write-vs-reviewer conflict + malformed JSON + shell writes to .swarm/roles.json
   const envConflictSt = loadState(root, { env: { SWARM_ROLE: "spec-reviewer" }, bundleRoot: bundleDir });
