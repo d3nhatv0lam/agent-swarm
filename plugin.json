@@ -1,7 +1,7 @@
 {
   "name": "agent-swarm",
   "displayName": "3-Layer Agent Swarm",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Multi-harness 3-layer agent swarm (Antigravity, Claude Code, Codex CLI) with Spec-First TDD, PID-locked single-flight builds, ecosystem presets, lane ownership, and PreToolUse safety gates.",
   "suggestedPrompts": [
     "Execute the plan in docs/plans/ using enforced agent-swarm subagents",

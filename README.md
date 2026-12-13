@@ -1,16 +1,47 @@
-# Agent Swarm v2 — Multi-Harness 3-Layer Orchestration Bundle (`agent-swarm`)
+# Agent Swarm v2.1 — Multi-Harness 3-Layer Orchestration Bundle (`agent-swarm`)
 
-Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google Antigravity**, **Claude Code**, and **OpenAI Codex CLI**. Implements a **3-Layer Dynamic Swarm** (`Orchestrator` · `Specialist Sub-agents` · `Fast Executor`), 2-tier Spec-First TDD, `N = 2` escalation + circuit breaker, PID-based `run-locked` single-flight build protection, ecosystem presets (`dotnet`, `node`, `python`, `rust`, `go`, `jvm`), and honest per-harness `PreToolUse` safety gates.
+Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google Antigravity**, **Claude Code**, **OpenAI Codex CLI**, and **Tier 2 `AGENTS.md` harnesses**. Implements a **3-Layer Dynamic Swarm** (`Orchestrator` · `Specialist Sub-agents` · `Fast Executor` · `Spec & Quality Reviewers`), portable `plan-intake` + `check-plan.mjs` readiness gates, independent two-stage review bound to `Reviewed-Diff` `sha256` fingerprints, `N = 2` escalation + circuit breaker, PID-based `run-locked.mjs` single-flight build protection, ecosystem presets (`dotnet`, `node`, `python`, `rust`, `go`, `jvm`), and per-harness `PreToolUse` safety gates.
 
 ## 1. Prerequisites
-- **`Node.js >= 22`** on `PATH` (enforced by hook runners, `scripts/run-locked.mjs`, and `scripts/sync-adapters.mjs`).
+- **`Node.js >= 22`** on `PATH` (enforced by hook runners, `scripts/check-plan.mjs`, `scripts/check-close.mjs`, `scripts/run-locked.mjs`, and `scripts/sync-adapters.mjs`).
 - **`Git`** initialized in the target repository (`0` extra worktrees created by default).
 
 ---
 
-## 2. Installation by Harness
+## 2. End-to-End v2.1 Swarm Flow
 
-### A. Google Antigravity
+1. **Plan Intake (`plan-intake` → `check-plan.mjs`):**
+   - Run the portable `plan-intake` skill (`skills/plan-intake/SKILL.md`; delegates the interview to `/grill-me` on Antigravity when available, otherwise interviews one question at a time with a recommended answer) to produce a plan conforming to [`spec/PLAN.template.md`](spec/PLAN.template.md).
+   - Validate readiness before activation:
+     ```bash
+     node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md --json
+     ```
+   - Exit `2` (`PLAN_NOT_READY`) refuses to start (`PreToolUse` hooks also deny `Status: ACTIVE` when `Source Plan` fails `check-plan` or escapes the repo). If `SUGGEST_SINGLE_AGENT` prints (`<= 2` scope files and `<= 3` acceptance criteria by default), confirm with the user whether to run a single agent or proceed with a swarm.
+2. **Phase 0–2 Execution (`Status: ACTIVE` + `Base Commit` → `docs-agent`):**
+   - Orchestrator checks git status, captures the immutable hex `Base Commit` (`git rev-parse HEAD`), detects presets via `detect-presets.mjs --repo . --write`, and initializes `.swarm/SHARED_MEMORY.md` (`Status: ACTIVE`, `Source Plan`, `Base Commit`) and `.swarm/roles.json`.
+   - Phase 1 executes disjoint writes (`code-agent` and Spec-First `test-agent`); Phase 2 runs `fast-executor` + `test-agent` sequentially via `run-locked.mjs`, parallel read-only `security-agent` / `ui-agent` audits, and **conditional `docs-agent` before Phase 2.5** so documentation edits are included in the review diff fingerprint.
+3. **Phase 2.5 Two-Stage Review (`spec-reviewer` → `quality-reviewer` + `--fingerprint`):**
+   - **Stage 1 — `spec-reviewer` (`TIER_2_REVIEWER`, never skipped):** Audits all tracked, staged, and untracked changes since `Base Commit` against Acceptance Criteria, Contracts, Scope/Lanes, Out-of-Scope, and `[done]` `file:line` + `PROOF` claims. Runs:
+     ```bash
+     node <bundle>/scripts/check-close.mjs --repo . --fingerprint
+     ```
+     and writes `.swarm/reviews/spec.md` with `Verdict: PASS | FAIL` and `Reviewed-Diff: sha256:<hex>`.
+   - **Stage 2 — `quality-reviewer` (`TIER_2_REVIEWER`, runs after `spec = PASS`):** Measures non-test/non-doc changes since `Base Commit` against `review.qualityMinLines` (`30`) and `review.qualityMinFiles` (`2`). Below both thresholds, records `Verdict: SKIPPED` with `Reason:` and `Reviewed-Diff: sha256:<hex>`; otherwise audits code/test quality and writes `PASS | FAIL` to `.swarm/reviews/quality.md`.
+   - Only `Critical` and `Important` findings fail and route back to Phase 3 (`N = 2` retry cap). Both verdict files are lane-locked to their matching reviewer role (Orchestrator and other workers cannot forge them).
+4. **Phase 4 Close Gate (`check-close.mjs` → `Status: CLOSED`):**
+   - Orchestrator audits `git diff <baseCommit>`, re-runs proof tests via `run-locked.mjs`, and verifies the close gate:
+     ```bash
+     node <bundle>/scripts/check-close.mjs --repo . --json
+     ```
+   - `PreToolUse` hooks deny writing `Status: CLOSED` until `checkClose` exits `0` (`CLOSE_OK`: `Source Plan` is `READY`, `spec = PASS`, `quality` is `PASS` or valid `SKIPPED`, and both `Reviewed-Diff` hashes match the current workspace fingerprint). Flipping `Status: CLOSED` returns the repo to normal single-agent mode while keeping `Deployment: LOCKED — PENDING_USER_APPROVAL` (**Law #5**).
+
+---
+
+## 3. Installation & Usage by Harness
+
+See [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md) for the complete **Tier 1 / Tier 2** matrix and per-gate hard-vs-manual guarantees.
+
+### Tier 1 — Google Antigravity (**VERIFIED**)
 
 #### Option 1 — Per-Repository (Git-Tracked Team Setup)
 Copy this repository's bundle files into:
@@ -27,30 +58,60 @@ Copy the bundle into:
 Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and global copies with the same `name` simultaneously)*.
 
 #### Spawning Modes on Antigravity
-- **Enforced Mode (Default):** Ask the main agent to execute a plan using the `agent-swarm` subagents (`invoke_subagent`). Both `PreToolUse` hooks (`hook-agy.mjs`) and `agents/*.md` tool allowlists fire mechanically inside every worker conversation.
-- **Trusted Mode (`/swarm`, Optional):** Invoke `/swarm Execute docs/plans/<task>.md` when you want the live Swarm UI board and per-worker model pins. **Important:** Antigravity does not fire plugin hooks inside `/swarm` worker turns; protection in `/swarm` relies on `scripts/run-locked.mjs` and the Orchestrator's Phase-4 `git diff` audit (see [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md)).
+- **Enforced Mode (Default):** Ask the main agent to execute a plan using `agent-swarm` subagents (`invoke_subagent`). `PreToolUse` hooks (`scripts/hook-agy.mjs`) and `agents/*.md` tool allowlists fire mechanically inside every worker and reviewer conversation. `plan-intake` delegates the interview to `/grill-me` when present.
+- **Trusted Mode (`/swarm`, Optional):** Invoke `/swarm Execute docs/plans/<task>.md` when you want the live Swarm UI board and per-worker model pins (`TIER_2_REVIEWER` uses a distinct `swarmPin` in `models.json`). **Important:** Antigravity does not fire plugin hooks inside `/swarm` worker turns; Coordinator `SHARED_MEMORY.md` gates, `run-locked.mjs`, `check-plan.mjs`, `check-close.mjs`, and Orchestrator Phase-4 `git diff` audits remain active.
 
-### B. Claude Code
+### Tier 1 — Claude Code (**`UNVERIFIED`** on live host)
+> **Status:** Unit-tested & doc-contract tested (`tests/fixtures/claude/doc-sourced-contracts.json`), **live host payload `UNVERIFIED`** pending third-party capture.
+
 1. Install the bundle at `.agents/plugins/agent-swarm/` and add one reference line to `CLAUDE.md` (or root `AGENTS.md`):
    `For multi-agent swarm runs, read and follow .agents/plugins/agent-swarm/rules/AGENTS.md.`
-2. Export native `.claude/agents/*.md` (`invoke_subagent → Task`) and merge the `PreToolUse` hook into `.claude/settings.json` (non-destructive, idempotent):
+2. Export native `.claude/agents/*.md` (all 9 roles including `spec-reviewer` and `quality-reviewer`, `invoke_subagent → Task`), `.claude/skills/plan-intake/SKILL.md`, and merge the `PreToolUse` hook into `.claude/settings.json` (non-destructive, idempotent):
    ```bash
    node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target claude --out .
    ```
+3. *(Optional live payload verification)* Contributors with Claude Code can capture and sanitize live hook fixtures via `scripts/hook-selftest.mjs`:
+   ```bash
+   node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness claude --repo . --action enable
+   # Run the 4-step scripted tool calls in a fresh Claude Code session, then:
+   node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness claude --repo . --action sanitize
+   node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness claude --repo . --action restore
+   ```
 
-### C. OpenAI Codex CLI
+### Tier 1 — OpenAI Codex CLI (**`UNVERIFIED`** on live host)
+> **Status:** Unit-tested & doc-contract tested (`tests/fixtures/codex/doc-sourced-contracts.json`), **live host payload `UNVERIFIED`** pending third-party capture.
+
 1. Install the bundle at `.agents/plugins/agent-swarm/` and reference `.agents/plugins/agent-swarm/rules/AGENTS.md` in root `AGENTS.md`.
-2. Export `.codex/agents/*.toml` (`sandbox_mode = "read-only"` on read-only roles) and merge `.codex/hooks.json`:
+2. Export `.codex/agents/*.toml` (all 9 roles, `sandbox_mode = "read-only"` on read-only roles, `effort = "high"` on `TIER_2_REVIEWER`), `.agents/skills/plan-intake/SKILL.md`, and merge `.codex/hooks.json`:
    ```bash
    node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target codex --out .
    ```
 3. **Trust Hook Config:** Inside Codex CLI, run `/hooks` once to approve `.codex/hooks.json`.
+4. *(Optional live payload verification)* Capture sanitized live fixtures with `hook-selftest.mjs`:
+   ```bash
+   node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness codex --repo . --action enable
+   # Approve /hooks and run the 4-step scripted tool calls in Codex CLI, then:
+   node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness codex --repo . --action sanitize
+   node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness codex --repo . --action restore
+   ```
+
+### Tier 2 — Generic `AGENTS.md` Harnesses (Best-Effort, No Hooks)
+For Cursor, Gemini CLI, OpenCode, Windsurf, Aider, and any `AGENTS.md`-aware coding agent:
+1. Install the bundle (e.g. `.agents/plugins/agent-swarm/`) and export the generic adapter:
+   ```bash
+   node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target generic --out .
+   ```
+   This non-destructively merges a `<!-- agent-swarm:start -->…<!-- agent-swarm:end -->` block into repo `AGENTS.md` (preserving existing text outside the markers; idempotent on re-run) and writes `.agent-swarm/roles/*.md` (9 roles) plus `.agent-swarm/plan-intake.md` with rewritten bundle script paths.
+2. **Manual Gate Execution:** Because Tier 2 harnesses have no `PreToolUse` hook enforcement, execute every gate manually via CLI:
+   - Plan readiness: `node <bundle>/scripts/check-plan.mjs --plan <path> --json`
+   - Presets & single-flight builds/tests: `detect-presets.mjs --repo . --write` and `run-locked.mjs --wait 120 -- <cmd>`
+   - Review diff fingerprint & close gate: `check-close.mjs --repo . --fingerprint` and `check-close.mjs --repo . --json` before flipping `Status: CLOSED`.
 
 *(Experimental BYOK routing table: `node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target byok --experimental --out .`)*
 
 ---
 
-## 3. Ecosystem Presets, Single-Flight Lock & `.NET` (CTU) Example
+## 4. Ecosystem Presets, Single-Flight Lock & `.NET` (CTU) Example
 
 ### Auto-Detect Presets (`presets/*.json`)
 Orchestrator runs preset detection in Phase 0 (merges multiple presets for polyglot repos such as `.NET + Node`):
@@ -79,22 +140,27 @@ node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- dotnet tes
     },
     "<ui-conv-id>": { "role": "ui-agent" },
     "<sec-conv-id>": { "role": "security-agent" },
+    "<doc-conv-id>": { "role": "docs-agent" },
+    "<spec-conv-id>": { "role": "spec-reviewer" },
+    "<qual-conv-id>": { "role": "quality-reviewer" },
     "<exec-conv-id>": { "role": "fast-executor" }
   }
 }
 ```
+Reviewer model diversity (`TIER_2_REVIEWER` ≠ `TIER_2_SPECIALIST`) is configured in [`models.json`](models.json) and can be tuned per repository or role via `.swarm/swarm.config.json` (`roleOverrides` / `models`).
 
 ---
 
-## 4. Standard Workflow & Honest Guarantees
-1. **Plan First:** Create `docs/plans/<YYYY-MM-DD-task>.md` with clear lanes, contracts, and edge cases.
-2. **Execute (`Status: ACTIVE`):** Orchestrator detects presets, writes `.swarm/SHARED_MEMORY.md` (`Status: ACTIVE` + Dynamic Roster Rationale) and `.swarm/roles.json`, runs Phase 1 disjoint writes, then Phase 2 `run-locked` verification + conditional `security-agent` / `ui-agent` audits.
-3. **Close & Human Gate (`Status: CLOSED`):** Orchestrator audits `git diff`, re-runs proof tests via `run-locked.mjs`, flips `Status: CLOSED` (restoring normal single-agent workspace behavior), and halts at `Deployment: LOCKED — PENDING_USER_APPROVAL`. **Law #5 (`git push`, merge, publish, deploy) remains blocked 24/7.**
+## 5. Honest Guarantees & Reference Specs
+- [`spec/SWARM_SPEC.md`](spec/SWARM_SPEC.md) — Phases 0–4 protocol, Phase 2.5 two-stage review, verdict format, and `N = 2` escalation.
+- [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md) — `PreToolUse` enforcement rules, `Status: ACTIVE` / `CLOSED` gates, and verdict anti-forgery.
+- [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md) — **Hard Mechanical** vs **Best-Effort Heuristic** vs **Manual CLI** breakdown per harness (including `UNVERIFIED` status for Claude Code and Codex CLI).
+- [`spec/PLAN.template.md`](spec/PLAN.template.md) — Required plan structure for `check-plan.mjs`.
 
-See [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md) and [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md) for the exact breakdown of **Hard Mechanical** vs **Best-Effort Heuristic** vs **Post-Hoc Audit** guarantees per harness.
-
-## 5. Bundle Self-Test & Validation
+## 6. Bundle Self-Test & Validation
 ```bash
-npm test                # node --test (Node >= 22, zero runtime dependencies)
-agy plugin validate .   # Antigravity bundle manifest, agents, rules, and hooks check
+npm test                                                  # node --test (Node >= 22, zero runtime dependencies)
+node scripts/check-plan.mjs --plan <plan.md> --json       # Verify plan readiness (0 READY / 2 NOT_READY)
+node scripts/check-close.mjs --repo . --json              # Verify Phase 4 review & fingerprint close gate
+agy plugin validate .                                     # Antigravity bundle manifest, agents, rules, and hooks check
 ```

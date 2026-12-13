@@ -95,7 +95,7 @@ Live Claude/Codex verification (E2); Mode B mixed-harness runs; hook adapters fo
 ### Q4 — Spec, docs, pilot
 - [x] **4.1** Update `SWARM_SPEC.md` (Phase 0 intake gate, new Phase 2.5 Review, Phase 4 close gate), `orchestrator.md`, `TOOL_POLICY.md`, `HARNESS_MATRIX.md` (Tier 1/Tier 2 + per-gate hard/manual table), `SHARED_MEMORY.template.md`. Commit: `docs(spec): add intake and review gates`
 - [x] **4.2** Make pilot plans (`bootstrap-pilot-repo.ps1`, `bootstrap-pilot-dotnet.ps1`) conform to `PLAN.template.md`; add one non-conforming plan case; extend scorecard rows 8–10 (intake gate, review gate, forgery denied). Commit: `test(pilot): extend scenarios for intake and review gates`
-- [ ] **4.3** README (flow: plan-intake → check-plan → swarm → reviews → close; per-harness install incl. generic), CHANGELOG 2.1.0, `plugin.json`/`package.json` version. Commit: `docs: add v2.1 guide and changelog`
+- [x] **4.3** README (flow: plan-intake → check-plan → swarm → reviews → close; per-harness install incl. generic), CHANGELOG 2.1.0, `plugin.json`/`package.json` version. Commit: `docs: add v2.1 guide and changelog`
 - [ ] **4.4** USER-ASSISTED: Antigravity Enforced re-pilot (Node + .NET) on fresh dirs (quote `-TargetDir`); record in `docs/plans/pilot-results-v2.1.md`.
 
 ## 4. Risks & Open Questions
@@ -125,6 +125,6 @@ node scripts/check-close.mjs --repo <pilotRepo>
 
 - [x] Grill-me decisions E1–E13 recorded
 - [x] Plan approved by user
-- [x] Q1 · [x] Q2 · [x] Q3 · [~] Q4 (4.1, 4.2 done)
+- [x] Q1 · [x] Q2 · [x] Q3 · [~] Q4 (4.1, 4.2, 4.3 done)
 
 Commit policy: atomic commit per sub-task after `npm test` passes. Never push.

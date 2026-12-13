@@ -2,6 +2,31 @@
 
 All notable changes to `agent-swarm` are documented in this file.
 
+## [2.1.0] - 2026-12-13
+
+### Added
+- **Portable Plan Intake & Readiness Gate (`spec/PLAN.template.md`, `skills/plan-intake/SKILL.md`, `scripts/check-plan.mjs`, `scripts/lib/plan.mjs`):**
+  - Pre-plan `plan-intake` skill interviews one question at a time with a recommended answer (delegating to `/grill-me` on Antigravity when available), fills `spec/PLAN.template.md`, and loops with `check-plan.mjs` until `READY`.
+  - `check-plan.mjs --plan <path> [--json]` validates required sections (`Objective`, `Acceptance Criteria` checkboxes, `Scope / Lanes`, `Contracts`, `Test Matrix`, `Out of Scope`, and empty/`None` `Open Questions`), returning exit `0` (`READY`), `2` (`PLAN_NOT_READY`), or `1` (usage error), and emits soft advisory `SUGGEST_SINGLE_AGENT` when `<= 2` scope files and `<= 3` acceptance criteria (configurable in `.swarm/swarm.config.json`).
+  - `policy-core.mjs` blocks writing `Status: ACTIVE` in `.swarm/SHARED_MEMORY.md` when `Source Plan` is missing, escapes the repository, or fails `check-plan`.
+- **Independent Two-Stage Review & Diff Fingerprint Binding (`agents/spec-reviewer.md`, `agents/quality-reviewer.md`, `scripts/lib/review.mjs`, `scripts/check-close.mjs`):**
+  - `spec-reviewer` (always runs in Phase 2.5 Stage 1) checks implementation against Acceptance Criteria, Contracts, Scope/Lanes, Out-of-Scope, and `[done]` claims (`file:line` + `PROOF`).
+  - `quality-reviewer` (Phase 2.5 Stage 2 after `spec = PASS`) checks edge cases, error handling, maintainability, and test strength, or writes `Verdict: SKIPPED` with `Reason:` when non-test/non-doc changes since `Base Commit` are `< 30` lines and `<= 2` files (`review.qualityMinLines`, `review.qualityMinFiles`).
+  - Added `TIER_2_REVIEWER` in `models.json` distinct from `TIER_2_SPECIALIST` across all harnesses (with non-blocking collision warning on custom overrides and `roleOverrides` support).
+  - `.swarm/reviews/spec.md` and `.swarm/reviews/quality.md` are writable only by their matching reviewer role; `policy-core.mjs` blocks Orchestrator/worker writes, shell writes, symlinks/hardlinks, and self-promotion to reviewer roles in `.swarm/roles.json`.
+  - `Base Commit` is required on `Status: ACTIVE` and immutable throughout the run; `check-close.mjs --fingerprint` computes `sha256:<hex>` over `git diff --binary <base>` plus untracked non-`.swarm` files, and `check-close.mjs` / `policy-core.mjs` deny `Status: CLOSED` until `Source Plan`, verdicts, thresholds, and `Reviewed-Diff` fingerprints all match.
+- **Multi-Harness Export, Tier 2 Generic Target & Hook Selftest (`scripts/sync-adapters.mjs`, `scripts/hook-selftest.mjs`):**
+  - `sync-adapters.mjs --target claude` exports all 9 agents (including reviewers) and `.claude/skills/plan-intake/SKILL.md` with rewritten bundle paths; `--target codex` exports read-only TOML reviewers and `.agents/skills/plan-intake/SKILL.md`.
+  - `sync-adapters.mjs --target generic` merges an idempotent `<!-- agent-swarm:start -->…<!-- agent-swarm:end -->` block into repo `AGENTS.md` (preserving user text outside markers) and writes `.agent-swarm/roles/*.md` + `.agent-swarm/plan-intake.md`.
+  - `scripts/hook-selftest.mjs --harness claude|codex` enables `hook-probe.mjs`, guides a 4-step tool capture, redacts paths/secrets into `tests/fixtures/<harness>/`, and restores hook config; doc-sourced contract tests added in `tests/doc-contracts.test.mjs` (Claude Code and Codex CLI remain labelled `UNVERIFIED` pending live host capture).
+
+### Changed
+- **Phase Ordering (`SWARM_SPEC` v2.1):** Conditional `docs-agent` now runs in Phase 2 **before** Phase 2.5 reviews so `Reviewed-Diff` fingerprints cover documentation updates; `Critical`/`Important` review findings route back to Phase 3 (counting toward `N = 2`) and require re-review on the updated fingerprint.
+- **Pilot Scenarios:** Updated `pilot-task/` bootstrap scripts and scorecard for plan-intake, review close gate, and verdict anti-forgery verification.
+
+### Migration (v2.0 → v2.1)
+- **Existing v2.0 Plans (`R4`):** Older v2.0 plans that omit any of the 7 required `spec/PLAN.template.md` headings, lack markdown checkboxes in `## Acceptance Criteria`, or have unresolved `## Open Questions` are now rejected at Phase 0 and by the `Status: ACTIVE` hook with `PLAN_NOT_READY`. Before running a v2.0 plan under v2.1, update it to match `spec/PLAN.template.md` (or normalize it with `plan-intake`), verify with `node <bundle>/scripts/check-plan.mjs --plan <path> --json`, and ensure `.swarm/SHARED_MEMORY.md` records both `- **Source Plan:** \`<repo-relative-plan>\`` and `- **Base Commit:** \`<sha>\`` on activation.
+
 ## [2.0.0] - 2026-12-07
 
 ### Added
