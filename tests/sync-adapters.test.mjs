@@ -285,6 +285,146 @@ test("codex: safely escapes triple single quotes in TOML multiline strings and s
   assert.match(orch, /^model = "custom-codex-flagship"$/m);
 });
 
+test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents/skills/plan-intake/SKILL.md", (t) => {
+  const outDir = tempOut(t);
+  const nestedBundle = path.join(outDir, ".agents", "plugins", "agent-swarm");
+  for (const rel of [
+    "models.json",
+    "agents",
+    path.join("skills", "plan-intake", "SKILL.md"),
+    path.join("spec", "PLAN.template.md"),
+    path.join("scripts", "check-plan.mjs")
+  ]) {
+    const src = path.join(bundleRoot, rel);
+    const dst = path.join(nestedBundle, rel);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.cpSync(src, dst, { recursive: true });
+  }
+
+  // Pre-existing sibling skill in .agents/skills must be preserved untouched
+  const userSkillPath = path.join(outDir, ".agents", "skills", "custom-codex", "SKILL.md");
+  fs.mkdirSync(path.dirname(userSkillPath), { recursive: true });
+  fs.writeFileSync(userSkillPath, "---\nname: custom-codex\n---\nKeep me.\n", "utf8");
+
+  const res = exportAdapters({ target: "codex", outDir, bundleRoot: nestedBundle });
+  assert.equal(res.skillFile, path.join(outDir, ".agents", "skills", "plan-intake", "SKILL.md"));
+  assert.equal(fs.readFileSync(userSkillPath, "utf8"), "---\nname: custom-codex\n---\nKeep me.\n");
+
+  const tomlFiles = fs.readdirSync(res.agentsDir).sort();
+  assert.deepEqual(tomlFiles, [
+    "code_agent.toml",
+    "docs_agent.toml",
+    "fast_executor.toml",
+    "orchestrator.toml",
+    "quality_reviewer.toml",
+    "security_agent.toml",
+    "spec_reviewer.toml",
+    "test_agent.toml",
+    "ui_agent.toml"
+  ]);
+
+  const specToml = fs.readFileSync(path.join(res.agentsDir, "spec_reviewer.toml"), "utf8");
+  const qualToml = fs.readFileSync(path.join(res.agentsDir, "quality_reviewer.toml"), "utf8");
+  const codeToml = fs.readFileSync(path.join(res.agentsDir, "code_agent.toml"), "utf8");
+
+  const expectedSpecPrefix = [
+    'name = "spec_reviewer"',
+    'description = "Layer-2 Spec Compliance Reviewer (TIER_2_REVIEWER, Read-Only on repo). Independently audits diffs and [done] claims against plan acceptance criteria and writes .swarm/reviews/spec.md."',
+    'model_reasoning_effort = "high"',
+    'sandbox_mode = "read-only"',
+    "developer_instructions = '''",
+    "# Layer 2.6 — Spec Compliance Reviewer (`TIER_2_REVIEWER` · Read-Only)"
+  ].join("\n");
+  assert.ok(specToml.startsWith(expectedSpecPrefix), `spec_reviewer.toml snapshot mismatch:\n${specToml.slice(0, 450)}`);
+  assert.doesNotMatch(specToml, /^model = /m);
+  assert.match(specToml, /check-close\.mjs --fingerprint/);
+  assert.ok(specToml.endsWith("'''\n"));
+
+  const expectedQualPrefix = [
+    'name = "quality_reviewer"',
+    'description = "Layer-2 Code Quality Reviewer (TIER_2_REVIEWER, Read-Only on repo). Reviews diff maintainability, edge cases, and clarity after spec PASS and writes .swarm/reviews/quality.md."',
+    'model_reasoning_effort = "high"',
+    'sandbox_mode = "read-only"',
+    "developer_instructions = '''",
+    "# Layer 2.7 — Code Quality Reviewer (`TIER_2_REVIEWER` · Read-Only)"
+  ].join("\n");
+  assert.ok(qualToml.startsWith(expectedQualPrefix), `quality_reviewer.toml snapshot mismatch:\n${qualToml.slice(0, 450)}`);
+  assert.doesNotMatch(qualToml, /^model = /m);
+  assert.match(qualToml, /check-close\.mjs --fingerprint/);
+  assert.ok(qualToml.endsWith("'''\n"));
+
+  assert.match(codeToml, /^model_reasoning_effort = "medium"$/m);
+  assert.doesNotMatch(codeToml, /^sandbox_mode = /m);
+
+  const skillMd = fs.readFileSync(res.skillFile, "utf8");
+  const expectedTpl = ".agents/plugins/agent-swarm/spec/PLAN.template.md";
+  const expectedChk = ".agents/plugins/agent-swarm/scripts/check-plan.mjs";
+
+  assert.doesNotMatch(skillMd, /<bundle>/);
+  assert.doesNotMatch(skillMd, /(?<![\w/\\.-])spec\/PLAN\.template\.md\b/);
+  assert.doesNotMatch(skillMd, /(?<![\w/\\.-])(?:scripts\/)?check-plan\.mjs\b/);
+  assert.ok(skillMd.includes(`## 3. Fill \`${expectedTpl}\``));
+  assert.ok(skillMd.includes(`node ${expectedChk} --plan <repo-relative-plan-path> --json`));
+  assert.ok(fs.existsSync(path.resolve(outDir, expectedTpl)), "rewritten template path must exist");
+  assert.ok(fs.existsSync(path.resolve(outDir, expectedChk)), "rewritten check-plan path must exist");
+
+  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n").trimEnd();
+  const expectedSkillSnapshot = `${rawSkill
+    .replaceAll("spec/PLAN.template.md", expectedTpl)
+    .replaceAll("node <bundle>/scripts/check-plan.mjs", `node ${expectedChk}`)
+    .replace(/(?<![\w/\\.-])check-plan\.mjs\b/g, expectedChk)}\n`;
+  assert.equal(skillMd, expectedSkillSnapshot);
+
+  // Re-run must be byte-identical across TOMLs, skill, and hooks.json
+  const hooksBefore = fs.readFileSync(res.hookConfig, "utf8");
+  exportAdapters({ target: "codex", outDir, bundleRoot: nestedBundle });
+  assert.equal(fs.readFileSync(res.skillFile, "utf8"), skillMd);
+  assert.equal(fs.readFileSync(path.join(res.agentsDir, "spec_reviewer.toml"), "utf8"), specToml);
+  assert.equal(fs.readFileSync(path.join(res.agentsDir, "quality_reviewer.toml"), "utf8"), qualToml);
+  assert.equal(fs.readFileSync(res.hookConfig, "utf8"), hooksBefore);
+});
+
+test("codex: plan-intake rewrites external bundle paths with spaces, CLI end-to-end, and warns on missing skill", (t) => {
+  const scratch = tempOut(t);
+  const spacedBundle = path.join(scratch, "my plugins", "agent-swarm");
+  const targetRepo = path.join(scratch, "target-repo");
+  fs.mkdirSync(targetRepo, { recursive: true });
+  for (const rel of ["models.json", "agents", path.join("skills", "plan-intake", "SKILL.md")]) {
+    const src = path.join(bundleRoot, rel);
+    const dst = path.join(spacedBundle, rel);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.cpSync(src, dst, { recursive: true });
+  }
+
+  const res = exportAdapters({ target: "codex", outDir: targetRepo, bundleRoot: spacedBundle });
+  const skillMd = fs.readFileSync(res.skillFile, "utf8");
+  const posixBundle = toPosix(spacedBundle);
+  assert.doesNotMatch(skillMd, /<bundle>/);
+  assert.ok(skillMd.includes(`${posixBundle}/spec/PLAN.template.md`));
+  assert.ok(skillMd.includes(`node "${posixBundle}/scripts/check-plan.mjs" --plan <repo-relative-plan-path> --json`));
+  assert.equal(renderPlanIntakeSkill(skillMd, targetRepo, spacedBundle), skillMd);
+
+  const cliOut = tempOut(t);
+  const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "codex", "--out", cliOut], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const cliSkill = fs.readFileSync(path.join(cliOut, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8");
+  const tplMatch = cliSkill.match(/## 3\. Fill `([^`]+)`/);
+  const chkMatch = cliSkill.match(/node (?:"([^"]+)"|(\S+)) --plan/);
+  assert.ok(tplMatch && fs.existsSync(path.resolve(cliOut, tplMatch[1])), "CLI rewritten PLAN.template.md must exist");
+  const chkPath = chkMatch?.[1] ?? chkMatch?.[2];
+  assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten check-plan.mjs must exist");
+
+  const partialBundle = path.join(scratch, "partial-bundle");
+  const partialOut = tempOut(t);
+  for (const rel of ["models.json", "agents"]) {
+    fs.cpSync(path.join(bundleRoot, rel), path.join(partialBundle, rel), { recursive: true });
+  }
+  const partialRes = exportAdapters({ target: "codex", outDir: partialOut, bundleRoot: partialBundle });
+  assert.equal(partialRes.skillFile, null);
+  assert.ok(fs.existsSync(partialRes.hookConfig));
+  assert.ok(partialRes.warnings.some((w) => /plan-intake skill not found/i.test(w)));
+});
+
 test("byok: gated behind --experimental and rejects slow reasoning models", (t) => {
   const outDir = tempOut(t);
   assert.throws(() => exportAdapters({ target: "byok", outDir }), /--experimental/);

@@ -166,6 +166,19 @@ export function formatTomlMultiline(text) {
   return clean.includes("'''") ? JSON.stringify(clean) : `'''\n${clean}\n'''`;
 }
 
+function exportPlanIntakeSkill(outDir, bundleRoot, relSkillsDir, warn) {
+  const skillSrc = path.join(bundleRoot, "skills", "plan-intake", "SKILL.md");
+  const skillsOut = path.join(outDir, ...relSkillsDir.split("/"));
+  if (!fs.existsSync(skillSrc)) {
+    warn(`[agent-swarm] Warning: plan-intake skill not found at "${toPosix(skillSrc)}"; skipping ${relSkillsDir}/plan-intake export.`);
+    return { skillsDir: skillsOut, skillFile: null };
+  }
+  const skillFile = path.join(skillsOut, "plan-intake", "SKILL.md");
+  fs.mkdirSync(path.dirname(skillFile), { recursive: true });
+  fs.writeFileSync(skillFile, renderPlanIntakeSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot), "utf8");
+  return { skillsDir: skillsOut, skillFile };
+}
+
 export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheapModel = null, experimental = false, onWarn = null }) {
   const agents = [...loadAgents(path.join(bundleRoot, "agents")).values()];
   const modelsCfg = JSON.parse(fs.readFileSync(path.join(bundleRoot, "models.json"), "utf8"));
@@ -192,16 +205,7 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
     if (!hasReviewerAgent) {
       resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "claude", { onWarn: warn });
     }
-    const skillSrc = path.join(bundleRoot, "skills", "plan-intake", "SKILL.md");
-    const skillsOut = path.join(outDir, ".claude", "skills");
-    let skillFile = null;
-    if (fs.existsSync(skillSrc)) {
-      skillFile = path.join(skillsOut, "plan-intake", "SKILL.md");
-      fs.mkdirSync(path.dirname(skillFile), { recursive: true });
-      fs.writeFileSync(skillFile, renderPlanIntakeSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot), "utf8");
-    } else {
-      warn(`[agent-swarm] Warning: plan-intake skill not found at "${toPosix(skillSrc)}"; skipping .claude/skills/plan-intake export.`);
-    }
+    const { skillsDir, skillFile } = exportPlanIntakeSkill(outDir, bundleRoot, ".claude/skills", warn);
     const settingsPath = path.join(outDir, ".claude", "settings.json");
     const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
     const merged = mergePreToolUseHook(current, "hook-claude.mjs", {
@@ -209,7 +213,7 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
       hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs", bundleRoot), timeout: 10 }]
     });
     fs.writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-    return { agentsDir: agentsOut, skillsDir: skillsOut, skillFile, hookConfig: settingsPath, warnings };
+    return { agentsDir: agentsOut, skillsDir, skillFile, hookConfig: settingsPath, warnings };
   }
 
   if (target === "codex") {
@@ -232,6 +236,7 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
     if (!hasReviewerAgent) {
       resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "codex", { onWarn: warn });
     }
+    const { skillsDir, skillFile } = exportPlanIntakeSkill(outDir, bundleRoot, ".agents/skills", warn);
     const hooksPath = path.join(outDir, ".codex", "hooks.json");
     const currentHooks = readJsonOrEmpty(hooksPath, ".codex/hooks.json");
     const mergedHooks = mergePreToolUseHook(currentHooks, "hook-codex.mjs", {
@@ -241,6 +246,8 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
     fs.writeFileSync(hooksPath, `${JSON.stringify(mergedHooks, null, 2)}\n`, "utf8");
     return {
       agentsDir: destDir,
+      skillsDir,
+      skillFile,
       hookConfig: hooksPath,
       note: "Codex hooks require explicit user trust: run `/hooks` inside Codex CLI to approve `.codex/hooks.json`.",
       warnings
