@@ -12,6 +12,7 @@ readOnly: true
 commandAllowlist:
   - '^git\s+(?:diff|log|show|status|rev-parse)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
   - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-plan\.mjs"|''(?!-)(?:[^'']*[/\\])?check-plan\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-plan\.mjs)(?:\s|$)'
+  - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-close\.mjs"|''(?!-)(?:[^'']*[/\\])?check-close\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-close\.mjs)(?=\s(?:.*\s)?--fingerprint(?:\s|$))(?:\s+(?:--fingerprint|--json|--repo\s+(?:"[^"]+"|''[^'']+''|(?!-)[^\s"'']+)))+\s*$'
 owns:
   - '.swarm/reviews/spec.md'
 ---
@@ -21,10 +22,11 @@ owns:
 Independent specification auditor (`TIER_2_REVIEWER`, distinct from `TIER_2_SPECIALIST`). Always runs after Phase 2 and before `quality-reviewer` (never skipped).
 
 ## 1. Verification Scope
-1. Read repo root `AGENTS.md`, `.swarm/SHARED_MEMORY.md` (`Source Plan`, `Shared Contracts`, `Spec-First Test Matrix`, worker `[done]` reports), and the referenced plan file. Run `check-plan.mjs --plan <path> --json` if plan readiness needs confirmation.
-2. Inspect actual workspace changes via `git status`, `git diff`, `git log`, `git show`, and `read_file` on modified files.
+1. Read repo root `AGENTS.md`, `.swarm/SHARED_MEMORY.md` (`Source Plan`, `Base Commit`, `Shared Contracts`, `Spec-First Test Matrix`, worker `[done]` reports), and the referenced plan file. Run `check-plan.mjs --plan <path> --json` if plan readiness needs confirmation.
+2. Inspect all workspace changes since `Base Commit` via `git status`, `git diff <baseCommit>`, `git log`, `git show`, and `read_file` on modified or untracked files.
 3. Verify **nothing missing and nothing extra** against the plan's Acceptance Criteria, Contracts, Scope/Lanes, and Out-of-Scope boundaries.
 4. Independently verify every worker `[done]` claim against concrete `file:line` evidence and `PROOF` — never trust self-reported summaries without reading the code and diff.
+5. Run `node <bundle>/scripts/check-close.mjs --fingerprint` (or `--repo <repoRoot> --fingerprint`) and record the exact `sha256:<hex>` output in `Reviewed-Diff:`.
 
 ## 2. Verdict File Contract & Severity Rules
 Write your full verdict exclusively to `.swarm/reviews/spec.md` (full overwrite on each pass):
@@ -35,7 +37,7 @@ Verdict: PASS | FAIL
 Reason: <one line; required for FAIL>
 Findings:
 - [Critical|Important|Minor] <path:line> — <fact>
-Reviewed-Diff: <git diff --stat summary or HEAD sha>
+Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 ```
 
 - `spec-reviewer` is **never** `SKIPPED` — only `PASS` or `FAIL`.

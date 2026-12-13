@@ -105,6 +105,7 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null }
     reviews: false,
     swarmDir: false,
     sharedMemory: false,
+    rolesJson: false,
     stateFiles: false,
     segments: []
   };
@@ -150,6 +151,10 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null }
       hits.sharedMemory = true;
       hits.stateFiles = true;
     }
+    if (/(?:^|[\\/\s"'])roles\.json(?:\b|$)/.test(haystack) && (haystack.includes(".swarm") || relFor(curDir).includes(".swarm"))) {
+      hits.rolesJson = true;
+      hits.stateFiles = true;
+    }
     if (ORCHESTRATOR_STATE_FILES.some((f) => haystack.includes(f))) {
       hits.stateFiles = true;
     }
@@ -168,6 +173,9 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null }
           hits.reviews = true;
         } else if (rel === ".swarm/shared_memory.md") {
           hits.sharedMemory = true;
+          hits.stateFiles = true;
+        } else if (rel === ".swarm/roles.json") {
+          hits.rolesJson = true;
           hits.stateFiles = true;
         } else if (ORCHESTRATOR_STATE_FILES.includes(rel)) {
           hits.stateFiles = true;

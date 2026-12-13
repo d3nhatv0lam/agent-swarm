@@ -10,19 +10,22 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { ACTIVE_LINE, CLOSED_LINE, SOURCE_PLAN_LINE, extractSourcePlan, resolveRole } from "./state.mjs";
+import { toPosix } from "./glob.mjs";
+import { ACTIVE_LINE, CLOSED_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan, resolveRole } from "./state.mjs";
 import {
   HOOK_CONFIG_FILES,
+  REVIEW_ROLE_OWNERS,
   checkLaneEdits,
   checkReviewEdits,
   effectiveRepoRels,
   inspectShellSwarmWrites,
   isProtectedPath,
+  isReviewPath,
   shellWritesProtected,
   shellWritesReviews,
   shellWritesStateFiles
 } from "./lanes.mjs";
-import { checkClose, validatePlanFile } from "./review.mjs";
+import { checkClose, validateBaseCommit, validatePlanFile } from "./review.mjs";
 import { RUN_LOCKED_PREFIX, compilePatterns, expandShellSegments, hasCommandSubstitution, hasShellWrite, splitShellSegments, stripLeadingEnv } from "./shell.mjs";
 
 export { HOOK_CONFIG_FILES, shellWritesProtected, splitShellSegments };
@@ -199,12 +202,34 @@ function applyHunks(base, hunks, { simultaneous = false } = {}) {
   return cur;
 }
 
+const DUP_BASE_HEADER_RE = /^[ \t*-]*\**Base\s+Commit\**\s*:/gim;
+const REVIEWER_ROLES = new Set(Object.values(REVIEW_ROLE_OWNERS));
+const CANONICAL_WRITE_ROLES = new Set(["orchestrator", "code-agent", "test-agent", "docs-agent"]);
+const EXPECTED_REVIEWER_OWNS = Object.freeze({
+  "spec-reviewer": ".swarm/reviews/spec.md",
+  "quality-reviewer": ".swarm/reviews/quality.md"
+});
+
 function validateSourcePlan(repoRoot, rawPlan) {
   if (!rawPlan) {
     return "[PLAN_NOT_READY] Cannot set Status: ACTIVE without a Source Plan in .swarm/SHARED_MEMORY.md; run check-plan.";
   }
   const err = validatePlanFile(repoRoot, rawPlan);
   return err ? `[PLAN_NOT_READY] ${err}; run check-plan.` : null;
+}
+
+function validateActivation(repoRoot, memoryText) {
+  const planErr = validateSourcePlan(repoRoot, extractSourcePlan(memoryText));
+  if (planErr) return planErr;
+  if ([...memoryText.matchAll(DUP_BASE_HEADER_RE)].length > 1) {
+    return "[BASE_COMMIT_INVALID] .swarm/SHARED_MEMORY.md cannot contain multiple Base Commit lines.";
+  }
+  const rawBase = extractBaseCommit(memoryText);
+  if (!rawBase) {
+    return '[BASE_COMMIT_REQUIRED] Cannot set Status: ACTIVE without a resolvable `- **Base Commit:** \`<sha>\`` in .swarm/SHARED_MEMORY.md (record `git rev-parse HEAD`).';
+  }
+  const baseErr = validateBaseCommit(repoRoot, rawBase);
+  return baseErr ? `[BASE_COMMIT_INVALID] Cannot set Status: ACTIVE (${baseErr}).` : null;
 }
 
 function validateSwarmClose(state, currentMemory, nextMemory) {
@@ -216,9 +241,214 @@ function validateSwarmClose(state, currentMemory, nextMemory) {
   } else if (currentMemory && extractSourcePlan(currentMemory)) {
     return "[CLOSE_BLOCKED] Cannot strip Source Plan from .swarm/SHARED_MEMORY.md when closing; run check-close.";
   }
-  const res = checkClose(state.repoRoot, { config: state.config });
+  const prevBase = currentMemory ? extractBaseCommit(currentMemory) : null;
+  const nextBase = extractBaseCommit(nextMemory);
+  if (prevBase && nextBase !== prevBase) {
+    return "[CLOSE_BLOCKED] Cannot modify or strip Base Commit from .swarm/SHARED_MEMORY.md when closing; run check-close.";
+  }
+  if ([...nextMemory.matchAll(DUP_BASE_HEADER_RE)].length > 1) {
+    return "[CLOSE_BLOCKED] .swarm/SHARED_MEMORY.md cannot contain multiple Base Commit lines; run check-close.";
+  }
+  const res = checkClose(state.repoRoot, { base: nextBase ?? prevBase, config: state.config });
   if (!res.ok) {
     return `[CLOSE_BLOCKED] Cannot set Status: CLOSED (${res.reasons.join("; ")}); run check-close.`;
+  }
+  return null;
+}
+
+function readDiskRolesText(repoRoot) {
+  if (!repoRoot) return null;
+  try {
+    return fs.readFileSync(path.join(repoRoot, ".swarm", "roles.json"), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function isPlainObject(v) {
+  return Boolean(v && typeof v === "object" && !Array.isArray(v));
+}
+
+function hasReviewerWriteEscalation(roleName, entry) {
+  if (entry.readOnly === false) return true;
+  if (entry.commandAllowlist !== undefined) return true;
+  if (entry.owns !== undefined) {
+    if (!Array.isArray(entry.owns) || entry.owns.length !== 1 || typeof entry.owns[0] !== "string") return true;
+    const cleanOwn = toPosix(entry.owns[0]).replace(/^\.\//, "").toLowerCase();
+    if (cleanOwn !== EXPECTED_REVIEWER_OWNS[roleName]) return true;
+  }
+  return false;
+}
+
+function isWriteCapableEntry(entry, roleDefaults) {
+  if (!isPlainObject(entry)) return false;
+  const r = typeof entry.role === "string" ? entry.role : null;
+  if (r && REVIEWER_ROLES.has(r)) {
+    return hasReviewerWriteEscalation(r, entry);
+  }
+  if (r && CANONICAL_WRITE_ROLES.has(r)) return true;
+  if (r && roleDefaults?.[r]?.readOnly === false) return true;
+  if (entry.readOnly === false) return true;
+  if (Array.isArray(entry.owns) && entry.owns.length > 0) return true;
+  return false;
+}
+
+function validateRolesObject(nextRoles, priorSessions, ctx, state) {
+  if (!isPlainObject(nextRoles)) {
+    return "[Law #2] .swarm/roles.json must contain a valid JSON object.";
+  }
+  if (nextRoles.roles !== undefined) {
+    if (!isPlainObject(nextRoles.roles)) {
+      return '[Law #2] "roles" in .swarm/roles.json must be a JSON object.';
+    }
+    for (const [r, entry] of Object.entries(nextRoles.roles)) {
+      if (!isPlainObject(entry)) {
+        return `[Law #2] Role override "${r}" in .swarm/roles.json must be a JSON object.`;
+      }
+      if (REVIEWER_ROLES.has(r) && hasReviewerWriteEscalation(r, entry)) {
+        return `[Law #2] Reviewer role "${r}" cannot be granted write permissions or custom commandAllowlist in .swarm/roles.json.`;
+      }
+      if (!REVIEWER_ROLES.has(r) && Array.isArray(entry.owns) && entry.owns.some((g) => typeof g === "string" && isReviewPath(g))) {
+        return `[Law #2] Non-reviewer role "${r}" cannot claim .swarm/reviews/* ownership in .swarm/roles.json.`;
+      }
+    }
+  }
+
+  if (nextRoles.sessions !== undefined) {
+    if (!isPlainObject(nextRoles.sessions)) {
+      return '[Law #2] "sessions" in .swarm/roles.json must be a JSON object.';
+    }
+    const callerIds = new Set([ctx.sessionId, ctx.rootSessionId].filter(Boolean));
+    for (const [sid, entry] of Object.entries(nextRoles.sessions)) {
+      if (!isPlainObject(entry)) {
+        return `[Law #2] Session "${sid}" in .swarm/roles.json must map to a JSON object.`;
+      }
+      if (entry.role !== undefined && typeof entry.role !== "string") {
+        return `[Law #2] Session "${sid}" in .swarm/roles.json must declare a single string "role".`;
+      }
+      if ("roles" in entry) {
+        return `[Law #2] Session "${sid}" in .swarm/roles.json cannot hold multiple roles.`;
+      }
+      const roleName = entry.role ?? null;
+      const isRev = Boolean(roleName && REVIEWER_ROLES.has(roleName));
+      if (isRev) {
+        if (callerIds.size === 0) {
+          return `[Law #2] Cannot assign reviewer role "${roleName}" in .swarm/roles.json without a caller sessionId.`;
+        }
+        if (callerIds.has(sid)) {
+          return `[Law #2] Session "${sid}" cannot self-assign reviewer role "${roleName}" in .swarm/roles.json.`;
+        }
+        if (hasReviewerWriteEscalation(roleName, entry)) {
+          return `[Law #2] Session "${sid}" cannot combine reviewer role "${roleName}" with write permissions in .swarm/roles.json.`;
+        }
+      } else if (Array.isArray(entry.owns) && entry.owns.some((g) => typeof g === "string" && isReviewPath(g))) {
+        return `[Law #2] Session "${sid}" cannot claim .swarm/reviews/* ownership without a matching reviewer role.`;
+      }
+
+      const nextIsWriter = isWriteCapableEntry(entry, state.roleDefaults);
+      const prev = priorSessions.get(sid);
+      if (prev) {
+        const prevIsRev = typeof prev.role === "string" && REVIEWER_ROLES.has(prev.role);
+        const prevIsWriter = isWriteCapableEntry(prev, state.roleDefaults);
+        if ((prevIsWriter && isRev) || (prevIsRev && nextIsWriter)) {
+          return `[Law #2] Session "${sid}" cannot hold both a reviewer role and a write role ("${prev.role ?? "writer"}" -> "${roleName ?? "writer"}").`;
+        }
+      }
+
+      if (state.envRole && (sid === ctx.sessionId || sid === ctx.rootSessionId)) {
+        const envIsRev = REVIEWER_ROLES.has(state.envRole);
+        const envIsWriter = CANONICAL_WRITE_ROLES.has(state.envRole) || state.roleDefaults?.[state.envRole]?.readOnly === false;
+        if ((envIsRev && nextIsWriter) || (envIsWriter && isRev)) {
+          return `[Law #2] Session "${sid}" cannot hold both SWARM_ROLE="${state.envRole}" and "${roleName ?? "writer"}".`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function checkRolesGate(ctx, state, roleEntry) {
+  const isRolesFile = (p) => effectiveRepoRels(p, state.repoRoot).rels.some((r) => r.toLowerCase() === ".swarm/roles.json");
+
+  for (const entry of commandEntriesFor(ctx, state)) {
+    const hits = inspectShellSwarmWrites(entry.command, { cwd: entry.cwd, repoRoot: state.repoRoot });
+    if (hits.rolesJson) {
+      return "[Law #2] Shell command cannot modify .swarm/roles.json directly; use a file write tool so reviewer role constraints can be verified.";
+    }
+  }
+
+  const touchesRolesPath = ctx.editPaths.some(isRolesFile);
+  const roleChanges = Array.isArray(ctx.fileChanges) ? ctx.fileChanges.filter((c) => isRolesFile(c.path)) : [];
+  if (roleChanges.length === 0) {
+    if (touchesRolesPath) {
+      if (roleEntry && roleEntry.role !== "orchestrator") {
+        return `[Law #2] Swarm state file ".swarm/roles.json" is writable only by Orchestrator.`;
+      }
+      return "[Law #2] Cannot inspect new content for .swarm/roles.json; use a full write.";
+    }
+    return null;
+  }
+
+  if (roleEntry && roleEntry.role !== "orchestrator") {
+    return `[Law #2] Swarm state file ".swarm/roles.json" is writable only by Orchestrator.`;
+  }
+
+  const priorSessions = new Map();
+  if (isPlainObject(state.roles?.sessions)) {
+    for (const [sid, entry] of Object.entries(state.roles.sessions)) {
+      if (isPlainObject(entry)) priorSessions.set(sid, entry);
+    }
+  }
+  const diskText = readDiskRolesText(state.repoRoot);
+  if (diskText !== null) {
+    try {
+      const diskParsed = JSON.parse(diskText);
+      if (isPlainObject(diskParsed?.sessions)) {
+        for (const [sid, entry] of Object.entries(diskParsed.sessions)) {
+          if (isPlainObject(entry) && !priorSessions.has(sid)) priorSessions.set(sid, entry);
+        }
+      }
+    } catch {}
+  }
+
+  let currentText =
+    diskText !== null
+      ? diskText
+      : isPlainObject(state.roles) && Object.keys(state.roles).length > 0
+        ? JSON.stringify(state.roles)
+        : null;
+
+  for (const change of roleChanges) {
+    if (typeof change.content !== "string") {
+      return "[Law #2] Cannot inspect new content for .swarm/roles.json; use a full write.";
+    }
+    const nextText = change.full
+      ? change.content
+      : change.append
+        ? `${currentText ?? ""}${change.content}`
+        : applyHunks(currentText, change.hunks, { simultaneous: Boolean(change.simultaneous) });
+    if (nextText === null) {
+      return "[Law #2] Cannot simulate edit on .swarm/roles.json; use a full write.";
+    }
+
+    let nextRoles = {};
+    if (!(change.full && nextText.trim() === "")) {
+      try {
+        nextRoles = JSON.parse(nextText);
+      } catch {
+        return "[Law #2] .swarm/roles.json must contain valid JSON.";
+      }
+    }
+
+    const err = validateRolesObject(nextRoles, priorSessions, ctx, state);
+    if (err) return err;
+
+    if (isPlainObject(nextRoles.sessions)) {
+      for (const [sid, entry] of Object.entries(nextRoles.sessions)) {
+        if (isPlainObject(entry)) priorSessions.set(sid, entry);
+      }
+    }
+    currentText = nextText;
   }
   return null;
 }
@@ -286,20 +516,36 @@ function checkSharedMemoryGate(ctx, state) {
     const nowActive = ACTIVE_LINE.test(nextMemory);
     const nowClosed = CLOSED_LINE.test(nextMemory);
     const deactivating = (state.active || wasActive) && !nowActive;
+    const prevBase = currentMemory ? extractBaseCommit(currentMemory) : null;
+    const nextBase = extractBaseCommit(nextMemory);
 
     if (nowActive && nowClosed) {
       return "[CLOSE_BLOCKED] .swarm/SHARED_MEMORY.md cannot contain both Status: ACTIVE and Status: CLOSED; replace ACTIVE with CLOSED.";
     }
 
+    if ([...nextMemory.matchAll(DUP_BASE_HEADER_RE)].length > 1) {
+      return nowClosed || deactivating
+        ? "[CLOSE_BLOCKED] .swarm/SHARED_MEMORY.md cannot contain multiple Base Commit lines; run check-close."
+        : "[BASE_COMMIT_INVALID] .swarm/SHARED_MEMORY.md cannot contain multiple Base Commit lines.";
+    }
+
+    const currentlyActive = currentMemory !== null ? wasActive : state.active;
+    if (currentlyActive && prevBase && nextBase !== prevBase) {
+      return nowClosed || deactivating
+        ? "[CLOSE_BLOCKED] Cannot modify or strip Base Commit from .swarm/SHARED_MEMORY.md when closing; run check-close."
+        : "[BASE_COMMIT_IMMUTABLE] Cannot modify or strip Base Commit in .swarm/SHARED_MEMORY.md while the swarm is active.";
+    }
+
     if (change.full) {
       if (nowActive) {
-        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
+        const err = validateActivation(state.repoRoot, nextMemory);
         if (err) return err;
       }
     } else {
       const planChanged = extractSourcePlan(nextMemory) !== extractSourcePlan(currentMemory);
-      if (nowActive && (!state.active || !wasActive || ACTIVE_LINE.test(change.content) || planChanged)) {
-        const err = validateSourcePlan(state.repoRoot, extractSourcePlan(nextMemory));
+      const baseChanged = nextBase !== prevBase;
+      if (nowActive && (!state.active || !wasActive || ACTIVE_LINE.test(change.content) || planChanged || baseChanged)) {
+        const err = validateActivation(state.repoRoot, nextMemory);
         if (err) return err;
       }
     }
@@ -328,6 +574,10 @@ export function evaluate(ctx, state) {
     const idleReviewHit = checkReviewEdits(ctx.editPaths, state, roleEntry);
     if (idleReviewHit) {
       return deny(idleReviewHit);
+    }
+    const idleRolesHit = checkRolesGate(ctx, state, roleEntry);
+    if (idleRolesHit) {
+      return deny(idleRolesHit);
     }
     const memHit = checkSharedMemoryGate(ctx, state);
     return memHit ? deny(memHit) : PASS;
@@ -359,6 +609,10 @@ export function evaluate(ctx, state) {
   const roleCmdHit = checkRoleCommands(ctx.commands, roleEntry);
   if (roleCmdHit) {
     return deny(roleCmdHit);
+  }
+  const rolesHit = checkRolesGate(ctx, state, roleEntry);
+  if (rolesHit) {
+    return deny(rolesHit);
   }
   const memHit = checkSharedMemoryGate(ctx, state);
   if (memHit) {

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_REVIEW_THRESHOLDS,
   checkClose,
+  computeReviewFingerprint,
   isCountedDiffPath,
   measureReviewDiff,
   parseNumstat,
@@ -17,27 +18,33 @@ import {
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const cli = path.join(repoRoot, "scripts", "check-close.mjs");
 
-const VALID_SPEC_PASS = `# Review: spec
+const SAMPLE_FP = `sha256:${"0123456789abcdef".repeat(4)}`;
+
+const specPassFor = (fp = SAMPLE_FP) => `# Review: spec
 Verdict: PASS
 Findings:
 - None.
-Reviewed-Diff: 1 file changed, 12 insertions(+)
+Reviewed-Diff: ${fp}
 `;
 
-const VALID_QUALITY_PASS = `# Review: quality
+const qualityPassFor = (fp = SAMPLE_FP) => `# Review: quality
 Verdict: PASS
 Findings:
 - [Minor] src/app.mjs:10 — small naming nit
-Reviewed-Diff: 43e0332
+Reviewed-Diff: ${fp}
 `;
 
-const VALID_QUALITY_SKIPPED = `# Review: quality
+const qualitySkippedFor = (fp = SAMPLE_FP) => `# Review: quality
 Verdict: SKIPPED
 Reason: 12 changed lines across 1 non-test/non-doc file (< 30 lines and <= 2 files)
 Findings:
 - None.
-Reviewed-Diff: 1 file changed, 12 insertions(+)
+Reviewed-Diff: ${fp}
 `;
+
+const VALID_SPEC_PASS = specPassFor();
+const VALID_QUALITY_PASS = qualityPassFor();
+const VALID_QUALITY_SKIPPED = qualitySkippedFor();
 
 const READY_PLAN = `# Plan: close-test
 
@@ -99,23 +106,24 @@ function runCli(args) {
   return spawnSync(process.execPath, ["--throw-deprecation", cli, ...args], { encoding: "utf8", windowsHide: true });
 }
 
-test("parseVerdict accepts valid PASS, FAIL, and quality SKIPPED verdicts (including Minor findings and multi-line diff)", () => {
+test("parseVerdict accepts valid PASS, FAIL, and quality SKIPPED verdicts with sha256:<hex> Reviewed-Diff", () => {
   const sp = parseVerdict(VALID_SPEC_PASS, "spec");
   assert.equal(sp.valid, true);
   assert.equal(sp.kind, "spec");
   assert.equal(sp.verdict, "PASS");
   assert.deepEqual(sp.findings, []);
-  assert.equal(sp.reviewedDiff, "1 file changed, 12 insertions(+)");
+  assert.equal(sp.reviewedDiff, SAMPLE_FP);
 
+  const upperFp = `SHA256:${"ABCDEF0123456789".repeat(4)}`;
   const qp = parseVerdict(
-    "# Review: quality\r\nVerdict: PASS\r\nReason: Clean diff.\r\nFindings:\r\n- [Minor] scripts/check-close.mjs:10-20 - nit on -1 exit\r\nReviewed-Diff:\r\n```text\r\n src/a.mjs | 4 ++++\r\n 1 file changed, 4 insertions(+)\r\n```\r\n",
+    `# Review: quality\r\nVerdict: PASS\r\nReason: Clean diff.\r\nFindings:\r\n- [Minor] scripts/check-close.mjs:10-20 - nit on -1 exit\r\nReviewed-Diff: \`${upperFp}\`\r\n`,
     "quality"
   );
   assert.equal(qp.valid, true);
   assert.equal(qp.findings.length, 1);
   assert.equal(qp.findings[0].severity, "Minor");
   assert.equal(qp.findings[0].location, "scripts/check-close.mjs:10-20");
-  assert.match(qp.reviewedDiff, /1 file changed/);
+  assert.equal(qp.reviewedDiff, upperFp.toLowerCase());
 
   const qs = parseVerdict(VALID_QUALITY_SKIPPED, "quality");
   assert.equal(qs.valid, true);
@@ -123,7 +131,7 @@ test("parseVerdict accepts valid PASS, FAIL, and quality SKIPPED verdicts (inclu
   assert.match(qs.reason, /12 changed lines/);
 
   const qf = parseVerdict(
-    "# Review: quality\nVerdict: FAIL\nReason: Missing null guard\nFindings:\n- [Important] src/a.mjs:12 — throws on null\nReviewed-Diff: deadbeef\n",
+    `# Review: quality\nVerdict: FAIL\nReason: Missing null guard\nFindings:\n- [Important] src/a.mjs:12 — throws on null\nReviewed-Diff: ${SAMPLE_FP}\n`,
     "quality"
   );
   assert.equal(qf.valid, true);
@@ -201,6 +209,24 @@ test("parseVerdict rejects malformed headers, template placeholders, SKIPPED spe
       "# Review: spec\nVerdict: PASS\nFindings:\n- None.\n",
       "spec",
       /missing Reviewed-Diff/
+    ],
+    [
+      "legacy non-sha256 Reviewed-Diff (HEAD or diffstat)",
+      "# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: 1 file changed, 12 insertions(+)\n",
+      "spec",
+      /invalid Reviewed-Diff format/
+    ],
+    [
+      "short or non-hex sha256 Reviewed-Diff",
+      `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: sha256:${"g".repeat(64)}\n`,
+      "spec",
+      /invalid Reviewed-Diff format/
+    ],
+    [
+      "duplicate Reviewed-Diff lines",
+      `${VALID_SPEC_PASS}Reviewed-Diff: ${SAMPLE_FP}\n`,
+      "spec",
+      /duplicate Reviewed-Diff/
     ]
   ];
 
@@ -266,7 +292,7 @@ test("isCountedDiffPath and parseNumstat exclude tests, docs, and .swarm across 
   assert.equal(parsedNul.lines, 17);
 });
 
-test("measureReviewDiff and checkClose enforce E6 skip thresholds (staged, unstaged, untracked, and custom swarm.config.json)", (t) => {
+test("measureReviewDiff and checkClose enforce E6 skip thresholds against Base Commit (not HEAD)", (t) => {
   assert.deepEqual(DEFAULT_REVIEW_THRESHOLDS, { qualityMinLines: 30, qualityMinFiles: 2 });
 
   const root = initGitRepo(t, {
@@ -275,18 +301,27 @@ test("measureReviewDiff and checkClose enforce E6 skip thresholds (staged, unsta
     "tests/a.test.mjs": "test('a', () => {});\n",
     "README.md": "# Demo\n"
   });
+  const baseSha = git(root, ["rev-parse", "HEAD"]).trim();
 
-  // Modify 2 code files with < 30 total changed lines, plus huge test & doc edits (ignored).
+  const stampVerdicts = ({ quality = "SKIPPED" } = {}) => {
+    const fp = computeReviewFingerprint(root).fingerprint;
+    writeFiles(root, {
+      ".swarm/reviews/spec.md": specPassFor(fp),
+      ".swarm/reviews/quality.md": quality === "PASS" ? qualityPassFor(fp) : qualitySkippedFor(fp)
+    });
+  };
+
+  // Modify 2 code files with < 30 total changed lines, plus huge test & doc edits (ignored for E6 threshold).
   const tenLines = Array.from({ length: 10 }, (_, i) => `export const x${i} = ${i};`).join("\n") + "\n";
   const bigTest = Array.from({ length: 100 }, (_, i) => `// test line ${i}`).join("\n") + "\n";
   writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${baseSha}\`\n`,
     "src/a.mjs": tenLines,
     "src/b.mjs": tenLines,
     "tests/a.test.mjs": bigTest,
-    "README.md": "# Demo\n" + bigTest,
-    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md": VALID_QUALITY_SKIPPED
+    "README.md": "# Demo\n" + bigTest
   });
+  stampVerdicts({ quality: "SKIPPED" });
 
   const smallDiff = measureReviewDiff(root);
   assert.equal(smallDiff.files, 2);
@@ -299,8 +334,9 @@ test("measureReviewDiff and checkClose enforce E6 skip thresholds (staged, unsta
   assert.equal(okSkipped.quality, "SKIPPED");
   assert.equal(okSkipped.qualityRequired, false);
 
-  // Add a 3rd untracked non-test/non-doc file -> files = 3 (> 2) -> SKIPPED above threshold is blocked!
+  // Add a 3rd untracked non-test/non-doc file -> files = 3 (> 2) -> even with fresh fingerprint, SKIPPED above threshold is blocked!
   writeFiles(root, { "src/c.mjs": "export const c = 3;\n" });
+  stampVerdicts({ quality: "SKIPPED" });
   const threeFilesBlock = checkClose(root);
   assert.equal(threeFilesBlock.ok, false);
   assert.equal(threeFilesBlock.qualityRequired, true);
@@ -313,36 +349,44 @@ test("measureReviewDiff and checkClose enforce E6 skip thresholds (staged, unsta
   });
   assert.equal(checkClose(root).ok, true);
 
-  // Exceeding qualityMinLines (>= 30 lines) blocks SKIPPED, while quality = PASS succeeds.
+  // Exceeding qualityMinLines (>= 30 lines) AND committing so HEAD has 0 unstaged diff STILL blocks SKIPPED (threshold vs Base Commit!).
   const thirtyLines = Array.from({ length: 30 }, (_, i) => `export const z${i} = ${i};`).join("\n") + "\n";
   writeFiles(root, { "src/c.mjs": thirtyLines });
+  git(root, ["add", "."]);
+  git(root, ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "commit above threshold"]);
+  assert.equal(git(root, ["diff", "HEAD"]).trim(), "", "working tree vs HEAD is empty after commit");
+  stampVerdicts({ quality: "SKIPPED" });
+
   const overLinesBlock = checkClose(root);
   assert.equal(overLinesBlock.ok, false);
   assert.equal(overLinesBlock.qualityRequired, true);
   assert.match(overLinesBlock.reasons.join("; "), /SKIPPED above threshold/);
 
-  writeFiles(root, { ".swarm/reviews/quality.md": VALID_QUALITY_PASS });
+  stampVerdicts({ quality: "PASS" });
   const passAbove = checkClose(root);
-  assert.equal(passAbove.ok, true);
+  assert.equal(passAbove.ok, true, passAbove.reasons.join("; "));
   assert.equal(passAbove.quality, "PASS");
 });
 
-test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallback, and escaping/unready Source Plan; supports unborn HEAD", (t) => {
-  // Non-git directory: PASS + PASS succeeds, PASS + SKIPPED fails closed.
+test("checkClose blocks missing Base Commit, missing/FAIL verdicts, junctions/hardlinks, and escaping/unready Source Plan; supports unborn HEAD in measureReviewDiff", (t) => {
+  // Non-git directory fails closed even with PASS + PASS because Base Commit cannot be verified.
   const nonGit = makeTempDir(t, {
     ".swarm/reviews/spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md": VALID_QUALITY_SKIPPED
+    ".swarm/reviews/quality.md": VALID_QUALITY_PASS
   });
-  const nonGitSkip = checkClose(nonGit);
-  assert.equal(nonGitSkip.ok, false);
-  assert.equal(nonGitSkip.qualityRequired, true);
-  assert.match(nonGitSkip.reasons.join("; "), /could not be verified via git/);
+  const nonGitRes = checkClose(nonGit);
+  assert.equal(nonGitRes.ok, false);
+  assert.equal(nonGitRes.qualityRequired, true);
+  assert.match(nonGitRes.reasons.join("; "), /Base Commit/);
 
-  writeFiles(nonGit, { ".swarm/reviews/quality.md": VALID_QUALITY_PASS });
-  assert.equal(checkClose(nonGit).ok, true);
+  // Missing verdict files & FAIL verdicts in a git repo with valid Base Commit.
+  const missingRepo = initGitRepo(t, { "src/a.mjs": "export const a = 1;\n" });
+  const mBase = git(missingRepo, ["rev-parse", "HEAD"]).trim();
+  writeFiles(missingRepo, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${mBase}\`\n`
+  });
+  const mFp = computeReviewFingerprint(missingRepo).fingerprint;
 
-  // Missing verdict files & FAIL verdicts.
-  const missingRepo = makeTempDir(t, {});
   const missingRes = checkClose(missingRepo);
   assert.equal(missingRes.ok, false);
   assert.equal(missingRes.spec, null);
@@ -350,8 +394,8 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   assert.equal(missingRes.reasons.length, 2);
 
   writeFiles(missingRepo, {
-    ".swarm/reviews/spec.md": "# Review: spec\nVerdict: FAIL\nReason: Missing criterion 2\nFindings:\n- [Critical] src/a.mjs:1 — missing\nReviewed-Diff: 1234567\n",
-    ".swarm/reviews/quality.md": VALID_QUALITY_PASS
+    ".swarm/reviews/spec.md": `# Review: spec\nVerdict: FAIL\nReason: Missing criterion 2\nFindings:\n- [Critical] src/a.mjs:1 — missing\nReviewed-Diff: ${mFp}\n`,
+    ".swarm/reviews/quality.md": qualityPassFor(mFp)
   });
   const failRes = checkClose(missingRepo);
   assert.equal(failRes.ok, false);
@@ -360,9 +404,8 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
 
   // Direct checkClose coverage for quality: FAIL, malformed -> INVALID, and diffStats override without thresholds.
   writeFiles(missingRepo, {
-    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md":
-      "# Review: quality\nVerdict: FAIL\nReason: Unhandled rejection\nFindings:\n- [Important] src/a.mjs:9 — missing catch\nReviewed-Diff: 1234567\n"
+    ".swarm/reviews/spec.md": specPassFor(mFp),
+    ".swarm/reviews/quality.md": `# Review: quality\nVerdict: FAIL\nReason: Unhandled rejection\nFindings:\n- [Important] src/a.mjs:9 — missing catch\nReviewed-Diff: ${mFp}\n`
   });
   const qualFailRes = checkClose(missingRepo);
   assert.equal(qualFailRes.ok, false);
@@ -371,8 +414,8 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   assert.match(qualFailRes.reasons.join("; "), /\.swarm\/reviews\/quality\.md: verdict is FAIL/);
 
   writeFiles(missingRepo, {
-    ".swarm/reviews/spec.md": "# Review: spec\nVerdict: PASS\nFindings:\n- [Critical] src/a.mjs:1 — contradiction\nReviewed-Diff: 123\n",
-    ".swarm/reviews/quality.md": "# Review: quality\nVerdict: UNKNOWN\nFindings:\n- None.\nReviewed-Diff: 123\n"
+    ".swarm/reviews/spec.md": `# Review: spec\nVerdict: PASS\nFindings:\n- [Critical] src/a.mjs:1 — contradiction\nReviewed-Diff: ${mFp}\n`,
+    ".swarm/reviews/quality.md": `# Review: quality\nVerdict: UNKNOWN\nFindings:\n- None.\nReviewed-Diff: ${mFp}\n`
   });
   const invalidRes = checkClose(missingRepo);
   assert.equal(invalidRes.ok, false);
@@ -380,8 +423,8 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   assert.equal(invalidRes.quality, "INVALID");
 
   writeFiles(missingRepo, {
-    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md": VALID_QUALITY_SKIPPED
+    ".swarm/reviews/spec.md": specPassFor(mFp),
+    ".swarm/reviews/quality.md": qualitySkippedFor(mFp)
   });
   const customStatsRes = checkClose(missingRepo, { diffStats: { qualityRequired: true, lines: 42, files: 1 } });
   assert.equal(customStatsRes.ok, false);
@@ -389,9 +432,15 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   assert.match(customStatsRes.reasons.join("; "), /SKIPPED above threshold \(42 lines across 1/);
 
   // Directory junction (.swarm/reviews -> .swarm/artifacts/fake) and hardlinked verdict files are rejected.
-  const linkRepo = makeTempDir(t, {
-    ".swarm/artifacts/fake/spec.md": VALID_SPEC_PASS,
-    ".swarm/artifacts/fake/quality.md": VALID_QUALITY_PASS
+  const linkRepo = initGitRepo(t, { "src/a.mjs": "export const a = 1;\n" });
+  const lBase = git(linkRepo, ["rev-parse", "HEAD"]).trim();
+  writeFiles(linkRepo, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${lBase}\`\n`
+  });
+  const lFp = computeReviewFingerprint(linkRepo).fingerprint;
+  writeFiles(linkRepo, {
+    ".swarm/artifacts/fake/spec.md": specPassFor(lFp),
+    ".swarm/artifacts/fake/quality.md": qualityPassFor(lFp)
   });
   let createdReviewsJunction = false;
   try {
@@ -409,9 +458,15 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
     assert.match(juncRes.reasons.join("; "), /symlinks\/junctions are not allowed|outside \.swarm\/reviews/);
   }
 
-  const hardlinkRepo = makeTempDir(t, {
-    ".swarm/artifacts/forged-spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md": VALID_QUALITY_PASS
+  const hardlinkRepo = initGitRepo(t, { "src/a.mjs": "export const a = 1;\n" });
+  const hBase = git(hardlinkRepo, ["rev-parse", "HEAD"]).trim();
+  writeFiles(hardlinkRepo, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${hBase}\`\n`
+  });
+  const hFp = computeReviewFingerprint(hardlinkRepo).fingerprint;
+  writeFiles(hardlinkRepo, {
+    ".swarm/artifacts/forged-spec.md": specPassFor(hFp),
+    ".swarm/reviews/quality.md": qualityPassFor(hFp)
   });
   let createdHardlink = false;
   try {
@@ -433,12 +488,18 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(outsideDir, "outside.md"), READY_PLAN);
 
-  const planRepo = makeTempDir(t, {
+  const planRepo = initGitRepo(t, {
     "docs/plans/ready.md": READY_PLAN,
-    "docs/plans/bad.md": "# Plan\n## Objective\nincomplete\n",
-    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md": VALID_QUALITY_PASS,
-    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Source Plan:** `../outside.md`\n"
+    "docs/plans/bad.md": "# Plan\n## Objective\nincomplete\n"
+  });
+  const pBase = git(planRepo, ["rev-parse", "HEAD"]).trim();
+  writeFiles(planRepo, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`../outside.md\`\n- **Base Commit:** \`${pBase}\`\n`
+  });
+  const pFp = computeReviewFingerprint(planRepo).fingerprint;
+  writeFiles(planRepo, {
+    ".swarm/reviews/spec.md": specPassFor(pFp),
+    ".swarm/reviews/quality.md": qualityPassFor(pFp)
   });
   assert.match(checkClose(planRepo).reasons.join("; "), /escapes the repository/);
 
@@ -448,22 +509,33 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
     hasJunction = true;
   } catch {}
   if (hasJunction) {
-    writeFiles(planRepo, { ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/escaped-dir/outside.md`\n" });
+    writeFiles(planRepo, {
+      ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/escaped-dir/outside.md\`\n- **Base Commit:** \`${pBase}\`\n`
+    });
     assert.match(checkClose(planRepo).reasons.join("; "), /escapes the repository/);
+    fs.rmSync(path.join(planRepo, "docs", "escaped-dir"), { recursive: true, force: true });
   }
 
-  writeFiles(planRepo, { ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/bad.md`\n" });
+  writeFiles(planRepo, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/bad.md\`\n- **Base Commit:** \`${pBase}\`\n`
+  });
   assert.match(checkClose(planRepo).reasons.join("; "), /failed check-plan/);
 
-  writeFiles(planRepo, { ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ready.md`\n" });
-  assert.equal(checkClose(planRepo).ok, true);
+  writeFiles(planRepo, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${pBase}\`\n`
+  });
+  const cleanPlanFp = computeReviewFingerprint(planRepo).fingerprint;
+  writeFiles(planRepo, {
+    ".swarm/reviews/spec.md": specPassFor(cleanPlanFp),
+    ".swarm/reviews/quality.md": qualityPassFor(cleanPlanFp)
+  });
+  const readyPlanClose = checkClose(planRepo);
+  assert.equal(readyPlanClose.ok, true, readyPlanClose.reasons.join("; "));
 
-  // Unborn HEAD git repo: staged-then-edited and staged-then-deleted files must not double-count.
+  // Unborn HEAD git repo: staged-then-edited and staged-then-deleted files do not double-count in measureReviewDiff, while checkClose blocks without Base Commit.
   const unborn = makeTempDir(t, {
     "src/only.mjs": "export const x = 1;\nexport const y = 2;\n",
-    "src/temp.mjs": "export const gone = true;\n",
-    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md": VALID_QUALITY_SKIPPED
+    "src/temp.mjs": "export const gone = true;\n"
   });
   git(unborn, ["init", "-q"]);
   git(unborn, ["add", "src/only.mjs", "src/temp.mjs"]);
@@ -472,15 +544,29 @@ test("checkClose blocks missing verdicts, FAIL verdicts, non-git SKIPPED fallbac
   const unbornDiff = measureReviewDiff(unborn);
   assert.equal(unbornDiff.files, 1);
   assert.equal(unbornDiff.lines, 3);
-  assert.equal(checkClose(unborn).ok, true);
+  assert.equal(checkClose(unborn).ok, false);
 });
 
-test("check-close CLI exit codes (0 CLOSE_OK, 2 CLOSE_BLOCKED, 1 usage) and --json contract shape", (t) => {
+test("check-close CLI exit codes (0 CLOSE_OK, 2 CLOSE_BLOCKED, 1 usage), --fingerprint, and --json contract shape", (t) => {
   const root = initGitRepo(t, { "src/app.mjs": "export const ok = true;\n" });
+  const baseSha = git(root, ["rev-parse", "HEAD"]).trim();
   writeFiles(root, {
     "src/app.mjs": "export const ok = 2;\n",
-    ".swarm/reviews/spec.md": VALID_SPEC_PASS,
-    ".swarm/reviews/quality.md": VALID_QUALITY_SKIPPED
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${baseSha}\`\n`
+  });
+
+  const fpOut = runCli(["--repo", root, "--fingerprint"]);
+  assert.equal(fpOut.status, 0, fpOut.stderr);
+  assert.match(fpOut.stdout, /^sha256:[0-9a-f]{64}\n$/);
+  const fp = fpOut.stdout.trim();
+
+  const fpJson = runCli(["--repo", root, "--fingerprint", "--json"]);
+  assert.equal(fpJson.status, 0);
+  assert.equal(JSON.parse(fpJson.stdout).fingerprint, fp);
+
+  writeFiles(root, {
+    ".swarm/reviews/spec.md": specPassFor(fp),
+    ".swarm/reviews/quality.md": qualitySkippedFor(fp)
   });
 
   const okTxt = runCli(["--repo", root]);
@@ -509,8 +595,131 @@ test("check-close CLI exit codes (0 CLOSE_OK, 2 CLOSE_BLOCKED, 1 usage) and --js
   assert.equal(blockedJson.ok, false);
   assert.equal(blockedJson.spec, null);
 
+  fs.rmSync(path.join(root, ".swarm", "SHARED_MEMORY.md"));
+  const noBaseFp = runCli(["--repo", root, "--fingerprint"]);
+  assert.equal(noBaseFp.status, 2);
+  assert.match(noBaseFp.stderr, /Base Commit/);
+
   assert.equal(runCli(["--repo"]).status, 1);
   assert.equal(runCli(["--unknown"]).status, 1);
   assert.equal(runCli(["--repo", path.join(root, "nope")]).status, 1);
   assert.equal(runCli(["--repo", path.join(root, "src", "app.mjs")]).status, 1);
+});
+
+test("repro (2.5 / E14): stale verdicts from a previous run + a new 200-line commit are rejected by check-close and CLOSED hook", async (t) => {
+  const { normalize } = await import("../scripts/lib/normalize.mjs");
+  const { evaluate } = await import("../scripts/lib/policy-core.mjs");
+  const { loadState } = await import("../scripts/lib/state.mjs");
+
+  const root = initGitRepo(t, {
+    "src/app.mjs": "export const v = 1;\n",
+    "docs/plans/ready.md": READY_PLAN
+  });
+  const baseSha = git(root, ["rev-parse", "HEAD"]).trim();
+  const staleFp = `sha256:${"a".repeat(64)}`;
+
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`,
+    ".swarm/reviews/spec.md": `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${staleFp}\n`,
+    ".swarm/reviews/quality.md": `# Review: quality\nVerdict: SKIPPED\nReason: 4 changed lines in 1 file (< 30 lines and <= 2 files)\nFindings:\n- None.\nReviewed-Diff: ${staleFp}\n`,
+    "src/big.mjs": `${Array.from({ length: 200 }, (_, i) => `export const line${i} = ${i};`).join("\n")}\n`
+  });
+  git(root, ["add", "src/big.mjs"]);
+  git(root, ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "new 200-line commit"]);
+
+  const closeRes = checkClose(root);
+  assert.equal(closeRes.ok, false, "checkClose must reject stale verdicts + committed 200-line diff");
+  assert.equal(closeRes.qualityRequired, true, "200-line commit since Base Commit must require quality review");
+  assert.equal(runCli(["--repo", root]).status, 2, "check-close CLI must exit 2 CLOSE_BLOCKED");
+
+  const closeCtx = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "orch-1",
+    toolCall: {
+      name: "write_file",
+      args: {
+        Path: ".swarm/SHARED_MEMORY.md",
+        Content: `- **Status:** \`CLOSED\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+      }
+    }
+  });
+  const hookRes = evaluate(closeCtx, loadState(root, { env: {}, bundleRoot: repoRoot }));
+  assert.equal(hookRes.verdict, "deny", "CLOSED hook must reject stale verdicts + committed 200-line diff");
+});
+
+test("verdict freshness (2.5 / E14): edited-after-review (tracked, untracked, docs), run-2 new Base Commit, EOL normalisation, and .swarm state invariance", (t) => {
+  // Use a repo WITHOUT .swarm in .gitignore to prove .swarm state edits never perturb the fingerprint!
+  const root = makeTempDir(t, {
+    "src/app.mjs": "export const v = 1;\n",
+    "README.md": "# App\n",
+    "docs/plans/ready.md": READY_PLAN
+  });
+  git(root, ["init", "-q"]);
+  git(root, ["add", "."]);
+  git(root, ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "run1 base"]);
+  const run1Base = git(root, ["rev-parse", "HEAD"]).trim();
+  const shortRun1Base = git(root, ["rev-parse", "--short", "HEAD"]).trim();
+
+  // Short Base Commit SHA resolves to the exact same canonical fingerprint as full 40-char SHA.
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${shortRun1Base}\`\n`,
+    "src/app.mjs": "export const v = 2;\n",
+    "src/new-helper.mjs": "export const h = 1;\r\nexport const h2 = 2;\r\n"
+  });
+  const fpCrlf = computeReviewFingerprint(root).fingerprint;
+
+  // EOL normalisation on untracked files: CRLF and LF produce identical fingerprints; .swarm writes do NOT alter fingerprint.
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${run1Base}\`\n| Ledger | Updated |\n`,
+    ".swarm/inbox.md": "[done] code-agent finished\n",
+    "src/new-helper.mjs": "export const h = 1;\nexport const h2 = 2;\n"
+  });
+  const fpLf = computeReviewFingerprint(root).fingerprint;
+  assert.equal(fpLf, fpCrlf, "untracked CRLF/LF normalisation and .swarm state edits must keep identical fingerprint");
+
+  // Matching fingerprint passes checkClose.
+  writeFiles(root, {
+    ".swarm/reviews/spec.md": specPassFor(fpLf),
+    ".swarm/reviews/quality.md": qualitySkippedFor(fpLf)
+  });
+  assert.equal(checkClose(root).ok, true);
+
+  // 1) Edited-after-review on tracked source file -> rejected as STALE.
+  writeFiles(root, { "src/app.mjs": "export const v = 999;\n" });
+  const afterTrackedEdit = checkClose(root);
+  assert.equal(afterTrackedEdit.ok, false);
+  assert.equal(afterTrackedEdit.spec, "STALE");
+  assert.equal(afterTrackedEdit.quality, "STALE");
+  assert.match(afterTrackedEdit.reasons.join("; "), /does not match current diff fingerprint/);
+
+  // Restore tracked file -> passes again.
+  writeFiles(root, { "src/app.mjs": "export const v = 2;\n" });
+  assert.equal(checkClose(root).ok, true);
+
+  // 2) Edited-after-review via new untracked file -> rejected as STALE.
+  writeFiles(root, { "src/sneak.mjs": "export const backdoor = true;\n" });
+  assert.equal(checkClose(root).ok, false);
+  fs.rmSync(path.join(root, "src", "sneak.mjs"));
+  assert.equal(checkClose(root).ok, true);
+
+  // 3) Edited-after-review on docs (README.md) -> rejected as STALE (E14: docs-agent runs before reviews so fingerprint covers docs).
+  writeFiles(root, { "README.md": "# App\nTampered after review.\n" });
+  const afterDocEdit = checkClose(root);
+  assert.equal(afterDocEdit.ok, false);
+  assert.equal(afterDocEdit.spec, "STALE");
+  writeFiles(root, { "README.md": "# App\n" });
+  assert.equal(checkClose(root).ok, true);
+
+  // 4) Run 1 commits and closes; Run 2 starts with new Base Commit -> leftover Run 1 verdicts are rejected even before any Run 2 edits!
+  git(root, ["add", "src/app.mjs", "src/new-helper.mjs"]);
+  git(root, ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "run1 done"]);
+  const run2Base = git(root, ["rev-parse", "HEAD"]).trim();
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${run2Base}\`\n`
+  });
+  const staleInRun2 = checkClose(root);
+  assert.equal(staleInRun2.ok, false);
+  assert.equal(staleInRun2.spec, "STALE");
+  assert.equal(staleInRun2.quality, "STALE");
 });

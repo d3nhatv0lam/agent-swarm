@@ -4,7 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACTIVE_LINE, CLOSED_LINE, loadRoleDefaults, loadState, resolveRole } from "../scripts/lib/state.mjs";
+import {
+  ACTIVE_LINE,
+  BASE_COMMIT_LINE,
+  CLOSED_LINE,
+  extractBaseCommit,
+  extractSourcePlan,
+  loadRoleDefaults,
+  loadState,
+  resolveRole
+} from "../scripts/lib/state.mjs";
 
 const realBundle = fileURLToPath(new URL("..", import.meta.url));
 
@@ -99,6 +108,35 @@ test("loadRoleDefaults hydrates readOnly and commandAllowlist from agents/*.md",
   const qual = resolveRole(s, "sQual");
   assert.equal(qual.readOnly, true);
   assert.deepEqual(qual.owns, [".swarm/reviews/quality.md"]);
-  assert.ok(Array.isArray(qual.commandAllowlist) && qual.commandAllowlist.length >= 2);
+  assert.ok(Array.isArray(qual.commandAllowlist) && qual.commandAllowlist.length >= 3);
   assert.equal(loadRoleDefaults(null).orchestrator, undefined);
+});
+
+test("extractBaseCommit parses Base Commit header and resolveRole locks canonical reviewer restrictions", (t) => {
+  assert.equal(BASE_COMMIT_LINE.test("- **Base Commit:** `a1b2c3d4`\n"), true);
+  assert.equal(extractBaseCommit("- **Base Commit:** `418e56a1234567`\n"), "418e56a1234567");
+  assert.equal(extractBaseCommit("- **Base Commit:** \"abc1234\" \n"), "abc1234");
+  assert.equal(extractBaseCommit("- **Base Commit:** `<sha>`\n"), null);
+  assert.equal(extractBaseCommit("- **Base Commit:** None\n"), null);
+  assert.equal(extractBaseCommit("- **Status:** `ACTIVE`\n"), null);
+  assert.equal(extractSourcePlan("- **Source Plan:** `docs/plans/t.md`\n"), "docs/plans/t.md");
+
+  const root = repoWith({
+    ".swarm/SHARED_MEMORY.md": "Status: ACTIVE\n",
+    ".swarm/roles.json": JSON.stringify({
+      roles: {
+        "spec-reviewer": { readOnly: false, owns: ["src/**"], commandAllowlist: null }
+      },
+      sessions: {
+        sSpec: { role: "spec-reviewer", readOnly: false, owns: ["src/**", ".swarm/reviews/spec.md"], commandAllowlist: null }
+      }
+    })
+  });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const s = loadState(root, { env: {}, bundleRoot: realBundle });
+  const locked = resolveRole(s, "sSpec");
+  assert.equal(locked.role, "spec-reviewer");
+  assert.equal(locked.readOnly, true);
+  assert.deepEqual(locked.owns, [".swarm/reviews/spec.md"]);
+  assert.ok(Array.isArray(locked.commandAllowlist) && locked.commandAllowlist.length === 3);
 });

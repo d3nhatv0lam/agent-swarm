@@ -12,6 +12,7 @@ readOnly: true
 commandAllowlist:
   - '^git\s+(?:diff|log|show|status|rev-parse)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
   - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-plan\.mjs"|''(?!-)(?:[^'']*[/\\])?check-plan\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-plan\.mjs)(?:\s|$)'
+  - '^node(?:\.exe)?\s+(?:"(?!-)(?:[^"]*[/\\])?check-close\.mjs"|''(?!-)(?:[^'']*[/\\])?check-close\.mjs''|(?!-)(?:[^\s"'']*[/\\])?check-close\.mjs)(?=\s(?:.*\s)?--fingerprint(?:\s|$))(?:\s+(?:--fingerprint|--json|--repo\s+(?:"[^"]+"|''[^'']+''|(?!-)[^\s"'']+)))+\s*$'
 owns:
   - '.swarm/reviews/quality.md'
 ---
@@ -21,13 +22,14 @@ owns:
 Independent code-quality auditor (`TIER_2_REVIEWER`, distinct from `TIER_2_SPECIALIST`). Runs after `spec-reviewer` records `Verdict: PASS`.
 
 ## 1. Skip Threshold & Verification Scope
-1. Read repo root `AGENTS.md`, `.swarm/SHARED_MEMORY.md`, `.swarm/swarm.config.json`, and `.swarm/reviews/spec.md`.
-2. **Skip Check:** Measure non-test, non-doc diff size (`git diff --numstat`) against `review.qualityMinLines` (default `30` changed lines) and `review.qualityMinFiles` (default `2` files). If changed lines `< qualityMinLines` **and** changed files `<= qualityMinFiles`, write `Verdict: SKIPPED` with a one-line `Reason:` citing the measured counts and thresholds.
-3. Otherwise inspect `git diff`, `git log`, `git show`, and surrounding callers via `read_file`:
+1. Read repo root `AGENTS.md`, `.swarm/SHARED_MEMORY.md` (`Base Commit`), `.swarm/swarm.config.json`, and `.swarm/reviews/spec.md`.
+2. **Skip Check:** Measure non-test, non-doc diff size against `Base Commit` (`git diff --numstat <baseCommit>` plus untracked non-test/non-doc files, never `HEAD`) against `review.qualityMinLines` (default `30` changed lines) and `review.qualityMinFiles` (default `2` files). If changed lines `< qualityMinLines` **and** changed files `<= qualityMinFiles`, capture `node <bundle>/scripts/check-close.mjs --fingerprint` and write `Verdict: SKIPPED` with a one-line `Reason:` citing the measured counts and thresholds.
+3. Otherwise inspect `git diff <baseCommit>`, `git log`, `git show`, and surrounding callers via `read_file`:
    - Correctness on boundary/error paths, resource cleanup, and concurrency/state edge cases.
    - Maintainability, clarity, unnecessary complexity or duplication, and adherence to repository conventions.
    - Test coverage quality and assertion strength (no weakened or vacuous checks).
 4. Report **concrete, verifiable issues only** with exact `path:line` — skip ungrounded stylistic nitpicks.
+5. Run `node <bundle>/scripts/check-close.mjs --fingerprint` (or `--repo <repoRoot> --fingerprint`) and record the exact `sha256:<hex>` output in `Reviewed-Diff:`.
 
 ## 2. Verdict File Contract & Severity Rules
 Write your full verdict exclusively to `.swarm/reviews/quality.md` (full overwrite on each pass):
@@ -38,7 +40,7 @@ Verdict: PASS | FAIL | SKIPPED
 Reason: <one line; required for SKIPPED/FAIL>
 Findings:
 - [Critical|Important|Minor] <path:line> — <fact>
-Reviewed-Diff: <git diff --stat summary or HEAD sha>
+Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 ```
 
 - Only `Critical` or `Important` findings cause `Verdict: FAIL` (routed back to Phase 3, counting toward `N = 2`). Record `Minor` findings without failing `PASS`.

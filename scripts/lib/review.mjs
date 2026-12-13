@@ -1,14 +1,15 @@
 /**
- * Two-stage review verdict parser, non-test/non-doc diff threshold calculator,
- * and swarm close readiness evaluator (v2.1, E5/E6/E8/E9).
+ * Two-stage review verdict parser, diff fingerprint computer, non-test/non-doc
+ * diff threshold calculator, and swarm close readiness evaluator (v2.1, E5/E6/E8/E9/E14).
  */
 
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { relativeTo, toPosix } from "./glob.mjs";
 import { analyzePlan, resolvePlanPath } from "./plan.mjs";
-import { SOURCE_PLAN_LINE, extractSourcePlan } from "./state.mjs";
+import { BASE_COMMIT_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan } from "./state.mjs";
 
 export const DEFAULT_REVIEW_THRESHOLDS = Object.freeze({
   qualityMinLines: 30,
@@ -16,6 +17,10 @@ export const DEFAULT_REVIEW_THRESHOLDS = Object.freeze({
 });
 
 const VALID_VERDICTS = new Set(["PASS", "FAIL", "SKIPPED"]);
+const FINGERPRINT_RE = /^sha256:[0-9a-f]{64}$/i;
+const COMMIT_SHA_RE = /^[0-9a-f]{7,64}$/i;
+const DUP_BASE_COMMIT_RE = /^[ \t*-]*\**Base\s+Commit\**\s*:/gim;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const PLACEHOLDER_RE = /^<[^>]*>\.?$/;
 const EMPTY_TOKEN_RE = /^(?:none|\(none\)|n\/a|-)\.?$/i;
 const FINDING_RE = /^\[(Critical|Important|Minor)\]\s+(\S.*?)(?:\s*(?:—|–)\s*|\s+(?:--|-)\s+)(\S.*)$/i;
@@ -120,6 +125,7 @@ export function parseVerdict(text, expectedKind = null) {
   let reasonCount = 0;
   let hasFindingsHeader = false;
   let hasDiffHeader = false;
+  let diffCount = 0;
   const findings = [];
   const diffLines = [];
   let mode = "meta";
@@ -176,6 +182,7 @@ export function parseVerdict(text, expectedKind = null) {
     if (dm) {
       mode = "diff";
       hasDiffHeader = true;
+      diffCount++;
       if (dm[1].trim()) diffLines.push(dm[1].trim());
       continue;
     }
@@ -193,6 +200,7 @@ export function parseVerdict(text, expectedKind = null) {
   if (verdictCount === 0) errors.push("missing Verdict line");
   if (verdictCount > 1) errors.push("duplicate Verdict line");
   if (reasonCount > 1) errors.push("duplicate Reason line");
+  if (diffCount > 1) errors.push("duplicate Reviewed-Diff line");
 
   const effectiveKind = expectedKind ?? kind;
   if (effectiveKind === "spec" && verdict === "SKIPPED") {
@@ -208,9 +216,17 @@ export function parseVerdict(text, expectedKind = null) {
     errors.push("missing Findings section");
   }
 
-  const reviewedDiff = diffLines.join(" ").trim() || null;
-  if (!hasDiffHeader || !reviewedDiff || PLACEHOLDER_RE.test(reviewedDiff) || EMPTY_TOKEN_RE.test(reviewedDiff)) {
+  const rawReviewedDiff = diffLines.join(" ").trim() || null;
+  let reviewedDiff = null;
+  if (!hasDiffHeader || !rawReviewedDiff || PLACEHOLDER_RE.test(rawReviewedDiff) || EMPTY_TOKEN_RE.test(rawReviewedDiff)) {
     errors.push("missing Reviewed-Diff value");
+  } else {
+    const cleanedDiff = rawReviewedDiff.replace(/^`([^`]+)`$/, "$1").trim();
+    if (!FINGERPRINT_RE.test(cleanedDiff)) {
+      errors.push('invalid Reviewed-Diff format (expected "sha256:<64-hex>" from check-close.mjs --fingerprint)');
+    } else {
+      reviewedDiff = cleanedDiff.toLowerCase();
+    }
   }
 
   if (
@@ -225,7 +241,7 @@ export function parseVerdict(text, expectedKind = null) {
     verdict,
     reason: hasValidReason ? reason : null,
     findings,
-    reviewedDiff: errors.includes("missing Reviewed-Diff value") ? null : reviewedDiff,
+    reviewedDiff,
     valid: errors.length === 0,
     errors
   };
@@ -300,8 +316,166 @@ function runGit(repoRoot, args, input = undefined) {
     cwd: repoRoot,
     input,
     encoding: "utf8",
-    windowsHide: true
+    windowsHide: true,
+    maxBuffer: GIT_MAX_BUFFER
   });
+}
+
+function isGitToplevel(repoRoot) {
+  const top = runGit(repoRoot, ["rev-parse", "--show-toplevel"]);
+  if (top.status !== 0 || !top.stdout.trim()) return false;
+  try {
+    return relativeTo(fs.realpathSync.native(top.stdout.trim()), fs.realpathSync.native(repoRoot)) === "";
+  } catch {
+    return relativeTo(path.resolve(top.stdout.trim()), path.resolve(repoRoot)) === "";
+  }
+}
+
+function readMemoryText(repoRoot) {
+  try {
+    return fs.readFileSync(path.join(repoRoot, ".swarm", "SHARED_MEMORY.md"), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+export function resolveBaseCommit(repoRoot, rawBase) {
+  if (!rawBase || typeof rawBase !== "string") {
+    return { ok: false, sha: null, error: 'missing Base Commit in .swarm/SHARED_MEMORY.md (record `- **Base Commit:** \`<sha>\``)' };
+  }
+  const trimmed = rawBase.trim();
+  if (!COMMIT_SHA_RE.test(trimmed)) {
+    return {
+      ok: false,
+      sha: null,
+      error: `invalid Base Commit "${trimmed}" (expected immutable hex commit SHA from \`git rev-parse HEAD\`, not a symbolic ref)`
+    };
+  }
+  if (!isGitToplevel(repoRoot)) {
+    return { ok: false, sha: null, error: `cannot verify Base Commit "${trimmed}" (repository is not a git working tree root)` };
+  }
+  const rev = runGit(repoRoot, ["rev-parse", "--verify", "--quiet", `${trimmed}^{commit}`]);
+  const sha = rev.status === 0 ? rev.stdout.trim().toLowerCase() : "";
+  if (!sha || !COMMIT_SHA_RE.test(sha)) {
+    return { ok: false, sha: null, error: `Base Commit "${trimmed}" could not be resolved to a commit in git` };
+  }
+  return { ok: true, sha, error: null };
+}
+
+export function validateBaseCommit(repoRoot, rawBase) {
+  const r = resolveBaseCommit(repoRoot, rawBase);
+  return r.ok ? null : r.error;
+}
+
+function normalizeTextEolBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length === 0) return Buffer.alloc(0);
+  return Buffer.from(buf.toString("latin1").replace(/\r\n/g, "\n"), "latin1");
+}
+
+/**
+ * Computes `sha256:<64-hex>` over the resolved Base Commit, `git diff --binary <base>`
+ * (excluding `.swarm`), and sorted EOL-normalised untracked non-`.swarm` files (E14).
+ */
+export function computeReviewFingerprint(repoRoot, { base = null } = {}) {
+  const root = path.resolve(repoRoot);
+  let rawBase = base;
+  if (rawBase === null || rawBase === undefined) {
+    const mem = readMemoryText(root);
+    if (mem && [...mem.matchAll(DUP_BASE_COMMIT_RE)].length > 1) {
+      return { ok: false, base: null, fingerprint: null, error: "duplicate Base Commit lines in .swarm/SHARED_MEMORY.md" };
+    }
+    rawBase = extractBaseCommit(mem);
+  }
+  const resolved = resolveBaseCommit(root, rawBase);
+  if (!resolved.ok) {
+    return { ok: false, base: null, fingerprint: null, error: resolved.error };
+  }
+
+  const diff = spawnSync(
+    "git",
+    [
+      "-c",
+      "core.quotepath=false",
+      "-c",
+      "color.ui=false",
+      "diff",
+      "--no-ext-diff",
+      "--no-color",
+      "--no-renames",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      "--full-index",
+      "--binary",
+      resolved.sha,
+      "--",
+      ".",
+      ":(exclude).swarm"
+    ],
+    { cwd: root, windowsHide: true, maxBuffer: GIT_MAX_BUFFER }
+  );
+  if (diff.status !== 0 || diff.error) {
+    return { ok: false, base: resolved.sha, fingerprint: null, error: "git diff --binary failed while computing fingerprint" };
+  }
+
+  const untracked = runGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  if (untracked.status !== 0 || untracked.error) {
+    return { ok: false, base: resolved.sha, fingerprint: null, error: "git ls-files failed while computing fingerprint" };
+  }
+
+  const hash = crypto.createHash("sha256");
+  hash.update(`base\0${resolved.sha}\n`);
+  hash.update("diff\0");
+  hash.update(normalizeTextEolBuffer(diff.stdout));
+  hash.update("\n--untracked--\n");
+
+  const untrackedPaths = [];
+  if (untracked.stdout) {
+    for (const rawRel of untracked.stdout.split("\0")) {
+      if (!rawRel) continue;
+      const clean = toPosix(rawRel).replace(/^\.\//, "");
+      if (!clean || clean === ".swarm" || clean.startsWith(".swarm/")) continue;
+      untrackedPaths.push(clean);
+    }
+  }
+  untrackedPaths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  for (const rel of untrackedPaths) {
+    const abs = path.join(root, rel);
+    let lst;
+    try {
+      lst = fs.lstatSync(abs);
+    } catch {
+      return { ok: false, base: resolved.sha, fingerprint: null, error: `cannot stat untracked file "${rel}"` };
+    }
+    if (lst.isSymbolicLink()) {
+      let target = "";
+      try {
+        target = toPosix(fs.readlinkSync(abs));
+      } catch {
+        return { ok: false, base: resolved.sha, fingerprint: null, error: `cannot read untracked symlink "${rel}"` };
+      }
+      hash.update(`symlink\0${rel}\0${target}\0\n`);
+    } else if (lst.isFile()) {
+      let buf;
+      try {
+        buf = fs.readFileSync(abs);
+      } catch {
+        return { ok: false, base: resolved.sha, fingerprint: null, error: `cannot read untracked file "${rel}"` };
+      }
+      const isBin = buf.includes(0);
+      const norm = isBin ? buf : normalizeTextEolBuffer(buf);
+      hash.update(`${isBin ? "bin" : "text"}\0${rel}\0${norm.length}\0`);
+      hash.update(norm);
+      hash.update("\n");
+    }
+  }
+
+  return {
+    ok: true,
+    base: resolved.sha,
+    fingerprint: `sha256:${hash.digest("hex")}`,
+    error: null
+  };
 }
 
 function resolveEmptyTree(repoRoot) {
@@ -325,24 +499,39 @@ function countUntrackedFileLines(absFile) {
 }
 
 /**
- * Measures non-test, non-doc diff size in `repoRoot` via `git diff --numstat`
- * (plus untracked working-tree files unless `base` is explicitly compared as a range)
- * and computes `qualityRequired` against `review.{qualityMinLines,qualityMinFiles}` (E6).
+ * Measures non-test, non-doc diff size in `repoRoot` against `Base Commit` (E14)
+ * via `git diff --numstat` plus untracked working-tree files, and computes
+ * `qualityRequired` against `review.{qualityMinLines,qualityMinFiles}` (E6).
  */
 export function measureReviewDiff(repoRoot, { base = null, config = null } = {}) {
   const thresholds = loadReviewThresholds(repoRoot, config);
-  const top = runGit(repoRoot, ["rev-parse", "--show-toplevel"]);
-  if (top.status !== 0 || !top.stdout.trim()) {
+  if (!isGitToplevel(repoRoot)) {
     return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
   }
-  let sameRoot = false;
-  try {
-    sameRoot = relativeTo(fs.realpathSync.native(top.stdout.trim()), fs.realpathSync.native(repoRoot)) === "";
-  } catch {
-    sameRoot = relativeTo(path.resolve(top.stdout.trim()), path.resolve(repoRoot)) === "";
-  }
-  if (!sameRoot) {
-    return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
+
+  const memText = base === null ? readMemoryText(repoRoot) : null;
+  const hasMemBase = memText !== null && BASE_COMMIT_LINE.test(memText);
+  const effectiveBase = base ?? (hasMemBase ? extractBaseCommit(memText) : null);
+
+  let ref = null;
+  let includeUntracked = true;
+  if (effectiveBase !== null || hasMemBase) {
+    if (effectiveBase && /\.\./.test(effectiveBase)) {
+      ref = effectiveBase;
+      includeUntracked = false;
+    } else {
+      const resolved = resolveBaseCommit(repoRoot, effectiveBase);
+      if (!resolved.ok) {
+        return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
+      }
+      ref = resolved.sha;
+    }
+  } else {
+    const hasHead = runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]).status === 0;
+    ref = hasHead ? "HEAD" : resolveEmptyTree(repoRoot);
+    if (!ref) {
+      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
+    }
   }
 
   const byFile = new Map();
@@ -353,24 +542,13 @@ export function measureReviewDiff(repoRoot, { base = null, config = null } = {})
     }
   };
 
-  if (base) {
-    const diff = runGit(repoRoot, ["diff", "--numstat", "-z", base]);
-    if (diff.status !== 0) {
-      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
-    }
-    mergeStat(diff.stdout);
-  } else {
-    const hasHead = runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]).status === 0;
-    const ref = hasHead ? "HEAD" : resolveEmptyTree(repoRoot);
-    if (!ref) {
-      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
-    }
-    const diff = runGit(repoRoot, ["diff", "--numstat", "-z", ref]);
-    if (diff.status !== 0) {
-      return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
-    }
-    mergeStat(diff.stdout);
+  const diff = runGit(repoRoot, ["diff", "--numstat", "-z", ref]);
+  if (diff.status !== 0) {
+    return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
+  }
+  mergeStat(diff.stdout);
 
+  if (includeUntracked) {
     const untracked = runGit(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z"]);
     if (untracked.status !== 0) {
       return { available: false, files: 0, lines: 0, qualityRequired: true, thresholds };
@@ -519,7 +697,16 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
   const planErr = checkLinkedPlan(root);
   if (planErr) reasons.push(planErr);
 
-  const diff = diffStats ?? measureReviewDiff(root, { base, config });
+  const fp = computeReviewFingerprint(root, { base });
+  if (!fp.ok) {
+    reasons.push(fp.error);
+  }
+
+  const diff =
+    diffStats ??
+    (fp.ok
+      ? measureReviewDiff(root, { base: fp.base, config })
+      : { available: false, files: 0, lines: 0, qualityRequired: true, thresholds: loadReviewThresholds(root, config) });
   const thresholds = diff.thresholds ?? loadReviewThresholds(root, config);
   const qualityRequired = Boolean(diff.qualityRequired);
 
@@ -535,6 +722,12 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
     }
     if (p.valid && p.verdict !== "PASS") {
       reasons.push(`${specFile.rel}: verdict is ${p.verdict}${p.reason ? ` (${p.reason})` : ""}`);
+    }
+    if (fp.ok && p.reviewedDiff && p.reviewedDiff !== fp.fingerprint) {
+      if (p.valid && p.verdict !== "FAIL") specStatus = "STALE";
+      reasons.push(
+        `${specFile.rel}: Reviewed-Diff ${p.reviewedDiff} does not match current diff fingerprint ${fp.fingerprint} (stale or edited after review)`
+      );
     }
   }
 
@@ -560,6 +753,12 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
           );
         }
       }
+    }
+    if (fp.ok && p.reviewedDiff && p.reviewedDiff !== fp.fingerprint) {
+      if (p.valid && p.verdict !== "FAIL") qualityStatus = "STALE";
+      reasons.push(
+        `${qualityFile.rel}: Reviewed-Diff ${p.reviewedDiff} does not match current diff fingerprint ${fp.fingerprint} (stale or edited after review)`
+      );
     }
   }
 

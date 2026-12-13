@@ -1,22 +1,25 @@
 #!/usr/bin/env node
 /**
- * check-close: Phase 4 swarm close gate (v2.1, E8).
- * Usage: node scripts/check-close.mjs [--repo <root>] [--json]
- * Exit: 0 CLOSE_OK · 2 CLOSE_BLOCKED · 1 usage / invalid repo directory.
+ * check-close: Phase 4 swarm close gate & diff fingerprint helper (v2.1, E8/E14).
+ * Usage: node scripts/check-close.mjs [--repo <root>] [--fingerprint] [--json]
+ * Exit: 0 CLOSE_OK / fingerprint printed · 2 CLOSE_BLOCKED / missing Base Commit · 1 usage / invalid repo directory.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkClose } from "./lib/review.mjs";
+import { checkClose, computeReviewFingerprint } from "./lib/review.mjs";
 
 function parseArgs(argv) {
   let repo = null;
   let json = false;
+  let fingerprint = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--json") {
       json = true;
+    } else if (arg === "--fingerprint") {
+      fingerprint = true;
     } else if (arg === "--repo") {
       const next = argv[i + 1];
       if (!next || next.startsWith("--")) return { error: "Missing value for --repo" };
@@ -26,13 +29,13 @@ function parseArgs(argv) {
       return { error: `Unknown argument "${arg}"` };
     }
   }
-  return { repo, json, error: null };
+  return { repo, json, fingerprint, error: null };
 }
 
 export function runCli(argv = process.argv.slice(2), { stdout = process.stdout, stderr = process.stderr } = {}) {
   const parsed = parseArgs(argv);
   if (parsed.error) {
-    stderr.write(`Usage: check-close [--repo <root>] [--json] (${parsed.error})\n`);
+    stderr.write(`Usage: check-close [--repo <root>] [--fingerprint] [--json] (${parsed.error})\n`);
     return 1;
   }
   const repoRoot = path.resolve(parsed.repo ?? process.cwd());
@@ -46,6 +49,18 @@ export function runCli(argv = process.argv.slice(2), { stdout = process.stdout, 
   if (!st.isDirectory()) {
     stderr.write(`[check-close] "${repoRoot}" is not a directory\n`);
     return 1;
+  }
+
+  if (parsed.fingerprint) {
+    const fp = computeReviewFingerprint(repoRoot);
+    if (parsed.json) {
+      stdout.write(`${JSON.stringify(fp, null, 2)}\n`);
+    } else if (fp.ok) {
+      stdout.write(`${fp.fingerprint}\n`);
+    } else {
+      stderr.write(`[check-close] ${fp.error}\n`);
+    }
+    return fp.ok ? 0 : 2;
   }
 
   const result = checkClose(repoRoot);

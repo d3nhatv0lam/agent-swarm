@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLE_ROOT, decide, render } from "../scripts/lib/run-hook.mjs";
+import { computeReviewFingerprint } from "../scripts/lib/review.mjs";
 
 const script = (h) => fileURLToPath(new URL(`../scripts/hook-${h}.mjs`, import.meta.url));
 
@@ -208,59 +209,69 @@ test("activation gate (1.2): table tests per harness payload (agy, claude, codex
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "docs", "plans"), { recursive: true });
   fs.mkdirSync(path.join(root, ".swarm"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".gitignore"), ".swarm/\n");
   fs.writeFileSync(path.join(root, "docs", "plans", "ok.md"), READY_PLAN);
   fs.writeFileSync(path.join(root, "docs", "plans", "bad.md"), "# Plan\n## Objective\nincomplete\n");
+  spawnSync("git", ["init", "-q"], { cwd: root, windowsHide: true });
+  spawnSync("git", ["add", "."], { cwd: root, windowsHide: true });
+  spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "seed"], {
+    cwd: root,
+    windowsHide: true
+  });
+  const baseSha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", windowsHide: true }).stdout.trim();
 
-  const memFor = (plan, status = "ACTIVE") =>
-    `# Swarm Shared Memory\n> Per-repo runtime state at \`.swarm/SHARED_MEMORY.md\`.\n- **Status:** \`${status}\`\n- **Source Plan:** \`${plan}\`\n`;
+  const memFor = (plan, status = "ACTIVE", base = baseSha) =>
+    `# Swarm Shared Memory\n> Per-repo runtime state at \`.swarm/SHARED_MEMORY.md\`.\n- **Status:** \`${status}\`\n- **Source Plan:** \`${plan}\`\n${
+      base ? `- **Base Commit:** \`${base}\`\n` : ""
+    }`;
 
   const writeCases = [
     {
       label: "agy write_file",
       harness: "agy",
-      build: (plan, status) => ({
+      build: (plan, status, base = baseSha) => ({
         hookEventName: "PreToolUse",
         cwd: root,
         workspacePaths: [root],
         conversationId: "c-orch",
-        toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: memFor(plan, status), Overwrite: true } }
+        toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: memFor(plan, status, base), Overwrite: true } }
       })
     },
     {
       label: "agy apply_edits create (JSON string edits)",
       harness: "agy",
-      build: (plan, status) => ({
+      build: (plan, status, base = baseSha) => ({
         hookEventName: "PreToolUse",
         cwd: root,
         workspacePaths: [root],
         conversationId: "c-orch",
         toolCall: {
           name: "mcp_agy-fast_fast_apply_edits",
-          args: { cwd: root, edits: JSON.stringify([{ path: ".swarm/SHARED_MEMORY.md", create: memFor(plan, status), overwrite: true }]) }
+          args: { cwd: root, edits: JSON.stringify([{ path: ".swarm/SHARED_MEMORY.md", create: memFor(plan, status, base), overwrite: true }]) }
         }
       })
     },
     {
       label: "claude Write",
       harness: "claude",
-      build: (plan, status) => ({
+      build: (plan, status, base = baseSha) => ({
         hook_event_name: "PreToolUse",
         cwd: root,
         session_id: "s-orch",
         tool_name: "Write",
-        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", content: memFor(plan, status) }
+        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", content: memFor(plan, status, base) }
       })
     },
     {
       label: "codex apply_patch Add File",
       harness: "codex",
-      build: (plan, status) => ({
+      build: (plan, status, base = baseSha) => ({
         hook_event_name: "PreToolUse",
         cwd: root,
         session_id: "s-orch",
         tool_name: "apply_patch",
         tool_input: {
-          input: `*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n${memFor(plan, status)
+          input: `*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n${memFor(plan, status, base)
             .trimEnd()
             .split("\n")
             .map((l) => `+${l}`)
@@ -271,7 +282,7 @@ test("activation gate (1.2): table tests per harness payload (agy, claude, codex
     {
       label: "codex shell apply_patch Add File",
       harness: "codex",
-      build: (plan, status) => ({
+      build: (plan, status, base = baseSha) => ({
         hook_event_name: "PreToolUse",
         cwd: root,
         session_id: "s-orch",
@@ -279,7 +290,7 @@ test("activation gate (1.2): table tests per harness payload (agy, claude, codex
         tool_input: {
           command: [
             "apply_patch",
-            `*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n${memFor(plan, status)
+            `*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n${memFor(plan, status, base)
               .trimEnd()
               .split("\n")
               .map((l) => `+${l}`)
@@ -300,6 +311,10 @@ test("activation gate (1.2): table tests per harness payload (agy, claude, codex
     const denyBad = decide(c.harness, JSON.stringify(c.build("docs/plans/bad.md", "ACTIVE")), { env: { CLAUDE_PROJECT_DIR: root } });
     assert.equal(denyBad.verdict, "deny", `${c.label} (bad)`);
     assert.match(denyBad.reason, /PLAN_NOT_READY.*run check-plan/, `${c.label} (reason)`);
+
+    const denyNoBase = decide(c.harness, JSON.stringify(c.build("docs/plans/ok.md", "ACTIVE", "")), { env: { CLAUDE_PROJECT_DIR: root } });
+    assert.equal(denyNoBase.verdict, "deny", `${c.label} (missing Base Commit)`);
+    assert.match(denyNoBase.reason, /BASE_COMMIT_REQUIRED/, `${c.label} (missing Base Commit reason)`);
   }
 
   // Edit / partial update payloads across all 3 harnesses (with existing DRAFT memory on disk).
@@ -483,10 +498,18 @@ test("review & close gate (2.4): cross-harness forgery denial and CLOSED via edi
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "docs", "plans"), { recursive: true });
   fs.mkdirSync(path.join(root, ".swarm", "reviews"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".gitignore"), ".swarm/\n");
   fs.writeFileSync(path.join(root, "docs", "plans", "ok.md"), READY_PLAN);
+  spawnSync("git", ["init", "-q"], { cwd: root, windowsHide: true });
+  spawnSync("git", ["add", "."], { cwd: root, windowsHide: true });
+  spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "seed"], {
+    cwd: root,
+    windowsHide: true
+  });
+  const baseSha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", windowsHide: true }).stdout.trim();
   fs.writeFileSync(
     path.join(root, ".swarm", "SHARED_MEMORY.md"),
-    "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/ok.md`\n"
+    `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ok.md\`\n- **Base Commit:** \`${baseSha}\`\n`
   );
   fs.writeFileSync(
     path.join(root, ".swarm", "roles.json"),
@@ -500,8 +523,9 @@ test("review & close gate (2.4): cross-harness forgery denial and CLOSED via edi
     })
   );
 
-  const specPass = "# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: HEAD\n";
-  const qualPass = "# Review: quality\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: HEAD\n";
+  const fp = computeReviewFingerprint(root).fingerprint;
+  const specPass = `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${fp}\n`;
+  const qualPass = `# Review: quality\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${fp}\n`;
 
   // 1) Forged verdict writes by code-agent and Orchestrator denied across all 3 harnesses; matching reviewer passes.
   for (const badSession of ["s-code", "s-orch", "unregistered"]) {
@@ -581,7 +605,10 @@ test("review & close gate (2.4): cross-harness forgery denial and CLOSED via edi
         conversationId: "s-orch",
         toolCall: {
           name: "write_file",
-          args: { Path: ".swarm/SHARED_MEMORY.md", Content: "- **Status:** `CLOSED`\n- **Source Plan:** `docs/plans/ok.md`\n" }
+          args: {
+            Path: ".swarm/SHARED_MEMORY.md",
+            Content: `- **Status:** \`CLOSED\`\n- **Source Plan:** \`docs/plans/ok.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+          }
         }
       }
     ],
@@ -604,7 +631,10 @@ test("review & close gate (2.4): cross-harness forgery denial and CLOSED via edi
         cwd: root,
         session_id: "s-orch",
         tool_name: "Write",
-        tool_input: { file_path: ".swarm/SHARED_MEMORY.md", content: "- **Status:** `CLOSED`\n- **Source Plan:** `docs/plans/ok.md`\n" }
+        tool_input: {
+          file_path: ".swarm/SHARED_MEMORY.md",
+          content: `- **Status:** \`CLOSED\`\n- **Source Plan:** \`docs/plans/ok.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+        }
       }
     ],
     [

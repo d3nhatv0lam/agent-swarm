@@ -190,9 +190,10 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
     assert.equal(agent.subagent, true);
     assert.deepEqual(agent.tools, ["read_file", "write_file", "run_command"]);
     assert.deepEqual(agent.owns, [expectedVerdictFile]);
-    assert.ok(Array.isArray(agent.commandAllowlist) && agent.commandAllowlist.length >= 2);
+    assert.ok(Array.isArray(agent.commandAllowlist) && agent.commandAllowlist.length === 3);
     assert.ok(agent.body.includes(heading), `${name} body must document ${heading}`);
-    assert.ok(agent.body.includes("Reviewed-Diff:"), `${name} body must document verdict contract`);
+    assert.ok(agent.body.includes("Reviewed-Diff: sha256:"), `${name} body must document sha256 Reviewed-Diff contract`);
+    assert.ok(agent.body.includes("check-close.mjs --fingerprint"), `${name} body must document check-close.mjs --fingerprint`);
 
     const state = {
       repoRoot,
@@ -215,7 +216,10 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
       "git rev-parse --short HEAD",
       "node scripts/check-plan.mjs --plan docs/plans/task.md --json",
       'node "C:\\bundle\\scripts\\check-plan.mjs" --plan docs/plans/task.md',
-      "node '/opt/swarm/scripts/check-plan.mjs' --plan docs/plans/task.md"
+      "node '/opt/swarm/scripts/check-plan.mjs' --plan docs/plans/task.md",
+      "node scripts/check-close.mjs --fingerprint",
+      'node "C:\\bundle\\scripts\\check-close.mjs" --repo "D:\\target repo" --fingerprint',
+      "node '/opt/swarm/scripts/check-close.mjs' --fingerprint --repo . --json"
     ]) {
       assert.equal(run(okCmd).verdict, "pass", `${name} should allow "${okCmd}"`);
     }
@@ -238,6 +242,14 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
       "node scripts/evil-check-plan.mjs",
       'node "scripts/evil-check-plan.mjs"',
       "node scripts/check-plan.mjs.bak",
+      "node scripts/check-close.mjs",
+      "node scripts/check-close.mjs --repo .",
+      "node scripts/check-close.mjs --json",
+      'node "--eval=1//check-close.mjs" --fingerprint',
+      "node scripts/evil-check-close.mjs --fingerprint",
+      "node scripts/check-close.mjs.bak --fingerprint",
+      "node scripts/check-close.mjs --fingerprint --evil",
+      "node scripts/check-close.mjs --fingerprint > .swarm/reviews/spec.md",
       "rm -rf src"
     ]) {
       assert.equal(run(badCmd).verdict, "deny", `${name} should deny "${badCmd}"`);

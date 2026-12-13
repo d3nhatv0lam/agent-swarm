@@ -14,16 +14,27 @@ import { loadAgents } from "./agents.mjs";
 export const ACTIVE_LINE = /^[ \t*-]*\**Status\**\s*:\**\s*`?ACTIVE`?(?:\s|$)/m;
 export const CLOSED_LINE = /^[ \t*-]*\**Status\**\s*:\**\s*`?CLOSED`?(?:\s|$)/m;
 export const SOURCE_PLAN_LINE = /^[ \t*-]*\**Source\s+Plan\**\s*:\**\s*(.*?)\s*$/im;
+export const BASE_COMMIT_LINE = /^[ \t*-]*\**Base\s+Commit\**\s*:\**\s*(.*?)\s*$/im;
 
-export function extractSourcePlan(text) {
+const LOCKED_REVIEWER_ROLES = new Set(["spec-reviewer", "quality-reviewer"]);
+
+function extractHeaderField(text, lineRe) {
   if (typeof text !== "string") return null;
-  const m = text.match(SOURCE_PLAN_LINE);
+  const m = text.match(lineRe);
   if (!m) return null;
   const raw = m[1].trim();
   const tick = raw.match(/^`([^`]+)`/);
   const val = (tick ? tick[1] : raw.replace(/^["']|["']$/g, "")).trim();
   if (!val || /^<.*>$/.test(val) || /^(none|n\/a|-)$/i.test(val)) return null;
   return val;
+}
+
+export function extractSourcePlan(text) {
+  return extractHeaderField(text, SOURCE_PLAN_LINE);
+}
+
+export function extractBaseCommit(text) {
+  return extractHeaderField(text, BASE_COMMIT_LINE);
 }
 
 function readText(file) {
@@ -88,6 +99,14 @@ export function resolveRole(state, sessionId) {
   }
   const canonical = roleName ? state.roleDefaults?.[roleName] ?? {} : {};
   const fromRolesMap = roleName ? state.roles?.roles?.[roleName] ?? {} : {};
+  if (roleName && LOCKED_REVIEWER_ROLES.has(roleName) && Object.keys(canonical).length > 0) {
+    return {
+      ...fromRolesMap,
+      ...(bySession ?? {}),
+      ...canonical,
+      role: roleName
+    };
+  }
   return {
     ...canonical,
     ...fromRolesMap,
