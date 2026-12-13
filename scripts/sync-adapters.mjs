@@ -26,6 +26,9 @@ const SLOW_REASONING_MODEL_REGEX = /\b(reasoner|r1|thinking|qwq)\b/i;
 const REVIEWER_TIER = "TIER_2_REVIEWER";
 const SPECIALIST_TIER = "TIER_2_SPECIALIST";
 
+export const GENERIC_MARKER_START = "<!-- agent-swarm:start -->";
+export const GENERIC_MARKER_END = "<!-- agent-swarm:end -->";
+
 function isPlainObject(v) {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
@@ -166,6 +169,86 @@ export function formatTomlMultiline(text) {
   return clean.includes("'''") ? JSON.stringify(clean) : `'''\n${clean}\n'''`;
 }
 
+function findMarkerIndices(text, marker) {
+  const hits = [];
+  let pos = 0;
+  while (pos <= text.length) {
+    const idx = text.indexOf(marker, pos);
+    if (idx === -1) break;
+    hits.push(idx);
+    pos = idx + marker.length;
+  }
+  return hits;
+}
+
+export function mergeMarkedBlock(existing, blockContent) {
+  const cleanBlock = String(blockContent ?? "").replace(/\r\n?/g, "\n").trimEnd();
+  const marked = `${GENERIC_MARKER_START}\n${cleanBlock}\n${GENERIC_MARKER_END}`;
+  if (existing === null || existing === undefined || String(existing).trim() === "") {
+    return `${marked}\n`;
+  }
+  const text = String(existing);
+  const starts = findMarkerIndices(text, GENERIC_MARKER_START);
+  const ends = findMarkerIndices(text, GENERIC_MARKER_END);
+  if (starts.length === 0 && ends.length === 0) {
+    const base = text.replace(/(?:\r?\n)+$/, "");
+    return `${base}\n\n${marked}\n`;
+  }
+  if (starts.length !== 1 || ends.length !== 1 || ends[0] < starts[0]) {
+    throw new Error(
+      `Malformed agent-swarm markers in AGENTS.md (found ${starts.length} start, ${ends.length} end); refusing to overwrite.`
+    );
+  }
+  const before = text.slice(0, starts[0]);
+  const after = text.slice(ends[0] + GENERIC_MARKER_END.length);
+  return `${before}${marked}${after || "\n"}`;
+}
+
+function rewriteBundleScriptRefs(raw, outDir, bundleRoot) {
+  const rewritten = String(raw)
+    .replace(/\r\n?/g, "\n")
+    .replace(/node\s+<bundle>\/scripts\/([\w.-]+\.mjs)\b/g, (_m, script) => hookCommandFor(outDir, script, bundleRoot))
+    .replace(/<bundle>\/scripts\/([\w.-]+\.mjs)\b/g, (_m, script) => bundlePathFor(outDir, `scripts/${script}`, bundleRoot))
+    .replace(/<bundle>\/spec\/([\w.-]+)\b/g, (_m, file) => bundlePathFor(outDir, `spec/${file}`, bundleRoot));
+  return rewritten.endsWith("\n") ? rewritten : `${rewritten}\n`;
+}
+
+export function renderGenericAgentsBlock(outDir, bundleRoot = BUNDLE_ROOT, agents = []) {
+  const tplPath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot);
+  const detectCmd = hookCommandFor(outDir, "detect-presets.mjs", bundleRoot);
+  const checkPlanCmd = hookCommandFor(outDir, "check-plan.mjs", bundleRoot);
+  const runLockedCmd = hookCommandFor(outDir, "run-locked.mjs", bundleRoot);
+  const checkCloseCmd = hookCommandFor(outDir, "check-close.mjs", bundleRoot);
+  const roleList = agents.length
+    ? agents.map((a) => `\`${a.name}\``).join(", ")
+    : "`orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `security-agent`, `ui-agent`, `fast-executor`, `spec-reviewer`, `quality-reviewer`";
+
+  return [
+    "## Agent Swarm (Generic / Tier-2 Best-Effort)",
+    "",
+    "> No runtime hooks are installed in generic mode. Enforce every gate manually via the scripts below.",
+    "",
+    "### Key Files",
+    "- **Plan intake workflow:** `.agent-swarm/plan-intake.md`",
+    `- **Plan template:** \`${tplPath}\``,
+    `- **Role definitions:** \`.agent-swarm/roles/*.md\` (${roleList})`,
+    "",
+    "### Manual Gate Commands",
+    `1. **Detect presets (Phase 0):** \`${detectCmd} --repo . --write\``,
+    `2. **Plan readiness gate (Phase 0, hard gate):** \`${checkPlanCmd} --plan <repo-relative-plan-path> --json\` — must exit \`0\` (\`READY\`) before setting \`Status: ACTIVE\` with \`Source Plan:\` and \`Base Commit:\` in \`.swarm/SHARED_MEMORY.md\`. If \`SUGGEST_SINGLE_AGENT\` is reported, ask the user before starting a swarm.`,
+    `3. **Single-flight heavy builds/tests (Phase 2–3):** \`${runLockedCmd} --wait 120 -- <cmd>\``,
+    `4. **Diff fingerprint for reviews (Phase 2.5):** \`${checkCloseCmd} --repo . --fingerprint\` — \`spec-reviewer\` writes \`.swarm/reviews/spec.md\` first; \`quality-reviewer\` writes \`.swarm/reviews/quality.md\` after spec \`PASS\` (or \`SKIPPED\` below threshold). Both record \`Reviewed-Diff: sha256:<hex>\`.`,
+    `5. **Close gate (Phase 4, hard gate):** \`${checkCloseCmd} --repo . --json\` — must exit \`0\` (\`CLOSE_OK\`) before setting \`Status: CLOSED\`.`,
+    "",
+    "### Five Non-Negotiable Laws",
+    "1. **Single Owner per Lane:** Edit only paths inside your role's `owns` globs; never modify Orchestrator state files or another reviewer's verdict file.",
+    "2. **Read-Only Reviewers:** `spec-reviewer` and `quality-reviewer` are read-only on repository code and own only `.swarm/reviews/spec.md` / `.swarm/reviews/quality.md`.",
+    "3. **Verifiable Proof & Test Integrity:** Report `path/to/file:line`, command, exit code, and proof snippet. Never delete, weaken, or skip existing assertions.",
+    "4. **Hardware & Retry Cap:** Serialize heavy builds/tests with `run-locked.mjs`; stop and escalate after `N = 2` consecutive failed fix attempts.",
+    "5. **No Auto-Deploy:** Never run `git push`, `gh pr merge`, `gh release create`, package publish, or infrastructure deploy without explicit human approval."
+  ].join("\n");
+}
+
 function exportPlanIntakeSkill(outDir, bundleRoot, relSkillsDir, warn) {
   const skillSrc = path.join(bundleRoot, "skills", "plan-intake", "SKILL.md");
   const skillsOut = path.join(outDir, ...relSkillsDir.split("/"));
@@ -254,6 +337,42 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
     };
   }
 
+  if (target === "generic") {
+    const agentsMdPath = path.join(outDir, "AGENTS.md");
+    const existingAgentsMd = fs.existsSync(agentsMdPath) ? fs.readFileSync(agentsMdPath, "utf8") : null;
+    const mergedAgentsMd = mergeMarkedBlock(existingAgentsMd, renderGenericAgentsBlock(outDir, bundleRoot, agents));
+
+    const genericRoot = path.join(outDir, ".agent-swarm");
+    const rolesDir = path.join(genericRoot, "roles");
+    fs.mkdirSync(rolesDir, { recursive: true });
+    for (const agent of agents) {
+      const srcPath = path.join(bundleRoot, "agents", `${agent.name}.md`);
+      const rawRole = fs.existsSync(srcPath)
+        ? fs.readFileSync(srcPath, "utf8")
+        : `---\n${agent.frontmatter}\n---\n\n${agent.body}\n`;
+      fs.writeFileSync(path.join(rolesDir, `${agent.name}.md`), rewriteBundleScriptRefs(rawRole, outDir, bundleRoot), "utf8");
+    }
+
+    const skillSrc = path.join(bundleRoot, "skills", "plan-intake", "SKILL.md");
+    let planIntakeFile = null;
+    if (fs.existsSync(skillSrc)) {
+      planIntakeFile = path.join(genericRoot, "plan-intake.md");
+      fs.writeFileSync(planIntakeFile, renderPlanIntakeSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot), "utf8");
+    } else {
+      warn(`[agent-swarm] Warning: plan-intake skill not found at "${toPosix(skillSrc)}"; skipping .agent-swarm/plan-intake.md export.`);
+    }
+
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(agentsMdPath, mergedAgentsMd, "utf8");
+    return {
+      agentsMd: agentsMdPath,
+      rolesDir,
+      planIntakeFile,
+      note: "Generic target is Tier 2 (best-effort, no hooks): run check-plan.mjs, run-locked.mjs, and check-close.mjs manually.",
+      warnings
+    };
+  }
+
   if (target === "byok") {
     if (!experimental) {
       throw new Error('Target "byok" is gated behind --experimental.');
@@ -281,7 +400,7 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
     return { routingFile: outFile, warnings };
   }
 
-  throw new Error(`Unsupported --target "${target}". Expected: claude | codex${experimental ? " | byok" : ""}`);
+  throw new Error(`Unsupported --target "${target}". Expected: claude | codex | generic${experimental ? " | byok" : ""}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
@@ -293,6 +412,6 @@ if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLTo
   const experimental = args.includes("--experimental");
   const res = exportAdapters({ target, outDir, cheapModel, experimental });
   for (const w of res.warnings ?? []) process.stderr.write(`${w}\n`);
-  process.stdout.write(`Exported ${target} adapter configs to: ${res.agentsDir ?? res.routingFile}\n`);
+  process.stdout.write(`Exported ${target} adapter configs to: ${res.agentsDir ?? res.agentsMd ?? res.routingFile}\n`);
   if (res.note) process.stdout.write(`Note: ${res.note}\n`);
 }

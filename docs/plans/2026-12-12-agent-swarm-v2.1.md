@@ -89,7 +89,7 @@ Live Claude/Codex verification (E2); Mode B mixed-harness runs; hook adapters fo
 - [x] **2.5** (review fix, E14/E15) `Base Commit` gate on activation; `check-close --fingerprint` + fingerprint match in `checkClose`; thresholds vs Base Commit; roles.json self-promotion deny; update both reviewer agents (allowlist `check-close.mjs --fingerprint`, `Reviewed-Diff` format). Tests: stale run-1 verdicts rejected after new commits, edited-after-review rejected, matching fingerprint passes, self-promotion denied. Commit: `fix(review): bind verdicts to diff fingerprint and block reviewer self-assignment`
 - [x] **3.1** `sync-adapters --target claude`: export new agents + `plan-intake` → `.claude/skills/plan-intake/SKILL.md` (rewrite `spec/PLAN.template.md` and `check-plan.mjs` references to the installed bundle path); snapshot tests. Commit: `feat(adapters): export reviewers and plan-intake to Claude`
 - [x] **3.2** `sync-adapters --target codex`: new agents TOML (read-only sandbox for reviewers) + `.agents/skills/plan-intake/SKILL.md`; snapshot tests. Commit: `feat(adapters): export reviewers and plan-intake to Codex`
-- [ ] **3.3** `sync-adapters --target generic` (E11), marker-merge idempotency tests (re-run = no diff; user text outside markers preserved). Commit: `feat(adapters): add generic AGENTS.md target`
+- [x] **3.3** `sync-adapters --target generic` (E11), marker-merge idempotency tests (re-run = no diff; user text outside markers preserved). Commit: `feat(adapters): add generic AGENTS.md target`
 - [ ] **3.4** `scripts/hook-selftest.mjs --harness claude|codex` (enable probe, run scripted tool calls guide, sanitize → `tests/fixtures/<harness>/`); doc-sourced contract fixtures with source/date headers. Commit: `test(adapters): add hook selftest and doc-sourced contracts`
 
 ### Q4 — Spec, docs, pilot
@@ -125,6 +125,6 @@ node scripts/check-close.mjs --repo <pilotRepo>
 
 - [x] Grill-me decisions E1–E13 recorded
 - [x] Plan approved by user
-- [x] Q1 · [x] Q2 · [~] Q3 (3.1, 3.2 done) · [ ] Q4
+- [x] Q1 · [x] Q2 · [~] Q3 (3.1, 3.2, 3.3 done) · [ ] Q4
 
 Commit policy: atomic commit per sub-task after `npm test` passes. Never push.
