@@ -455,3 +455,31 @@ test("TC-07: resolveInstallDest and self-update CLI resolve --target global / lo
     assert.ok(sub.stderr.length > 0, `subprocess stderr ${invalidArgs.join(" ")}`);
   }
 });
+
+test("Windows live-watched destination fallback: promoteBundle succeeds when open fs.watch handles block directory rename", (t) => {
+  const src = makeBundleRepo(t, { withGit: true });
+  const parent = realTempDir(t, "swarm-selfupd-watch-");
+  const watchedDest = path.join(parent, "agent-swarm");
+
+  const initial = promoteBundle({ repoRoot: src, dest: watchedDest, skipTests: true });
+  assert.equal(initial.ok, true, initial.error ?? "");
+  fs.writeFileSync(path.join(watchedDest, "stale-watched-file.txt"), "remove me");
+
+  const rootWatcher = fs.watch(watchedDest);
+  const subWatcher = fs.watch(path.join(watchedDest, "agents"));
+  t.after(() => {
+    rootWatcher.close();
+    subWatcher.close();
+  });
+
+  fs.writeFileSync(path.join(src, "plugin.json"), JSON.stringify({ name: "agent-swarm", version: "2.1.2" }, null, 2));
+  const updated = promoteBundle({ repoRoot: src, dest: watchedDest, skipTests: true });
+  assert.equal(updated.ok, true, updated.error ?? "");
+  assert.equal(updated.version, "2.1.2");
+  assert.equal(fs.existsSync(path.join(watchedDest, "stale-watched-file.txt")), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(watchedDest, "plugin.json"), "utf8")).version, "2.1.2");
+  assert.deepEqual(
+    fs.readdirSync(parent).filter((n) => /\.stage\.|\.prev\./.test(n)),
+    []
+  );
+});

@@ -53,6 +53,49 @@ function renameWithRetry(fromPath, toPath, maxRetries = 3) {
   }
 }
 
+/**
+ * In-place tree sync fallback when Windows holds an active file-watcher handle
+ * (e.g. Antigravity Language Server watching `~/.gemini/config/plugins/agent-swarm`)
+ * that blocks top-level directory `renameSync` with EPERM/EBUSY/EACCES.
+ */
+function syncTreeInPlace(srcDir, dstDir) {
+  fs.mkdirSync(dstDir, { recursive: true });
+  const srcEntries = fs.readdirSync(srcDir, { withFileTypes: true });
+  const srcNames = new Set(srcEntries.map((e) => e.name));
+
+  for (const existing of fs.readdirSync(dstDir, { withFileTypes: true })) {
+    if (!srcNames.has(existing.name)) {
+      fs.rmSync(path.join(dstDir, existing.name), { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    }
+  }
+
+  for (const entry of srcEntries) {
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      try {
+        const dstStat = fs.lstatSync(dstPath);
+        if (!dstStat.isDirectory() || dstStat.isSymbolicLink()) {
+          fs.rmSync(dstPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        }
+      } catch (err) {
+        if (err?.code !== "ENOENT") throw err;
+      }
+      syncTreeInPlace(srcPath, dstPath);
+    } else {
+      try {
+        const dstStat = fs.lstatSync(dstPath);
+        if (dstStat.isDirectory() && !dstStat.isSymbolicLink()) {
+          fs.rmSync(dstPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        }
+      } catch (err) {
+        if (err?.code !== "ENOENT") throw err;
+      }
+      fs.copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
 export function defaultRunTests(repoRoot) {
   const r = spawnSync(process.execPath, ["--test"], {
     cwd: repoRoot,
@@ -336,9 +379,10 @@ export function promoteBundle({
     version = manifests.version;
   }
 
-  // Atomic sibling staging + .prev rollback swap
+  // Atomic sibling staging + .prev rollback swap (with Windows live-watched in-place fallback)
   const destPath = resolved.dest;
   let stageDir = null;
+  let backupDir = null;
   const prevDir = `${destPath}.prev.${process.pid}.${Date.now()}`;
   let movedToPrev = false;
 
@@ -359,32 +403,52 @@ export function promoteBundle({
     };
     fs.writeFileSync(path.join(stageDir, ".installed-meta.json"), `${JSON.stringify(installedMeta, null, 2)}\n`, "utf8");
 
-    let destExists = false;
+    let destStat = null;
     try {
-      fs.lstatSync(destPath);
-      destExists = true;
+      destStat = fs.lstatSync(destPath);
     } catch (err) {
       if (err?.code !== "ENOENT") throw err;
     }
 
-    if (destExists) {
-      renameWithRetry(destPath, prevDir);
-      movedToPrev = true;
-    }
-    try {
-      renameWithRetry(stageDir, destPath);
-    } catch (err) {
-      if (movedToPrev) {
+    let usedInPlaceFallback = false;
+    if (destStat) {
+      try {
+        renameWithRetry(destPath, prevDir);
+        movedToPrev = true;
+      } catch (err) {
+        if (!RETRYABLE_RENAME_CODES.has(err?.code) || !destStat.isDirectory() || destStat.isSymbolicLink()) {
+          throw err;
+        }
+        usedInPlaceFallback = true;
+        backupDir = fs.mkdtempSync(`${destPath}.prev.${process.pid}.`);
+        fs.cpSync(destPath, backupDir, { recursive: true });
         try {
-          renameWithRetry(prevDir, destPath);
-          movedToPrev = false;
-        } catch {}
+          syncTreeInPlace(stageDir, destPath);
+        } catch (syncErr) {
+          try {
+            syncTreeInPlace(backupDir, destPath);
+          } catch {}
+          throw syncErr;
+        }
       }
-      throw err;
     }
-    if (movedToPrev) {
-      fs.rmSync(prevDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
-      movedToPrev = false;
+
+    if (!usedInPlaceFallback) {
+      try {
+        renameWithRetry(stageDir, destPath);
+      } catch (err) {
+        if (movedToPrev) {
+          try {
+            renameWithRetry(prevDir, destPath);
+            movedToPrev = false;
+          } catch {}
+        }
+        throw err;
+      }
+      if (movedToPrev) {
+        fs.rmSync(prevDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        movedToPrev = false;
+      }
     }
 
     return {
@@ -408,10 +472,12 @@ export function promoteBundle({
       testsRan
     });
   } finally {
-    if (stageDir) {
-      try {
-        fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
-      } catch {}
+    for (const tmp of [stageDir, backupDir]) {
+      if (tmp) {
+        try {
+          fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        } catch {}
+      }
     }
   }
 }
