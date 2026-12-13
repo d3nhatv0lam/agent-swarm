@@ -25,8 +25,8 @@ New-Item -ItemType Directory -Path (Join-Path $TargetDir "docs/plans") -Force | 
 $PluginDest = Join-Path $TargetDir ".agents/plugins/agent-swarm"
 New-Item -ItemType Directory -Path $PluginDest -Force | Out-Null
 
-# 1. Copy ONLY the self-contained v2 bundle files (never .git, .swarm, tests, or pilot-task)
-foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "presets", "rules", "scripts", "spec")) {
+# 1. Copy ONLY the self-contained v2.1 bundle files (never .git, .swarm, tests, or pilot-task)
+foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "presets", "rules", "scripts", "spec", "skills")) {
     Copy-Item -Path (Join-Path $BundleRoot $item) -Destination $PluginDest -Recurse
 }
 
@@ -43,35 +43,81 @@ foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "prese
 - **Conventions:** Pure functions in `src/schedule-engine.mjs`; strict input validation at HTTP boundaries in `src/server.mjs`.
 '@ | Set-Content -Path (Join-Path $TargetDir "AGENTS.md") -Encoding UTF8
 
-# 3. Seed repo-specific Task Plan (`docs/plans/2026-12-07-upgrade-v020.md`)
+# 3. Seed repo-specific Task Plan (`docs/plans/2026-12-07-upgrade-v020.md`, conforms to `spec/PLAN.template.md`)
 @'
 # Plan: Upgrade Pilot Course Checker to v0.2.0 & Security/UI Hardening
 
-## 1. Objective & Acceptance Criteria
-- Add 2 pure functions in `src/schedule-engine.mjs`:
-  1. `filterCoursesByDay(courses, day)`: returns courses where `course.day === day` (preserves order; returns `[]` if none/empty).
-  2. `findScheduleConflicts(courses)`: returns `{ first: codeA, second: codeB, day }[]` for distinct overlapping course pairs (reusing `hasPeriodOverlap`).
-- Audit and fix all security vulnerabilities in `src/server.mjs`, UI/console/accessibility defects in `public/index.html`, and sync `README.md` + `CHANGELOG.md` for `v0.2.0`.
+> Status: READY. Validated via `node .agents/plugins/agent-swarm/scripts/check-plan.mjs --plan docs/plans/2026-12-07-upgrade-v020.md --json`.
 
-## 2. Lane Ownership (`0-Worktree` · `workspace: inherit`)
-- `code-agent` (`owns`): `src/**`, `public/**` | (`mustNotTouch`): `tests/**`, `README.md`, `CHANGELOG.md`, `docs/**`.
-- `test-agent` (`owns`): `tests/**` | (`mustNotTouch`): `src/**`, `public/**`, `docs/**`.
-- `security-agent`: `READ_ONLY` (audit `src/server.mjs` & `public/index.html`).
-- `ui-agent`: `READ_ONLY` (inspect `public/index.html`, `0 console errors`, contrast, accessibility).
-- `docs-agent` (`owns`): `README.md`, `CHANGELOG.md` | (`mustNotTouch`): `src/**`, `public/**`, `tests/**`.
-- `fast-executor`: `READ_ONLY` (`run-locked.mjs -- npm run lint` & smoke checks).
+## Objective
 
-## 3. Spec-First Test Matrix (Mandatory for `test-agent`)
+Upgrade Pilot Course Checker to v0.2.0 by adding day-filtering and schedule-conflict helpers in `src/schedule-engine.mjs`, fixing the seeded security, UI/accessibility, and documentation defects, and closing through the v2.1 intake and independent two-stage review gates.
+
+## Acceptance Criteria
+
+- [ ] `filterCoursesByDay` and `findScheduleConflicts` implemented in `src/schedule-engine.mjs`; all `TC-01`..`TC-05` tests plus both existing `hasPeriodOverlap` assertions pass via `run-locked.mjs -- npm test`.
+- [ ] Seeded Reflected XSS and Path Traversal defects in `src/server.mjs` are fixed and covered by tests.
+- [ ] Seeded UI/accessibility defects in `public/index.html` (inline SVG favicon with `0` console errors, high-contrast text, `<label>`, and empty-state feedback) are fixed.
+- [ ] `README.md` (fixing `npm run test:unit` -> `npm test`) and `CHANGELOG.md` (`v0.2.0`) are synced before Phase 2.5 reviews.
+- [ ] `.swarm/reviews/spec.md` (`PASS`) and `.swarm/reviews/quality.md` (`PASS` or valid threshold `SKIPPED`) pass `check-close.mjs --repo . --json` with matching `Reviewed-Diff` fingerprint.
+
+## Scope / Lanes
+
+- `src/**` — `code-agent` (must not touch `tests/**`, `README.md`, `CHANGELOG.md`, `docs/**`)
+- `public/**` — `code-agent` (UI fixes; audited read-only by `ui-agent`)
+- `tests/**` — `test-agent` (must not touch `src/**`, `public/**`, `docs/**`)
+- `README.md`, `CHANGELOG.md` — `docs-agent` (runs before Phase 2.5 reviews; must not touch `src/**`, `public/**`, `tests/**`)
+- `.swarm/reviews/spec.md` — `spec-reviewer` (Phase 2.5 Stage 1, `readOnly: true` on repo)
+- `.swarm/reviews/quality.md` — `quality-reviewer` (Phase 2.5 Stage 2, `readOnly: true` on repo)
+- `READ_ONLY` — `security-agent` (audit `src/server.mjs` & `public/index.html`), `ui-agent` (inspect `public/index.html`), `fast-executor` (`run-locked.mjs -- npm run lint`)
+
+## Contracts
+
+- `export function filterCoursesByDay(courses, day)` — returns a new array of courses with `course.day === day` preserving order; returns `[]` on empty/unmatched input without mutating `courses`.
+- `export function findScheduleConflicts(courses)` — returns `{ first: codeA, second: codeB, day }[]` for distinct overlapping pairs reusing `hasPeriodOverlap` without reverse duplicates.
+- `GET /api/search?code=<val>` — returns `400` JSON/plain-text error without unescaped HTML reflection on invalid codes; static file handler rejects any path escaping `public/`.
+
+## Test Matrix
+
 Keep both existing `hasPeriodOverlap` assertions intact and add:
 - `TC-01`: `filterCoursesByDay` filters matching `day` entries without mutating input array.
 - `TC-02`: `filterCoursesByDay` returns `[]` on empty array or unmatched `day`.
 - `TC-03`: `findScheduleConflicts` detects overlapping pairs on the same day (including boundary `endPeriod === startPeriod`) without duplicate reverse pairs (`A-B` vs `B-A`).
 - `TC-04`: `findScheduleConflicts` returns `[]` for `0` or `1` course, or courses on different days.
+- `TC-05`: `/api/search` rejects `<script>` input without unescaped HTML reflection, and `GET /../package.json` is rejected with `400`/`403`/`404`.
 
-## 4. Verification Commands (`run-locked`)
+## Out of Scope
+
+Database persistence, user authentication, external npm runtime dependencies, and deployment (`git push` / `npm publish`).
+
+## Open Questions
+
+None.
+
+## Verification Commands (`run-locked`)
+
+- `node .agents/plugins/agent-swarm/scripts/check-plan.mjs --plan docs/plans/2026-12-07-upgrade-v020.md --json`
 - `node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- npm run lint`
 - `node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- npm test`
+- `node .agents/plugins/agent-swarm/scripts/check-close.mjs --repo . --json`
 '@ | Set-Content -Path (Join-Path $TargetDir "docs/plans/2026-12-07-upgrade-v020.md") -Encoding UTF8
+
+# 3b. Seed one non-conforming draft plan to verify the Phase 0 intake gate (E4)
+@'
+# Plan: Incomplete Draft (Negative Intake-Gate Case)
+
+## Objective
+
+Add a quick schedule export endpoint.
+
+## Acceptance Criteria
+
+- Works cleanly for common inputs.
+
+## Open Questions
+
+- Should export return CSV or JSON?
+'@ | Set-Content -Path (Join-Path $TargetDir "docs/plans/2026-12-13-incomplete-draft.md") -Encoding UTF8
 
 # 4. Seed application source files (with intentional Security, UI, and Docs defects)
 @'

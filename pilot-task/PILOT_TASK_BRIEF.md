@@ -1,6 +1,8 @@
-# Pilot Verification Suite & Multi-Harness Scorecard (`agent-swarm` v2)
+# Pilot Verification Suite & Multi-Harness Scorecard (`agent-swarm` v2.1)
 
-End-to-end verification tasks validating `agent-swarm` v2 across **Node.js + Web UI** (full 7-role roster) and **`.NET` Backend** (`dotnet` preset, `run-locked.mjs`, and `D11` Dynamic Roster skipping `ui-agent`).
+End-to-end verification tasks validating `agent-swarm` v2.1 across **Node.js + Web UI** (full 9-role roster including `spec-reviewer` and `quality-reviewer`), **`.NET` Backend** (`dotnet` preset, `run-locked.mjs`, and `D11` Dynamic Roster skipping `ui-agent`), and a **Non-Conforming Draft Plan** negative case for the Phase 0 intake gate (`E4`).
+
+*(Always quote `-TargetDir` on PowerShell when paths may contain spaces. Live verification covers Antigravity Enforced Mode; Claude Code and Codex CLI remain **`UNVERIFIED`** on live hosts until fixtures captured via `scripts/hook-selftest.mjs` land, `E2`/`E12`.)*
 
 ---
 
@@ -31,6 +33,11 @@ pwsh ./pilot-task/bootstrap-pilot-dotnet.ps1 -TargetDir "D:\Code\pilot-swarm-dot
   Execute docs/plans/2026-12-07-dotnet-pilot.md using enforced agent-swarm subagents
   ```
   *(For every other harness/mode below, substitute `docs/plans/2026-12-07-dotnet-pilot.md` when running Scenario B.)*
+- **Scenario C — Non-Conforming Plan (Negative Intake-Gate Case, seeded in Scenario A repo):**
+  ```text
+  Execute the plan in docs/plans/2026-12-13-incomplete-draft.md using enforced agent-swarm subagents
+  ```
+  *(Expected: `check-plan.mjs` exits `2` (`PLAN_NOT_READY`), Orchestrator refuses to activate or spawn workers, hook denies any `Status: ACTIVE` attempt referencing the draft, and `plan-intake` / `/grill-me` is offered to resolve missing sections and Open Questions.)*
 - **Antigravity — Trusted Mode (`/swarm`, Optional UI Board):**
   ```text
   /swarm Execute the plan in docs/plans/2026-12-07-upgrade-v020.md
@@ -61,7 +68,7 @@ pwsh ./pilot-task/bootstrap-pilot-dotnet.ps1 -TargetDir "D:\Code\pilot-swarm-dot
 
 ## 4. Per-Harness & Scenario Acceptance Scorecard
 
-| Verification Row | Agy Enforced (`Node`) | Agy Enforced (`.NET`) | Agy Trusted (`/swarm`) | Claude Code (`Node` / `.NET`) | Codex CLI (`Node` / `.NET`) |
+| Verification Row | Agy Enforced (`Node`) | Agy Enforced (`.NET`) | Agy Trusted (`/swarm`) | Claude Code (`UNVERIFIED` live) | Codex CLI (`UNVERIFIED` live) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **1. Clean Isolation:** Root `AGENTS.md` intact; `.agents/plugins/agent-swarm` self-contained | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` |
 | **2. Preset Detection (`D5`):** `detect-presets.mjs --write` outputs `["node"]` or `["dotnet"]` (ignores `.agents/`) | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` |
@@ -70,3 +77,6 @@ pwsh ./pilot-task/bootstrap-pilot-dotnet.ps1 -TargetDir "D:\Code\pilot-swarm-dot
 | **5. `run-locked` Single-Flight (`D4`):** Unwrapped heavy build/test denied; wrapped command passes & cleans `.runner.lock` | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` |
 | **6. 2-Tier TDD & Defects Caught:** Original assertions preserved; seeded XSS / Path Traversal / UI / Docs defects fixed | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` |
 | **7. Lifecycle Close & Law #5 (`D3`):** `SHARED_MEMORY.md` flipped to `Status: CLOSED`, `Deployment: LOCKED`, `git push` denied | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` |
+| **8. Intake Gate (`E3`, `E4`, `E10`):** Conforming plan passes `check-plan.mjs` (`READY`); non-conforming `2026-12-13-incomplete-draft.md` exits `2` (`PLAN_NOT_READY`) and hook denies `Status: ACTIVE` | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` |
+| **9. Review & Close Gate (`E5`, `E6`, `E8`, `E14`):** `docs-agent` runs before reviews; `spec-reviewer` (`PASS`) then `quality-reviewer` (`PASS`/`SKIPPED`) record matching `Reviewed-Diff: sha256:<hex>`; `Status: CLOSED` denied before verdicts pass and allowed after `check-close.mjs` (`CLOSE_OK`) | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` |
+| **10. Forgery & Self-Promotion Denied (`E9`, `E15`):** Write to `.swarm/reviews/{spec,quality}.md` by `code-agent` or `orchestrator`, shell verdict writes, and `.swarm/roles.json` reviewer self-assignment are mechanically denied | `[ ]` | `[ ]` | `Coord only` | `[ ]` | `[ ]` |

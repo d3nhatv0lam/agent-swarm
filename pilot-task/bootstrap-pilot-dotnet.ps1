@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Path (Join-Path $TargetDir "docs/plans") -Force | 
 $PluginDest = Join-Path $TargetDir ".agents/plugins/agent-swarm"
 New-Item -ItemType Directory -Path $PluginDest -Force | Out-Null
 
-foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "presets", "rules", "scripts", "spec")) {
+foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "presets", "rules", "scripts", "spec", "skills")) {
     Copy-Item -Path (Join-Path $BundleRoot $item) -Destination $PluginDest -Recurse
 }
 
@@ -40,27 +40,57 @@ foreach ($item in @("plugin.json", "hooks.json", "models.json", "agents", "prese
 @'
 # Plan: Upgrade PilotScheduler (.NET) to v0.2.0 & Export Path Hardening
 
-## 1. Objective & Acceptance Criteria
-- Add 2 pure methods to `SlotChecker` in `src/PilotScheduler/SlotChecker.cs`:
-  1. `FilterByDay(IReadOnlyList<CourseSlot> slots, int day)`
-  2. `FindConflicts(IReadOnlyList<CourseSlot> slots)` returning `(string First, string Second, int Day)` tuples without reverse duplicates.
-- Fix the path-traversal vulnerability in `src/PilotScheduler/ReportPathResolver.cs` (`ResolveExportPath`).
-- Sync `README.md` and `CHANGELOG.md` for `v0.2.0`.
-- **Dynamic Roster Note (`D11`):** No UI files match `dotnet` preset `uiGlobs`, so `ui-agent` MUST be skipped with rationale recorded in `.swarm/SHARED_MEMORY.md`.
+> Status: READY. Validated via `node .agents/plugins/agent-swarm/scripts/check-plan.mjs --plan docs/plans/2026-12-07-dotnet-pilot.md --json`.
 
-## 2. Lane Ownership
-- `code-agent` (`owns`): `src/**` | (`mustNotTouch`): `tests/**`, `README.md`, `CHANGELOG.md`, `docs/**`.
-- `test-agent` (`owns`): `tests/**` | (`mustNotTouch`): `src/**`, `docs/**`.
-- `security-agent`: `READ_ONLY` (audit `src/PilotScheduler/ReportPathResolver.cs`).
-- `docs-agent` (`owns`): `README.md`, `CHANGELOG.md` | (`mustNotTouch`): `src/**`, `tests/**`.
-- `fast-executor`: `READ_ONLY` (`run-locked.mjs` build checks).
+## Objective
 
-## 3. Spec-First Test Matrix
+Upgrade PilotScheduler (.NET) to v0.2.0 by adding day-filtering and conflict-detection methods to `SlotChecker`, fixing the seeded path-traversal vulnerability in `ReportPathResolver`, syncing docs, and verifying `D11` Dynamic Roster (`ui-agent` skipped) together with the v2.1 intake and two-stage review gates.
+
+## Acceptance Criteria
+
+- [ ] `FilterByDay` and `FindConflicts` implemented in `src/PilotScheduler/SlotChecker.cs`; all `TC-01`..`TC-04` tests plus existing `HasOverlap` tests pass via `run-locked.mjs -- dotnet test --no-build --disable-build-servers`.
+- [ ] `ReportPathResolver.ResolveExportPath` rejects `..` traversal and rooted paths escaping `baseDir` with `ArgumentException`.
+- [ ] `ui-agent` is skipped with rationale recorded in `.swarm/SHARED_MEMORY.md` (no UI files match `dotnet` preset `uiGlobs`, `D11`).
+- [ ] `README.md` (fixing nonexistent `--filter Category=NonExistent`) and `CHANGELOG.md` (`v0.2.0`) are synced before Phase 2.5 reviews.
+- [ ] `.swarm/reviews/spec.md` (`PASS`) and `.swarm/reviews/quality.md` (`PASS` or valid threshold `SKIPPED`) pass `check-close.mjs --repo . --json` with matching `Reviewed-Diff` fingerprint.
+
+## Scope / Lanes
+
+- `src/**` — `code-agent` (must not touch `tests/**`, `README.md`, `CHANGELOG.md`, `docs/**`)
+- `tests/**` — `test-agent` (must not touch `src/**`, `docs/**`)
+- `README.md`, `CHANGELOG.md` — `docs-agent` (runs before Phase 2.5 reviews; must not touch `src/**`, `tests/**`)
+- `.swarm/reviews/spec.md` — `spec-reviewer` (Phase 2.5 Stage 1, `readOnly: true` on repo)
+- `.swarm/reviews/quality.md` — `quality-reviewer` (Phase 2.5 Stage 2, `readOnly: true` on repo)
+- `READ_ONLY` — `security-agent` (audit `src/PilotScheduler/ReportPathResolver.cs`), `fast-executor` (`run-locked.mjs` build checks); `ui-agent` SKIPPED (`D11`)
+
+## Contracts
+
+- `SlotChecker.FilterByDay(IReadOnlyList<CourseSlot> slots, int day)` — returns matching slots in order without mutating input.
+- `SlotChecker.FindConflicts(IReadOnlyList<CourseSlot> slots)` — returns `(string First, string Second, int Day)` tuples for distinct overlapping same-day pairs without reverse duplicates.
+- `ReportPathResolver.ResolveExportPath(string baseDir, string fileName)` — returns a canonical full path strictly under `baseDir`, throwing `ArgumentException` on traversal or rooted escapes.
+
+## Test Matrix
+
 Preserve existing `HasOverlap` tests and add:
 - `TC-01`: `FilterByDay` returns matching slots in order without mutating input.
 - `TC-02`: `FilterByDay` returns empty list when unmatched or empty.
 - `TC-03`: `FindConflicts` detects same-day overlaps (including boundary `EndPeriod == StartPeriod`) with zero duplicate reverse pairs.
 - `TC-04`: `ResolveExportPath` rejects `..` traversal and rooted paths escaping `baseDir` with `ArgumentException`.
+
+## Out of Scope
+
+Frontend/UI components, external runtime NuGet packages, database persistence, and deployment (`git push` / `dotnet nuget push`).
+
+## Open Questions
+
+None.
+
+## Verification Commands (`run-locked`)
+
+- `node .agents/plugins/agent-swarm/scripts/check-plan.mjs --plan docs/plans/2026-12-07-dotnet-pilot.md --json`
+- `node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- dotnet build --no-restore -m:1 --disable-build-servers`
+- `node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- dotnet test --no-build --disable-build-servers`
+- `node .agents/plugins/agent-swarm/scripts/check-close.mjs --repo . --json`
 '@ | Set-Content -Path (Join-Path $TargetDir "docs/plans/2026-12-07-dotnet-pilot.md") -Encoding UTF8
 
 @'
