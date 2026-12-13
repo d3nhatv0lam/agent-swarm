@@ -1,6 +1,6 @@
 # Plan: agent-swarm v2.1 — Plan Intake, Two-Stage Review, Multi-Harness Parity
 
-> Status: **DRAFT — awaiting user approval**. Source: `/grill-me` session 2026-12-10..12 (13 decisions, E1–E13).
+> Status: **COMPLETE (v2.1.0, Antigravity Enforced re-pilot PASS 10/10) — Claude Code / Codex live fixtures UNVERIFIED (E2/E12)** (2026-12-13). Source: `/grill-me` session 2026-12-10..12 (15 decisions, E1–E15).
 > Baseline: `main` @ `418e56a` (v2.0.0, Antigravity pilot PASS). Work branch: `feat/v2.1-review-intake`. Target version: **2.1.0**.
 
 ## 1. Objective & Acceptance Criteria
@@ -8,16 +8,16 @@
 Add a portable pre-plan intake and an independent two-stage review loop (borrowed from mattpocock/skills and obra/superpowers), enforced by the existing runtime layer, and ship them to every supported harness — not only Antigravity.
 
 Done when:
-- [ ] `spec/PLAN.template.md` + `scripts/check-plan.mjs` exist; Orchestrator Phase 0 refuses to start (`PLAN_NOT_READY`) on a non-conforming plan; hook denies writing `Status: ACTIVE` while the referenced plan fails `check-plan` (hooked harnesses).
-- [ ] `check-plan` prints `SUGGEST_SINGLE_AGENT` for small plans (≤ 2 scope files and ≤ 3 acceptance criteria; configurable).
-- [ ] Neutral `plan-intake` skill ships in the bundle and is exported to Claude (`.claude/skills/`), Codex (`.agents/skills/`) and generic targets; on Antigravity it delegates to `/grill-me` when available.
-- [ ] New read-only roles `spec-reviewer` (always) and `quality-reviewer` (skipped below threshold) run after Phase 2, spec first; only Critical/Important findings go back to Phase 3 and count toward `N = 2`.
-- [ ] Verdicts live in `.swarm/reviews/{spec,quality}.md`, writable only by the matching reviewer role (not even Orchestrator).
-- [ ] policy-core denies writing `Status: CLOSED` unless `spec = PASS` and `quality ∈ {PASS, SKIPPED}`; same check available as `node scripts/check-close.mjs` for unhooked modes (`/swarm`, generic).
-- [ ] `models.json` gains `TIER_2_REVIEWER`, mapped to a different model/effort than `TIER_2_SPECIALIST` on every harness; test asserts the difference; user overrides that collide only warn.
-- [ ] `sync-adapters --target generic` writes a marker-delimited block into repo `AGENTS.md` (merge, never overwrite) plus `.agent-swarm/roles/*.md` and `.agent-swarm/plan-intake.md`.
-- [ ] `scripts/hook-selftest.mjs --harness claude|codex` lets third parties capture sanitized fixtures; Claude/Codex contract tests cite official doc samples (source + date). Docs keep them labelled **UNVERIFIED** until a live fixture lands.
-- [ ] `npm test` green on Node 22+, zero runtime deps; Antigravity Enforced re-pilot (Node + .NET) passes the extended scorecard.
+- [x] `spec/PLAN.template.md` + `scripts/check-plan.mjs` exist; Orchestrator Phase 0 refuses to start (`PLAN_NOT_READY`) on a non-conforming plan; hook denies writing `Status: ACTIVE` while the referenced plan fails `check-plan` (hooked harnesses).
+- [x] `check-plan` prints `SUGGEST_SINGLE_AGENT` for small plans (≤ 2 scope files and ≤ 3 acceptance criteria; configurable).
+- [x] Neutral `plan-intake` skill ships in the bundle and is exported to Claude (`.claude/skills/`), Codex (`.agents/skills/`) and generic targets; on Antigravity it delegates to `/grill-me` when available.
+- [x] New read-only roles `spec-reviewer` (always) and `quality-reviewer` (skipped below threshold) run after Phase 2, spec first; only Critical/Important findings go back to Phase 3 and count toward `N = 2`.
+- [x] Verdicts live in `.swarm/reviews/{spec,quality}.md`, writable only by the matching reviewer role (not even Orchestrator).
+- [x] policy-core denies writing `Status: CLOSED` unless `spec = PASS` and `quality ∈ {PASS, SKIPPED}`; same check available as `node scripts/check-close.mjs` for unhooked modes (`/swarm`, generic).
+- [x] `models.json` gains `TIER_2_REVIEWER`, mapped to a different model/effort than `TIER_2_SPECIALIST` on every harness; test asserts the difference; user overrides that collide only warn.
+- [x] `sync-adapters --target generic` writes a marker-delimited block into repo `AGENTS.md` (merge, never overwrite) plus `.agent-swarm/roles/*.md` and `.agent-swarm/plan-intake.md`.
+- [x] `scripts/hook-selftest.mjs --harness claude|codex` lets third parties capture sanitized fixtures; Claude/Codex contract tests cite official doc samples (source + date). Docs keep them labelled **UNVERIFIED** until a live fixture lands.
+- [x] `npm test` green on Node 22+, zero runtime deps; Antigravity Enforced re-pilot (Node + .NET) passes the extended scorecard.
 
 ## 2. Decisions (grill-me)
 
@@ -96,7 +96,7 @@ Live Claude/Codex verification (E2); Mode B mixed-harness runs; hook adapters fo
 - [x] **4.1** Update `SWARM_SPEC.md` (Phase 0 intake gate, new Phase 2.5 Review, Phase 4 close gate), `orchestrator.md`, `TOOL_POLICY.md`, `HARNESS_MATRIX.md` (Tier 1/Tier 2 + per-gate hard/manual table), `SHARED_MEMORY.template.md`. Commit: `docs(spec): add intake and review gates`
 - [x] **4.2** Make pilot plans (`bootstrap-pilot-repo.ps1`, `bootstrap-pilot-dotnet.ps1`) conform to `PLAN.template.md`; add one non-conforming plan case; extend scorecard rows 8–10 (intake gate, review gate, forgery denied). Commit: `test(pilot): extend scenarios for intake and review gates`
 - [x] **4.3** README (flow: plan-intake → check-plan → swarm → reviews → close; per-harness install incl. generic), CHANGELOG 2.1.0, `plugin.json`/`package.json` version. Commit: `docs: add v2.1 guide and changelog`
-- [ ] **4.4** USER-ASSISTED: Antigravity Enforced re-pilot (Node + .NET) on fresh dirs (quote `-TargetDir`); record in `docs/plans/pilot-results-v2.1.md`.
+- [x] **4.4** USER-ASSISTED: Antigravity Enforced re-pilot (Node + .NET + Scenario C negative intake case) PASS 10/10 on fresh dirs (quote `-TargetDir`); recorded in `docs/plans/pilot-results-v2.1.md`.
 
 ## 4. Risks & Open Questions
 
@@ -125,6 +125,6 @@ node scripts/check-close.mjs --repo <pilotRepo>
 
 - [x] Grill-me decisions E1–E13 recorded
 - [x] Plan approved by user
-- [x] Q1 · [x] Q2 · [x] Q3 · [~] Q4 (4.1, 4.2, 4.3 done)
+- [x] Q1 · [x] Q2 · [x] Q3 · [x] Q4 (4.1–4.4 done; Antigravity re-pilot PASS 10/10 — see `docs/plans/pilot-results-v2.1.md`)
 
 Commit policy: atomic commit per sub-task after `npm test` passes. Never push.
