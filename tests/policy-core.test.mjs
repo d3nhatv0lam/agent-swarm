@@ -744,10 +744,9 @@ test("close gate (2.4b): denies Status: CLOSED via edit, full write, deactivatio
     "src/app.mjs": "export const v = 1;\n",
     "docs/plans/ready.md": READY_PLAN_FIXTURE
   });
-  const activeMemory = tpl.replace(
-    "- **Source Plan:** `<e.g. docs/plans/YYYY-MM-DD-task.md>`",
-    `- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\``
-  );
+  const activeMemory = tpl
+    .replace("- **Source Plan:** `<e.g. docs/plans/YYYY-MM-DD-task.md>`", "- **Source Plan:** `docs/plans/ready.md`")
+    .replace("- **Base Commit:** `<git rev-parse HEAD sha>`", `- **Base Commit:** \`${baseSha}\``);
   fs.mkdirSync(path.join(root, ".swarm"), { recursive: true });
   fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), activeMemory);
 

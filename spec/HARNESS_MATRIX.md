@@ -1,42 +1,55 @@
-# Multi-Harness Enforcement Matrix & Mode B Protocol (`HARNESS_MATRIX`)
+# Multi-Harness Enforcement Matrix & Tier Architecture (`HARNESS_MATRIX` v2.1)
 
-This document records what each supported host harness **actually enforces** versus what remains heuristic or pending live payload verification.
+This document records the **Tier 1 / Tier 2 harness architecture (`E1`, `E11`)**, which capabilities are **mechanically enforced by runtime hooks** versus **executed manually via CLI scripts**, and which payload contracts remain **`UNVERIFIED`** pending live host capture (`E2`, `E12`).
 
-## 1. Mode A — Single-Harness Orchestration
+## 1. Harness Tiers & Adapter Matrix (`E1` · `E2` · `E3` · `E7` · `E11` · `E12`)
 
-| Capability / Assumption | Antigravity (**Enforced Mode**: `invoke_subagent`) | Antigravity (**Trusted Mode**: `/swarm`) | Claude Code (`sync-adapters --target claude`) | OpenAI Codex CLI (`sync-adapters --target codex`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Contract Verification Status** | **VERIFIED** (real CLI + Desktop fixtures in `tests/fixtures/agy/`) | **VERIFIED** (`tests/fixtures/agy/desktop-probe-swarm.jsonl`) | **Adapter Unit-Tested; Payload Shape UNVERIFIED on live host** (`PROBE_GUIDE.md`) | **Adapter Unit-Tested; Payload Shape UNVERIFIED on live host** (`PROBE_GUIDE.md`) |
-| **Hook Registration** | Root `hooks.json` → `scripts/hook-agy.mjs` | Coordinator hooked; **worker turns NOT hooked** | `.claude/settings.json` (merged) → `scripts/hook-claude.mjs` | `.codex/hooks.json` (merged, requires `/hooks` trust) → `scripts/hook-codex.mjs` |
-| **Pass-Through Output (`D2`)** | Empty stdout, exit `0` *(Note: `{}` is treated as DENY by Antigravity!)* | N/A on workers | Empty stdout, exit `0` | Empty stdout, exit `0` |
-| **Deny Output** | `{"decision":"deny","reason":"..."}` (exit `0`) | Coordinator only | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"..."}}` | Reason on `stderr`, exit `2` |
-| **Per-Worker Role ID (`D6`)** | `payload.conversationId` matches `invoke_subagent` ID (`Q-A4` verified) | None in worker hook | `payload.agent_id ?? payload.session_id` (`Q-A6` pending live probe; `SWARM_ROLE` fallback ready) | `payload.agent_id ?? payload.session_id` (`Q-A6` pending live probe; `SWARM_ROLE` fallback ready) |
-| **Native Tool / Sandbox Restriction** | `agents/*.md` YAML `tools:` allowlist | Prompt brief only | `.claude/agents/*.md` `tools:` allowlist (`invoke_subagent → Task`) | `.codex/agents/*.toml` `sandbox_mode = "read-only"` on read-only roles |
-| **Model Tier Mapping (`D12`)** | `models.json` → `agy.subagentModel` (`pro` / `flash`) | `models.json` → `agy.swarmPin` (validated via `swarm(models)`) | `models.json` → `claude` | `models.json` → `codex.{model, effort}` |
-| **Single-Flight Lock (`D4`)** | Hard (`run-locked.mjs` + hook routing) | `run-locked.mjs` wrapper (brief-driven) | Hard (`run-locked.mjs` + hook routing) | Hard (`run-locked.mjs` + hook routing once `/hooks` trusted) |
+- **Tier 1 — Full Native Agents, `PreToolUse` Hooks, Reviewers & `plan-intake`:**
+  - **Antigravity** (native plugin bundle; **Enforced Mode** via `invoke_subagent`, plus optional **Trusted Mode** via `/swarm` where Coordinator is hooked and worker turns are unhooked).
+  - **Claude Code** (`node scripts/sync-adapters.mjs --target claude` → `.claude/agents/*.md`, `.claude/skills/plan-intake/SKILL.md`, `.claude/settings.json`). **Unit-tested & doc-contract tested; live host payload `UNVERIFIED` (`E2`, `E12`).**
+  - **OpenAI Codex CLI** (`node scripts/sync-adapters.mjs --target codex` → `.codex/agents/*.toml`, `.agents/skills/plan-intake/SKILL.md`, `.codex/hooks.json`). **Unit-tested & doc-contract tested; live host payload `UNVERIFIED` (`E2`, `E12`).**
+- **Tier 2 — Generic `AGENTS.md` (`node scripts/sync-adapters.mjs --target generic` — Best-Effort, No Hooks):**
+  - Supports Cursor, Gemini CLI, OpenCode, Windsurf, Aider, and any `AGENTS.md`-aware coding agent (`E1`, `E11`).
+  - Merges a `<!-- agent-swarm:start -->…<!-- agent-swarm:end -->` block into repo `AGENTS.md` (never overwriting user content outside markers; idempotent on re-run) and exports `.agent-swarm/roles/*.md` (9 roles) plus `.agent-swarm/plan-intake.md` with rewritten bundle paths. All gates run manually via CLI scripts.
+
+| Capability / Assumption | Antigravity (**Tier 1 — Enforced**: `invoke_subagent`) | Antigravity (**Tier 1 — Trusted**: `/swarm`) | Claude Code (**Tier 1 — `UNVERIFIED`**) | OpenAI Codex CLI (**Tier 1 — `UNVERIFIED`**) | Generic `AGENTS.md` (**Tier 2 — No Hooks**) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Contract Verification Status** | **VERIFIED** (live CLI + Desktop fixtures in `tests/fixtures/agy/`) | **VERIFIED** (`tests/fixtures/agy/desktop-probe-swarm.jsonl`) | **UNIT-TESTED / `UNVERIFIED` on live host** (`tests/fixtures/claude/doc-sourced-contracts.json`; capture via `scripts/hook-selftest.mjs --harness claude`) | **UNIT-TESTED / `UNVERIFIED` on live host** (`tests/fixtures/codex/doc-sourced-contracts.json`; capture via `scripts/hook-selftest.mjs --harness codex`) | **VERIFIED** deterministic marker merge & CLI scripts (no hook protocol assumed) |
+| **Hook Registration** | Root `hooks.json` → `scripts/hook-agy.mjs` | Coordinator hooked; **worker turns NOT hooked** | `.claude/settings.json` (merged) → `scripts/hook-claude.mjs` | `.codex/hooks.json` (merged, requires `/hooks` trust) → `scripts/hook-codex.mjs` | **None** (manual CLI scripts) |
+| **Pass-Through / Deny Wire Format (`D2`)** | Pass: empty stdout (`exit 0`, `{}` = DENY!) · Deny: `{"decision":"deny","reason":"..."}` | Coordinator only | Pass: empty stdout (`exit 0`) · Deny: `hookSpecificOutput.permissionDecision = "deny"` | Pass: empty stdout (`exit 0`) · Deny: reason on `stderr`, `exit 2` | N/A (CLI exit codes `0` / `2` / `1`) |
+| **Per-Worker Session ID (`D6`)** | `payload.conversationId` (root: `rootConversationId`) | None in worker turns | `payload.agent_id ?? payload.session_id` (root: `session_id`; `SWARM_ROLE` fallback) | `payload.agent_id ?? payload.session_id` (root: `session_id`; `SWARM_ROLE` fallback) | N/A |
+| **`plan-intake` Skill (`E3`)** | `skills/plan-intake/SKILL.md` (delegates interview to `/grill-me` when present) | Same as Antigravity Enforced | `.claude/skills/plan-intake/SKILL.md` (bundle paths rewritten) | `.agents/skills/plan-intake/SKILL.md` (bundle paths rewritten) | `.agent-swarm/plan-intake.md` (referenced from `AGENTS.md` marker block) |
+| **Reviewer Roles & Model Diversity (`E5`, `E7`)** | `agents/{spec,quality}-reviewer.md` · `TIER_2_REVIEWER` (`agy.subagentModel`: `flash`, overridable via `roleOverrides` e.g. `inherit`, `R2`) | `agy.swarmPin` distinct from `TIER_2_SPECIALIST` | `.claude/agents/{spec,quality}-reviewer.md` (`TIER_2_REVIEWER` ≠ `TIER_2_SPECIALIST` in `models.json`; tools: `Read, Glob, Grep, Write, Bash`) | `.codex/agents/{spec,quality}_reviewer.toml` (`sandbox_mode = "read-only"`, distinct `TIER_2_REVIEWER` `effort = "high"`) | `.agent-swarm/roles/{spec,quality}-reviewer.md` |
 
 ---
 
-## 2. Mode B — Mixed-Harness Protocol (`D9`)
+## 2. Per-Gate Enforcement Matrix (Hard Hook vs Manual Script)
 
-Mode B allows a human or a single Orchestrator in one harness (e.g., Antigravity or Claude Code) to coordinate specialist workers running in separate terminal sessions across different harnesses (e.g., a Codex CLI `code-agent` alongside an Antigravity `ui-agent`).
+| Gate / Invariant | Antigravity (**Enforced**) | Antigravity (`/swarm` **Trusted**) | Claude Code (**Tier 1** — `UNVERIFIED` live) | Codex CLI (**Tier 1** — `UNVERIFIED` live, after `/hooks`) | Generic `AGENTS.md` (**Tier 2**) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Phase 0 Plan Readiness (`E4`)** | **Hard Hook** (denies `Status: ACTIVE` if `Source Plan` fails `check-plan` or escapes repo) + `check-plan.mjs` | **Hard Hook** on Coordinator `SHARED_MEMORY.md` write + `check-plan.mjs` | **Hard Hook** + `check-plan.mjs` | **Hard Hook** + `check-plan.mjs` | **Manual CLI** (`node <bundle>/scripts/check-plan.mjs --plan <path> --json`, exit `0` / `2`) |
+| **Phase 0 `Base Commit` Pin (`E14`)** | **Hard Hook** (denies `Status: ACTIVE` without immutable hex commit SHA; blocks mid-run mutation) | **Hard Hook** on Coordinator `SHARED_MEMORY.md` write | **Hard Hook** | **Hard Hook** | **Manual CLI** (`check-close.mjs` rejects missing/invalid `Base Commit`) |
+| **Soft Single-Agent Size Gate (`E10`)** | **Soft Advisory** (`SUGGEST_SINGLE_AGENT` → Orchestrator asks user) | **Soft Advisory** | **Soft Advisory** | **Soft Advisory** | **Soft Advisory** (`check-plan.mjs` output) |
+| **Per-Lane `owns` / `mustNotTouch` & `commandAllowlist` (Law #1, #2)** | **Hard Hook** (file tools + symlink/junction realpath; heuristic on shell) + native `tools:` | **Advisory Brief** + Phase-4 `git diff <baseCommit>` audit | **Hard Hook** + `.claude/agents/*.md` `tools:` | **Hard Hook** + `.codex/agents/*.toml` `sandbox_mode = "read-only"` | **Advisory** (`.agent-swarm/roles/*.md` + manual `git diff` audit) |
+| **Single-Flight Build/Test Lock (Law #4)** | **Hard Hook** (denies unwrapped heavy cmds) + **Hard OS Lock** (`run-locked.mjs`) | **Manual Wrapper** + **Hard OS Lock** (`run-locked.mjs`) | **Hard Hook** + **Hard OS Lock** | **Hard Hook** + **Hard OS Lock** | **Manual Wrapper** + **Hard OS Lock** (`run-locked.mjs`) |
+| **Review Verdict Anti-Forgery (`E9`)** | **Hard Hook 24/7** (`.swarm/reviews/{spec,quality}.md` locked to matching reviewer; shell writes & symlinks/hardlinks rejected) | Coordinator blocked by hook; `/swarm` workers unhooked (post-hoc audit) | **Hard Hook 24/7** | **Hard Hook 24/7** *(Note: Codex `read-only` sandbox may require write approval or returning verdict artifact if live sandbox blocks `.swarm/reviews/*`, `R3`)* | **Advisory** (`AGENTS.md` + `check-close.mjs` anti-symlink/hardlink check) |
+| **Reviewer No-Self-Promotion (`E15`)** | **Hard Hook 24/7** on caller (`sessionId`/`rootSessionId`), dual writer+reviewer role, active session deletion/mutation, & shell writes *(best-effort residual risk: Orchestrator registering an unrelated fresh worker UUID as reviewer)* | Coordinator blocked from self-assignment; `/swarm` workers unhooked | **Hard Hook 24/7** *(same residual UUID risk)* | **Hard Hook 24/7** *(same residual UUID risk)* | **Best-Effort Advisory** (no session hook) |
+| **Phase 2.5/4 Diff Fingerprint & Close Gate (`E8`, `E14`)** | **Hard Hook** (denies `Status: CLOSED` / deactivation unless `checkClose`, `Base Commit` E6 thresholds, & `sha256` diff/staged/untracked fingerprint pass) + `check-close.mjs` | **Hard Hook** on Coordinator `SHARED_MEMORY.md` write + `check-close.mjs` | **Hard Hook** + `check-close.mjs` | **Hard Hook** + `check-close.mjs` | **Manual CLI** (`node <bundle>/scripts/check-close.mjs --repo . --fingerprint` & `--json`, exit `0` / `2`) |
+| **Law #5 Human Release Gate (`git push`, publish, deploy)** | **Hard Hook 24/7** (even when idle) | **Hard Hook** on Coordinator; **Advisory** on `/swarm` workers | **Hard Hook 24/7** | **Hard Hook 24/7** | **Advisory** (`AGENTS.md` Law #5) |
 
-### Invariants
-1. **Single Orchestrator:** Exactly **one** Orchestrator owns `.swarm/SHARED_MEMORY.md`, `.swarm/roles.json`, and `.swarm/swarm.config.json` for the duration of the run.
-2. **Role Identification via Environment (`SWARM_ROLE`):**
-   - Launch each external worker process with `SWARM_ROLE=<role-name>` set in its environment (e.g., `SWARM_ROLE=code-agent` or `$env:SWARM_ROLE = "test-agent"`).
-   - Define lane globs under the `roles` key of `.swarm/roles.json`:
-     ```json
-     {
-       "sessions": {},
-       "roles": {
-         "code-agent": { "owns": ["src/**"], "mustNotTouch": ["tests/**", "docs/**"] },
-         "test-agent": { "owns": ["tests/**"], "mustNotTouch": ["src/**"] }
-       }
-     }
-     ```
-   - `resolveRole()` automatically merges `agents/<role>.md` defaults + `roles.json.roles[SWARM_ROLE]`.
-3. **Append-Only Coordination Log (`.swarm/inbox.md`):**
-   - Every worker reads its assignment and `Spec-First Test Matrix` from `.swarm/SHARED_MEMORY.md` and appends `[done]` or `[escalate]` blocks to `.swarm/inbox.md` (explicitly whitelisted across all lanes).
-4. **Cross-Harness Hardware Serialization:**
-   - Every heavy build/test command in any harness runs through `node <bundle>/scripts/run-locked.mjs --wait 120 -- <cmd>`, sharing `<repoRoot>/.swarm/.runner.lock` via OS-level PID liveness checks.
+---
+
+## 3. Live Payload Self-Test (`E12`) & Mode B Protocol (`D9`)
+
+### Capturing Live Claude / Codex Fixtures (`scripts/hook-selftest.mjs`)
+Contributors with Claude Code or Codex CLI access can verify and capture sanitized live hook fixtures without exposing local paths or credentials:
+1. `node scripts/hook-selftest.mjs --harness claude|codex --repo <dir> --action enable` (backs up existing hook config, installs `hook-probe.mjs`, and prints the 4-step scripted tool-call prompt).
+2. Run the 4 scripted tool calls in a fresh session (on Codex CLI, run `/hooks` first to approve `.codex/hooks.json`).
+3. `node scripts/hook-selftest.mjs --harness claude|codex --repo <dir> --action sanitize` (redacts `<REPO>`, `<HOME>`, tokens/keys, `pid`/`ppid`, and non-whitelisted env into `tests/fixtures/<harness>/`).
+4. `node scripts/hook-selftest.mjs --harness claude|codex --repo <dir> --action restore` (restores original hook config). Keep Claude/Codex labelled **`UNVERIFIED`** until a live fixture is committed and asserted in `tests/`.
+
+### Mode B — Mixed-Harness Protocol (`D9`)
+*(Unchanged from v2.0; out of scope for v2.1 live verification.)*
+1. **Single Orchestrator:** Exactly **one** Orchestrator owns `.swarm/SHARED_MEMORY.md`, `.swarm/roles.json`, and `.swarm/swarm.config.json`.
+2. **Role Identification via `SWARM_ROLE`:** Launch external worker terminals with `SWARM_ROLE=<role-name>` and lane globs under `roles.<role>` in `.swarm/roles.json` (`resolveRole()` locks canonical `readOnly`, `owns`, and `commandAllowlist` on reviewer roles, and `policy-core` denies `SWARM_ROLE` writer/reviewer conflicts).
+3. **Coordination & Serialization:** Workers read `.swarm/SHARED_MEMORY.md`, append `[done]` / `[escalate]` reports to `.swarm/inbox.md`, and wrap heavy builds/tests in `node <bundle>/scripts/run-locked.mjs --wait 120 -- <cmd>`.
