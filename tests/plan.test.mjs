@@ -351,3 +351,21 @@ test("TC-03: analyzePlan and check-plan accept (roles.json owns) overrides and p
   assert.deepEqual(dogfoodJson.missing, []);
   assert.equal(dogfoodJson.openQuestions, 0);
 });
+
+test("skills/agent-swarm/SKILL.md exposes /agent-swarm workflow with valid frontmatter and zero hardcoded model names", () => {
+  const skillPath = path.join(repoRoot, "skills", "agent-swarm", "SKILL.md");
+  const raw = fs.readFileSync(skillPath, "utf8");
+  const fm = raw.match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]*)$/);
+  assert.ok(fm, "skills/agent-swarm/SKILL.md must start with YAML frontmatter");
+  assert.match(fm[1], /^name:\s*agent-swarm$/m);
+  assert.match(fm[1], /^description:\s*.+/m);
+  assert.match(fm[2], /check-plan\.mjs/);
+  assert.match(fm[2], /run-locked\.mjs/);
+  assert.match(fm[2], /check-close\.mjs/);
+  assert.match(fm[2], /plan-intake/);
+  assert.doesNotMatch(
+    raw,
+    /\b(gemini-\d[\w-]*|claude-(?:opus|sonnet|haiku)[\w-]*|opus|sonnet|haiku|gpt-\d[\w.-]*|o[134]-mini|deepseek-[\w-]+|kimi-[\w-]+)\b/i,
+    "skills/agent-swarm/SKILL.md must not hardcode model names"
+  );
+});
