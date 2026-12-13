@@ -90,7 +90,7 @@ Live Claude/Codex verification (E2); Mode B mixed-harness runs; hook adapters fo
 - [x] **3.1** `sync-adapters --target claude`: export new agents + `plan-intake` → `.claude/skills/plan-intake/SKILL.md` (rewrite `spec/PLAN.template.md` and `check-plan.mjs` references to the installed bundle path); snapshot tests. Commit: `feat(adapters): export reviewers and plan-intake to Claude`
 - [x] **3.2** `sync-adapters --target codex`: new agents TOML (read-only sandbox for reviewers) + `.agents/skills/plan-intake/SKILL.md`; snapshot tests. Commit: `feat(adapters): export reviewers and plan-intake to Codex`
 - [x] **3.3** `sync-adapters --target generic` (E11), marker-merge idempotency tests (re-run = no diff; user text outside markers preserved). Commit: `feat(adapters): add generic AGENTS.md target`
-- [ ] **3.4** `scripts/hook-selftest.mjs --harness claude|codex` (enable probe, run scripted tool calls guide, sanitize → `tests/fixtures/<harness>/`); doc-sourced contract fixtures with source/date headers. Commit: `test(adapters): add hook selftest and doc-sourced contracts`
+- [x] **3.4** `scripts/hook-selftest.mjs --harness claude|codex` (enable probe, run scripted tool calls guide, sanitize → `tests/fixtures/<harness>/`); doc-sourced contract fixtures with source/date headers. Commit: `test(adapters): add hook selftest and doc-sourced contracts`
 
 ### Q4 — Spec, docs, pilot
 - [ ] **4.1** Update `SWARM_SPEC.md` (Phase 0 intake gate, new Phase 2.5 Review, Phase 4 close gate), `orchestrator.md`, `TOOL_POLICY.md`, `HARNESS_MATRIX.md` (Tier 1/Tier 2 + per-gate hard/manual table), `SHARED_MEMORY.template.md`. Commit: `docs(spec): add intake and review gates`
@@ -125,6 +125,6 @@ node scripts/check-close.mjs --repo <pilotRepo>
 
 - [x] Grill-me decisions E1–E13 recorded
 - [x] Plan approved by user
-- [x] Q1 · [x] Q2 · [~] Q3 (3.1, 3.2, 3.3 done) · [ ] Q4
+- [x] Q1 · [x] Q2 · [x] Q3 · [ ] Q4
 
 Commit policy: atomic commit per sub-task after `npm test` passes. Never push.

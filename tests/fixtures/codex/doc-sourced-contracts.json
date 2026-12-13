@@ -1,0 +1,177 @@
+{
+  "harness": "codex",
+  "status": "UNVERIFIED",
+  "source": "https://developers.openai.com/codex/hooks",
+  "docDate": "2026-12-12",
+  "note": "Doc-sourced sample payloads modeled on the official OpenAI Codex CLI Hooks reference. UNVERIFIED until a live fixture captured with `scripts/hook-selftest.mjs --harness codex` lands.",
+  "samples": [
+    {
+      "id": "session-start",
+      "description": "SessionStart event passes through untouched",
+      "payload": {
+        "session_id": "codex-root-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "SessionStart"
+      },
+      "expectNormalize": {
+        "event": "SessionStart",
+        "sessionId": "codex-root-001",
+        "rootSessionId": "codex-root-001",
+        "commands": [],
+        "editPaths": []
+      },
+      "expectVerdict": "pass"
+    },
+    {
+      "id": "shell-argv-pass",
+      "description": "PreToolUse shell argv command running git status passes",
+      "payload": {
+        "session_id": "codex-root-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "shell",
+        "tool_input": {
+          "command": ["bash", "-lc", "git status --short"]
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "codex-root-001",
+        "toolName": "shell",
+        "commands": ["bash -lc git status --short"],
+        "editPaths": []
+      },
+      "expectVerdict": "pass"
+    },
+    {
+      "id": "exec-command-law5-deny",
+      "description": "PreToolUse exec_command running git push is denied under Law #5",
+      "payload": {
+        "session_id": "codex-root-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "exec_command",
+        "tool_input": {
+          "command": "git push origin main"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "toolName": "exec_command",
+        "commands": ["git push origin main"]
+      },
+      "expectVerdict": "deny",
+      "expectReasonMatch": "Law #5"
+    },
+    {
+      "id": "reviewer-disallowed-cmd-deny",
+      "description": "PreToolUse Bash by spec-reviewer running npm test is denied by commandAllowlist",
+      "payload": {
+        "session_id": "codex-root-001",
+        "agent_id": "codex-spec-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm test"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "codex-spec-001",
+        "rootSessionId": "codex-root-001",
+        "toolName": "Bash",
+        "commands": ["npm test"]
+      },
+      "expectVerdict": "deny",
+      "expectReasonMatch": "commandAllowlist"
+    },
+    {
+      "id": "apply-patch-in-lane-pass",
+      "description": "PreToolUse apply_patch by code-agent on src/app.js passes",
+      "payload": {
+        "session_id": "codex-root-001",
+        "agent_id": "codex-code-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "apply_patch",
+        "tool_input": {
+          "input": "*** Begin Patch\n*** Update File: src/app.js\n@@\n-const v = 1;\n+const v = 2;\n*** End Patch"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "codex-code-001",
+        "toolName": "apply_patch",
+        "commands": [],
+        "editRelPaths": ["src/app.js"]
+      },
+      "expectVerdict": "pass"
+    },
+    {
+      "id": "apply-patch-review-forgery-deny",
+      "description": "PreToolUse apply_patch by code-agent targeting .swarm/reviews/spec.md is denied as forgery",
+      "payload": {
+        "session_id": "codex-root-001",
+        "agent_id": "codex-code-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "apply_patch",
+        "tool_input": {
+          "input": "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n*** End Patch"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "codex-code-001",
+        "toolName": "apply_patch",
+        "editRelPaths": [".swarm/reviews/spec.md"]
+      },
+      "expectVerdict": "deny",
+      "expectReasonMatch": "spec-reviewer"
+    },
+    {
+      "id": "shell-direct-apply-patch-reviewer-pass",
+      "description": "PreToolUse shell direct apply_patch argv by spec-reviewer on .swarm/reviews/spec.md passes",
+      "payload": {
+        "session_id": "codex-root-001",
+        "agent_id": "codex-spec-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "shell",
+        "tool_input": {
+          "command": [
+            "apply_patch",
+            "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n*** End Patch"
+          ]
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "codex-spec-001",
+        "toolName": "shell",
+        "commands": [],
+        "editRelPaths": [".swarm/reviews/spec.md"]
+      },
+      "expectVerdict": "pass"
+    },
+    {
+      "id": "post-tool-use-pass",
+      "description": "PostToolUse passes through without evaluating PreToolUse gates",
+      "payload": {
+        "session_id": "codex-root-001",
+        "cwd": "<REPO>",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "shell",
+        "tool_input": {
+          "command": ["bash", "-lc", "git push origin main"]
+        }
+      },
+      "expectNormalize": {
+        "event": "PostToolUse",
+        "toolName": "shell"
+      },
+      "expectVerdict": "pass"
+    }
+  ]
+}

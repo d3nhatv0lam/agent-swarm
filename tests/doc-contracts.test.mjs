@@ -1,0 +1,118 @@
+// Doc-sourced contract tests for Claude Code & Codex CLI (v2.1, E2/E12).
+// Fixtures are explicitly labelled UNVERIFIED until live fixtures captured via
+// `scripts/hook-selftest.mjs --harness claude|codex` land in tests/fixtures/<harness>/.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { normalize } from "../scripts/lib/normalize.mjs";
+import { decide, render } from "../scripts/lib/run-hook.mjs";
+import { relativeTo } from "../scripts/lib/glob.mjs";
+
+const FIXTURES = [
+  { harness: "claude", url: new URL("./fixtures/claude/doc-sourced-contracts.json", import.meta.url), expectedHost: "docs.anthropic.com" },
+  { harness: "codex", url: new URL("./fixtures/codex/doc-sourced-contracts.json", import.meta.url), expectedHost: "developers.openai.com" }
+];
+
+function hydrateTokens(value, repoRoot) {
+  if (typeof value === "string") {
+    return value.replaceAll("<REPO>", repoRoot);
+  }
+  if (Array.isArray(value)) return value.map((v) => hydrateTokens(v, repoRoot));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, hydrateTokens(v, repoRoot)]));
+  }
+  return value;
+}
+
+function activeContractRepo(t, harness) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), `swarm-doc-${harness}-`));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, ".swarm"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), "- **Status:** `ACTIVE`\n", "utf8");
+  const prefix = harness === "claude" ? "claude" : "codex";
+  fs.writeFileSync(
+    path.join(root, ".swarm", "roles.json"),
+    JSON.stringify({
+      sessions: {
+        [`${prefix}-code-001`]: { role: "code-agent", owns: ["src/**"] },
+        [`${prefix}-spec-001`]: { role: "spec-reviewer" }
+      }
+    }),
+    "utf8"
+  );
+  return root;
+}
+
+for (const { harness, url, expectedHost } of FIXTURES) {
+  test(`${harness}: doc-sourced fixture carries UNVERIFIED label, official source URL, and date header`, () => {
+    const doc = JSON.parse(fs.readFileSync(url, "utf8"));
+    assert.equal(doc.harness, harness);
+    assert.equal(doc.status, "UNVERIFIED", `${harness} fixture must stay UNVERIFIED until live probe lands`);
+    assert.match(doc.source, new RegExp(`^https://${expectedHost.replace(/\./g, "\\.")}/`));
+    assert.match(doc.docDate, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(doc.note, /UNVERIFIED/);
+    assert.match(doc.note, /hook-selftest\.mjs/);
+    assert.ok(Array.isArray(doc.samples) && doc.samples.length >= 6);
+  });
+
+  test(`${harness}: doc-sourced contract samples pass normalize, decide, and harness render`, (t) => {
+    const doc = JSON.parse(fs.readFileSync(url, "utf8"));
+    const repoRoot = activeContractRepo(t, harness);
+
+    for (const sample of doc.samples) {
+      const payload = hydrateTokens(sample.payload, repoRoot);
+      const env = { CLAUDE_PROJECT_DIR: "", ...hydrateTokens(sample.env ?? {}, repoRoot) };
+
+      const ctx = normalize(harness, payload, env);
+      assert.equal(ctx.harness, harness, sample.id);
+      if (sample.expectNormalize.event !== undefined) {
+        assert.equal(ctx.event, sample.expectNormalize.event, sample.id);
+      }
+      if (sample.expectNormalize.sessionId !== undefined) {
+        assert.equal(ctx.sessionId, sample.expectNormalize.sessionId, sample.id);
+      }
+      if (sample.expectNormalize.rootSessionId !== undefined) {
+        assert.equal(ctx.rootSessionId, sample.expectNormalize.rootSessionId, sample.id);
+      }
+      if (sample.expectNormalize.toolName !== undefined) {
+        assert.equal(ctx.toolName, sample.expectNormalize.toolName, sample.id);
+      }
+      if (sample.expectNormalize.commands !== undefined) {
+        assert.deepEqual(ctx.commands, sample.expectNormalize.commands, sample.id);
+      }
+      if (sample.expectNormalize.editPaths !== undefined) {
+        assert.deepEqual(ctx.editPaths, sample.expectNormalize.editPaths, sample.id);
+      }
+      if (sample.expectNormalize.editRelPaths !== undefined) {
+        const rels = ctx.editPaths.map((p) => relativeTo(p, repoRoot));
+        assert.deepEqual(rels, sample.expectNormalize.editRelPaths, sample.id);
+      }
+
+      const decision = decide(harness, JSON.stringify(payload), { env });
+      assert.equal(decision.verdict, sample.expectVerdict, `${harness}/${sample.id}: ${decision.reason}`);
+      if (sample.expectReasonMatch) {
+        assert.match(decision.reason, new RegExp(sample.expectReasonMatch, "i"), `${harness}/${sample.id}`);
+      }
+
+      const wire = render(harness, decision);
+      if (sample.expectVerdict === "pass") {
+        assert.equal(wire.exitCode, 0, sample.id);
+        assert.equal(wire.stdout, "", sample.id);
+        assert.equal(wire.stderr, "", sample.id);
+      } else if (harness === "claude") {
+        assert.equal(wire.exitCode, 0, sample.id);
+        assert.equal(wire.stderr, "", sample.id);
+        const out = JSON.parse(wire.stdout);
+        assert.equal(out.hookSpecificOutput.hookEventName, "PreToolUse", sample.id);
+        assert.equal(out.hookSpecificOutput.permissionDecision, "deny", sample.id);
+        assert.match(out.hookSpecificOutput.permissionDecisionReason, /\[agent-swarm\]/, sample.id);
+      } else {
+        assert.equal(wire.exitCode, 2, sample.id);
+        assert.equal(wire.stdout, "", sample.id);
+        assert.match(wire.stderr, /\[agent-swarm\]/, sample.id);
+      }
+    }
+  });
+}
