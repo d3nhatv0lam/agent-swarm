@@ -2,6 +2,22 @@
 
 All notable changes to `agent-swarm` are documented in this file.
 
+## [2.1.1] - 2026-12-13
+
+### Added
+- **Controlled Bundle Promoter & Portable Bootstrap (`scripts/self-update.mjs`):**
+  - Added `node scripts/self-update.mjs [--repo <dir>] [--target <global|local>] [--dest <dir>] [--dry-run] [--skip-tests] [--json]` (`0` ok, `1` CLI usage error, `2` gate/test failure) for 1-command new-machine restore, post-`CLOSED` upgrade promotion, and `git checkout <ref>` rollback.
+  - Enforces realpath destination isolation, `!ACTIVE` lock check, 9-item `BUNDLE_ITEMS` + symlink-escape + JSON manifest validation, and `node --test` gate (unless `--dry-run` or `--skip-tests`), then promotes atomically via sibling `.stage.*` / `.prev.*` swap with `.installed-meta.json` provenance metadata (`name`, `version`, `gitCommit`, `gitDirty`, `sourceRepo`, `target`, `installedAt`).
+- **Semantic Lane Validation & Plan Containment (`scripts/lib/plan.mjs`, `scripts/check-plan.mjs`, `scripts/lib/review.mjs`):**
+  - Added `validateScopeLanes(lines, roles)` inside `analyzePlan` (used by both `check-plan.mjs` and `validatePlanFile`) while preserving the exact 7-key `check-plan.mjs --json` schema: rejects unknown canonical roles (`-agent`/`-reviewer`/`orchestrator`), duplicate lane owners, non-Orchestrator claims on Orchestrator state files, mismatched `.swarm/reviews/*` claims, `readOnly` ownership outside `owns`, `mustNotTouch` collisions, and outside-default-`owns` assignments without `(roles.json owns)` / `owns override`.
+  - Added strict CLI flag parsing (`exit 1` on unknown flags or missing `--plan`/`--repo` values) and `realpathSync.native` repo-containment checks in `check-plan.mjs` and `validatePlanFile`.
+- **Self-Expansion Intake & Optional Phase-0 `[plan-audit]` (`skills/plan-intake/SKILL.md`, `agents/spec-reviewer.md`):**
+  - Added Expansion Discovery Mode (inspecting `README.md`, `CHANGELOG.md`, `docs/plans/`, `spec/`, and `tests/` before proposing repo upgrades) and optional Phase-0 read-only `spec-reviewer` `[plan-audit]` critique (never writes `.swarm/reviews/spec.md` in Phase 0).
+- **Self-Host Isolation & Active `self-update.mjs` Guards (`scripts/lib/policy-core.mjs`, `.gitignore`, `rules/AGENTS.md`, `agents/*.md`):**
+  - Added `[SELF_HOST_ISOLATION_REQUIRED]` activation guard denying `Status: ACTIVE` when `state.bundleRoot` equals or contains `state.repoRoot`, while permitting isolated `.agents/plugins/agent-swarm` and external global plugin bundles.
+  - Added `[Law #2]` active execution block (`shellRunsSelfUpdate`) denying `self-update.mjs` invocation (direct, `run-locked.mjs`-wrapped, or shell/Node-wrapped) while `Status: ACTIVE`, while permitting `node --check`, read-only `git diff`, and `node --test tests/self-update.test.mjs`.
+  - Ignored `.swarm/` and `.agents/plugins/agent-swarm/` in `.gitignore` and clarified across rules/agents that `bundleRoot` stays read-only while `repoRoot` files remain editable within assigned `owns` lanes.
+
 ## [2.1.0] - 2026-12-13
 
 ### Added

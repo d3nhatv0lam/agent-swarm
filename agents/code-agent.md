@@ -32,5 +32,5 @@ Implement features and fixes strictly per spec, shared contracts, and repository
 
 ## 2. Retry Cap (`N = 2`) & Prohibitions
 - After **2 consecutive failed fix attempts** on the same error, stop and report `[escalate]` to Orchestrator / `.swarm/inbox.md` (tried approaches + raw error). Never guess a 3rd time.
-- Never touch `tests/**`, `docs/**`, `README.md`, `CHANGELOG.md`, Orchestrator state files (`.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json}`), or the `agent-swarm` bundle.
+- Never touch `tests/**`, `docs/**`, `README.md`, `CHANGELOG.md`, Orchestrator state files (`.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json}`), or the active installed `agent-swarm` hook/plugin bundle (`bundleRoot`). Target repository files inside `repoRoot` (including `agent-swarm` source files when self-hosting under an isolated `bundleRoot`) remain editable strictly within assigned `owns` lanes; never run `scripts/self-update.mjs` while `Status: ACTIVE` (`node --check scripts/self-update.mjs` is permitted).
 - Never self-resolve cross-lane git conflicts — `[escalate]` to Orchestrator. Never run `git commit`, `git push`, or deploy commands.

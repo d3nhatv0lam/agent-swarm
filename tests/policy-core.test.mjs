@@ -1330,3 +1330,247 @@ test("roles.json anti-elevation gate (2.5 / E15): blocks self-promotion (session
     }
   }
 });
+
+test("TC-08: self-host isolation guard denies Status: ACTIVE when bundleRoot equals or contains repoRoot, allowing isolated local/global bundles", (t) => {
+  const { root, baseSha } = gitTempRepo(t, {
+    "docs/plans/ready.md": READY_PLAN_FIXTURE
+  });
+  const externalBundle = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-ext-bundle-")));
+  t.after(() => fs.rmSync(externalBundle, { recursive: true, force: true }));
+  const localPluginBundle = path.join(root, ".agents", "plugins", "agent-swarm");
+  const ancestorBundle = path.dirname(root);
+
+  const activeContent = `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`;
+  const draftContent = `- **Status:** \`DRAFT\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`;
+
+  const makeActivationPayloads = () => [
+    [
+      "agy write_file",
+      normalize("agy", {
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "orch-1",
+        toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: activeContent } }
+      })
+    ],
+    [
+      "agy edit_file DRAFT->ACTIVE",
+      normalize("agy", {
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "orch-1",
+        toolCall: { name: "edit_file", args: { Path: ".swarm/SHARED_MEMORY.md", Target: "`DRAFT`", Replacement: "`ACTIVE`" } }
+      })
+    ],
+    [
+      "claude Write",
+      normalize(
+        "claude",
+        {
+          cwd: root,
+          session_id: "orch-1",
+          tool_name: "Write",
+          tool_input: { file_path: ".swarm/SHARED_MEMORY.md", content: activeContent }
+        },
+        { CLAUDE_PROJECT_DIR: root }
+      )
+    ],
+    [
+      "codex apply_patch Add File",
+      normalize("codex", {
+        cwd: root,
+        session_id: "orch-1",
+        tool_name: "apply_patch",
+        tool_input: {
+          input: `*** Begin Patch\n*** Add File: .swarm/SHARED_MEMORY.md\n${activeContent
+            .trimEnd()
+            .split("\n")
+            .map((l) => `+${l}`)
+            .join("\n")}\n*** End Patch`
+        }
+      })
+    ]
+  ];
+
+  fs.mkdirSync(path.join(root, ".swarm"), { recursive: true });
+  for (const badBundle of [root, ancestorBundle]) {
+    fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), draftContent);
+    const st = loadState(root, { env: {}, bundleRoot: badBundle });
+    for (const [label, ctx] of makeActivationPayloads()) {
+      const res = evaluate(ctx, st);
+      assert.equal(res.verdict, "deny", `${label} with bundleRoot=${badBundle}`);
+      assert.match(res.reason, /SELF_HOST_ISOLATION_REQUIRED/, `${label} reason`);
+    }
+  }
+
+  // Writing DRAFT even when bundleRoot === repoRoot remains permitted.
+  const draftCtx = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "orch-1",
+    toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: draftContent } }
+  });
+  assert.equal(evaluate(draftCtx, loadState(root, { env: {}, bundleRoot: root })).verdict, "pass");
+
+  // Junction pointing bundleRoot -> repoRoot is also caught via resolveRealPath.
+  const linkParent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-junc-bundle-")));
+  t.after(() => fs.rmSync(linkParent, { recursive: true, force: true }));
+  const bundleJunction = path.join(linkParent, "bundle-link");
+  let hasBundleJunction = false;
+  try {
+    fs.symlinkSync(root, bundleJunction, "junction");
+    hasBundleJunction = true;
+  } catch {}
+  if (hasBundleJunction) {
+    fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), draftContent);
+    const juncRes = evaluate(makeActivationPayloads()[0][1], loadState(root, { env: {}, bundleRoot: bundleJunction }));
+    assert.equal(juncRes.verdict, "deny");
+    assert.match(juncRes.reason, /SELF_HOST_ISOLATION_REQUIRED/);
+  }
+
+  // Isolated local (.agents/plugins/agent-swarm) and external global bundleRoot permit Status: ACTIVE.
+  for (const okBundle of [localPluginBundle, externalBundle]) {
+    fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), draftContent);
+    const st = loadState(root, { env: {}, bundleRoot: okBundle });
+    for (const [label, ctx] of makeActivationPayloads()) {
+      assert.equal(evaluate(ctx, st).verdict, "pass", `${label} with isolated bundleRoot=${okBundle}`);
+    }
+  }
+});
+
+test("TC-09: policy-core denies self-update.mjs execution while ACTIVE across agy/claude/codex, allowing --check, git diff, --test, and CLOSED execution", (t) => {
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        orch: { role: "orchestrator" },
+        code: { role: "code-agent", owns: ["scripts/**"] },
+        tester: { role: "test-agent" }
+      }
+    })
+  });
+  const extBundle = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-tc09-bundle-")));
+  t.after(() => fs.rmSync(extBundle, { recursive: true, force: true }));
+
+  const activeSt = {
+    ...loadState(root, { env: {}, bundleRoot: extBundle }),
+    roleDefaults: realDefaults
+  };
+  const closedRepo = tempRepo(t, { ".swarm/SHARED_MEMORY.md": "- **Status:** `CLOSED`\n" });
+  const closedSt = {
+    ...loadState(closedRepo, { env: {}, bundleRoot: extBundle }),
+    roleDefaults: realDefaults
+  };
+
+  const runAsHarness = (harness, cmd, st, { sessionId = null } = {}) => {
+    if (harness === "agy") {
+      return evaluate(
+        normalize("agy", {
+          cwd: st.repoRoot,
+          workspacePaths: [st.repoRoot],
+          ...(sessionId ? { conversationId: sessionId } : {}),
+          toolCall: { name: "run_command", args: { CommandLine: cmd } }
+        }),
+        st
+      );
+    }
+    if (harness === "claude") {
+      return evaluate(
+        normalize(
+          "claude",
+          {
+            cwd: st.repoRoot,
+            ...(sessionId ? { session_id: sessionId } : {}),
+            tool_name: "Bash",
+            tool_input: { command: cmd }
+          },
+          { CLAUDE_PROJECT_DIR: st.repoRoot }
+        ),
+        st
+      );
+    }
+    return evaluate(
+      normalize("codex", {
+        cwd: st.repoRoot,
+        ...(sessionId ? { session_id: sessionId } : {}),
+        tool_name: "shell",
+        tool_input: { command: ["bash", "-lc", cmd] }
+      }),
+      st
+    );
+  };
+
+  const blockedCmds = [
+    "node scripts/self-update.mjs",
+    "node scripts/self-update.mjs --target local",
+    'node "C:\\repo\\scripts\\self-update.mjs" --target global',
+    "node.exe ./scripts/self-update.mjs --dry-run",
+    "FOO=1 node --no-warnings scripts/self-update.mjs",
+    "node scripts/run-locked.mjs -- node scripts/self-update.mjs",
+    "node scripts/run-locked.mjs --wait 120 -- node scripts/self-update.mjs --target local",
+    "./scripts/self-update.mjs",
+    "git status && node scripts/self-update.mjs",
+    "node --test --import=./scripts/self-update.mjs tests/plan.test.mjs",
+    "node --test scripts/self-update.mjs",
+    'node -e "import(\'./scripts/self-update.mjs\')"',
+    "env -i node scripts/self-update.mjs",
+    "node scripts/run-locked.mjs -- node scripts/run-locked.mjs -- node scripts/self-update.mjs"
+  ];
+
+  for (const harness of ["agy", "claude", "codex"]) {
+    for (const cmd of blockedCmds) {
+      for (const sid of [null, "orch", "code"]) {
+        const res = runAsHarness(harness, cmd, activeSt, { sessionId: sid });
+        assert.equal(res.verdict, "deny", `${harness} (${sid ?? "unregistered"}) active: ${cmd}`);
+        assert.match(res.reason, /Law #2.*self-update.*ACTIVE/i, `${harness} reason: ${cmd}`);
+      }
+      const closedRes = runAsHarness(harness, cmd, closedSt);
+      assert.equal(closedRes.verdict, "pass", `${harness} closed: ${cmd}`);
+    }
+
+    for (const allowedActiveCmd of [
+      "node --check scripts/self-update.mjs",
+      "node -c scripts/self-update.mjs",
+      "git diff scripts/self-update.mjs",
+      "rg self-update scripts/self-update.mjs",
+      "node --test tests/self-update.test.mjs",
+      "node scripts/run-locked.mjs -- node --test tests/self-update.test.mjs"
+    ]) {
+      assert.equal(
+        runAsHarness(harness, allowedActiveCmd, activeSt).verdict,
+        "pass",
+        `${harness} active allowed: ${allowedActiveCmd}`
+      );
+    }
+  }
+
+  // Also verify run_checks and registered worker roles allow --check / --test while blocking self-update execution.
+  assert.equal(
+    evaluate(
+      normalize("agy", {
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "orch",
+        toolCall: {
+          name: "mcp_agy-fast_fast_run_checks",
+          args: { commands: [{ command: "node scripts/self-update.mjs --skip-tests" }] }
+        }
+      }),
+      activeSt
+    ).verdict,
+    "deny"
+  );
+  assert.equal(runAsHarness("agy", "node --check scripts/self-update.mjs", activeSt, { sessionId: "code" }).verdict, "pass");
+  assert.equal(runAsHarness("agy", "node --test tests/self-update.test.mjs", activeSt, { sessionId: "tester" }).verdict, "pass");
+
+  // Even when Node preset serialization is active, wrapped test passes while wrapped self-update denies.
+  const nodePresetSt = { ...activeSt, presets: resolvePresetConfig(root, { presets: ["node"] }) };
+  assert.equal(
+    runAsHarness("agy", "node scripts/run-locked.mjs -- node --test tests/self-update.test.mjs", nodePresetSt).verdict,
+    "pass"
+  );
+  assert.equal(
+    runAsHarness("agy", "node scripts/run-locked.mjs -- node scripts/self-update.mjs", nodePresetSt).verdict,
+    "deny"
+  );
+});

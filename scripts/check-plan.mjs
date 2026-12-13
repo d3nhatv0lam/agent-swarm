@@ -9,11 +9,38 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyzePlan, DEFAULT_SINGLE_AGENT } from "./lib/plan.mjs";
+import { loadAgents } from "./lib/agents.mjs";
+import { relativeTo } from "./lib/glob.mjs";
+import { analyzePlan, DEFAULT_SINGLE_AGENT, resolvePlanPath } from "./lib/plan.mjs";
 
-function argValue(argv, name) {
-  const i = argv.indexOf(name);
-  return i !== -1 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : null;
+const DEFAULT_AGENTS_DIR = fileURLToPath(new URL("../agents", import.meta.url));
+
+function parseArgs(argv) {
+  let plan = null;
+  let repo = null;
+  let json = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--json") {
+      json = true;
+    } else if (arg === "--plan") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) return { error: "Missing value for --plan" };
+      plan = next;
+      i++;
+    } else if (arg === "--repo") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) return { error: "Missing value for --repo" };
+      repo = next;
+      i++;
+    } else {
+      return { error: `Unknown argument "${arg}"` };
+    }
+  }
+  if (!plan) {
+    return { error: "Missing required --plan <path>" };
+  }
+  return { plan, repo, json, error: null };
 }
 
 function loadSingleAgent(repoRoot) {
@@ -26,22 +53,47 @@ function loadSingleAgent(repoRoot) {
 }
 
 export function runCli(argv = process.argv.slice(2), { stdout = process.stdout, stderr = process.stderr } = {}) {
-  const planArg = argValue(argv, "--plan");
-  const repoRoot = path.resolve(argValue(argv, "--repo") ?? process.cwd());
-  const json = argv.includes("--json");
-  if (!planArg) {
-    stderr.write("Usage: check-plan --plan <path> [--repo <root>] [--json]\n");
+  const parsed = parseArgs(argv);
+  if (parsed.error) {
+    stderr.write(`Usage: check-plan --plan <path> [--repo <root>] [--json] (${parsed.error})\n`);
     return 1;
   }
-  const planPath = path.resolve(repoRoot, planArg);
-  let text;
+  const planArg = parsed.plan;
+  const repoRoot = path.resolve(parsed.repo ?? process.cwd());
+  const json = parsed.json;
+  const resolvedPlan = resolvePlanPath(repoRoot, planArg);
+  if (!resolvedPlan) {
+    stderr.write(`[check-plan] plan "${planArg}" escapes the repository\n`);
+    return 1;
+  }
+  let realRoot;
   try {
-    text = fs.readFileSync(planPath, "utf8");
+    realRoot = fs.realpathSync.native(repoRoot);
+  } catch {
+    realRoot = repoRoot;
+  }
+  let realPlan;
+  try {
+    realPlan = fs.realpathSync.native(resolvedPlan);
   } catch (err) {
     stderr.write(`[check-plan] cannot read plan "${planArg}": ${err.code ?? err.message}\n`);
     return 1;
   }
-  const result = analyzePlan(text, { singleAgent: loadSingleAgent(repoRoot) });
+  if (!relativeTo(realPlan, realRoot)) {
+    stderr.write(`[check-plan] plan "${planArg}" escapes the repository\n`);
+    return 1;
+  }
+  let text;
+  try {
+    text = fs.readFileSync(realPlan, "utf8");
+  } catch (err) {
+    stderr.write(`[check-plan] cannot read plan "${planArg}": ${err.code ?? err.message}\n`);
+    return 1;
+  }
+  const result = analyzePlan(text, {
+    singleAgent: loadSingleAgent(repoRoot),
+    roles: loadAgents(DEFAULT_AGENTS_DIR)
+  });
   if (json) {
     stdout.write(`${JSON.stringify({ plan: planArg, ...result }, null, 2)}\n`);
   } else if (result.ready) {

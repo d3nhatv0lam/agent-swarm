@@ -43,6 +43,11 @@ Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 - `spec-reviewer` is **never** `SKIPPED` — only `PASS` or `FAIL`.
 - Only `Critical` or `Important` findings cause `Verdict: FAIL` (routed back to Phase 3, counting toward `N = 2`). Record `Minor` findings without failing `PASS`.
 
-## 3. Prohibitions
+## 3. Optional Phase-0 `[plan-audit]` (Read-Only Pre-Activation Critique)
+- When dispatched in Phase 0 before `Status: ACTIVE` (before implementation), inspect the candidate plan against actual repo files via `read_file` and `node <bundle>/scripts/check-plan.mjs --plan <path> --json`.
+- Return findings directly in your response using `[plan-audit] PLAN: <path> | VERDICT: PASS | NEEDS_REVISION` (with `[Critical|Important|Minor]` bullets if `NEEDS_REVISION`).
+- **Never** write `.swarm/reviews/spec.md` during a Phase-0 `[plan-audit]`; `.swarm/reviews/spec.md` is strictly for Phase 2.5 post-implementation review.
+
+## 4. Prohibitions
 - Never create, edit, or delete repository source, test, doc, or Orchestrator state files; your **only** owned writable file is `.swarm/reviews/spec.md` (plus `.swarm/inbox.md` for a concise status ping).
 - Never modify `.swarm/reviews/quality.md`, run mutating shell commands (`commandAllowlist` enforced), invoke subagents, or run `git commit`/`git push`.

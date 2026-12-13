@@ -12,7 +12,8 @@ import {
   isCountedDiffPath,
   measureReviewDiff,
   parseNumstat,
-  parseVerdict
+  parseVerdict,
+  validatePlanFile
 } from "../scripts/lib/review.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -759,4 +760,71 @@ test("verdict freshness (2.5 / E14): edited-after-review (tracked, untracked, do
   assert.equal(staleInRun2.ok, false);
   assert.equal(staleInRun2.spec, "STALE");
   assert.equal(staleInRun2.quality, "STALE");
+});
+
+test("TC-02: validatePlanFile, checkClose, and activation reject lane conflicts in linked Source Plan", async (t) => {
+  const { normalize } = await import("../scripts/lib/normalize.mjs");
+  const { evaluate } = await import("../scripts/lib/policy-core.mjs");
+  const { loadState } = await import("../scripts/lib/state.mjs");
+
+  const badLanePlan = READY_PLAN.replace(
+    /## Scope \/ Lanes[\s\S]*?## Contracts/,
+    "## Scope / Lanes\n- `tests/app.test.mjs` — code-agent\n- `spec/SWARM_SPEC.md` — docs-agent\n\n## Contracts"
+  );
+  const goodLanePlan = READY_PLAN.replace(
+    /## Scope \/ Lanes[\s\S]*?## Contracts/,
+    "## Scope / Lanes\n- `src/app.mjs` — code-agent\n- `spec/SWARM_SPEC.md` — docs-agent (roles.json owns)\n\n## Contracts"
+  );
+
+  const root = initGitRepo(t, {
+    "src/app.mjs": "export const a = 1;\n",
+    "docs/plans/bad-lane.md": badLanePlan,
+    "docs/plans/good-lane.md": goodLanePlan
+  });
+  const baseSha = git(root, ["rev-parse", "HEAD"]).trim();
+
+  const directBad = validatePlanFile(root, "docs/plans/bad-lane.md");
+  assert.equal(typeof directBad, "string");
+  assert.match(directBad, /failed check-plan/);
+  assert.match(directBad, /lane conflict:/);
+
+  const directGood = validatePlanFile(root, "docs/plans/good-lane.md");
+  assert.equal(directGood, null);
+
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/bad-lane.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+  });
+  const fp = computeReviewFingerprint(root).fingerprint;
+  assert.match(fp, /^sha256:[0-9a-f]{64}$/);
+  writeFiles(root, {
+    ".swarm/reviews/spec.md": specPassFor(fp),
+    ".swarm/reviews/quality.md": qualitySkippedFor(fp)
+  });
+
+  const closeBad = checkClose(root);
+  assert.equal(closeBad.ok, false);
+  assert.match(closeBad.reasons.join("; "), /failed check-plan.*lane conflict:/);
+  assert.equal(runCli(["--repo", root]).status, 2);
+
+  const activeDenyCtx = normalize("agy", {
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "orch-1",
+    toolCall: {
+      name: "write_file",
+      args: {
+        Path: ".swarm/SHARED_MEMORY.md",
+        Content: `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/bad-lane.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+      }
+    }
+  });
+  const activeDeny = evaluate(activeDenyCtx, loadState(root, { env: {} }));
+  assert.equal(activeDeny.verdict, "deny");
+  assert.match(activeDeny.reason, /PLAN_NOT_READY.*lane conflict:/);
+
+  writeFiles(root, {
+    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/good-lane.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+  });
+  assert.equal(checkClose(root).ok, true);
+  assert.equal(runCli(["--repo", root]).status, 0);
 });

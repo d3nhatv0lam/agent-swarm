@@ -162,5 +162,33 @@ Reviewer model diversity (`TIER_2_REVIEWER` ≠ `TIER_2_SPECIALIST`) is configur
 npm test                                                  # node --test (Node >= 22, zero runtime dependencies)
 node scripts/check-plan.mjs --plan <plan.md> --json       # Verify plan readiness (0 READY / 2 NOT_READY)
 node scripts/check-close.mjs --repo . --json              # Verify Phase 4 review & fingerprint close gate
+node scripts/self-update.mjs --dry-run --json             # Verify bundle manifest, symlink & isolation gates (no writes)
 agy plugin validate .                                     # Antigravity bundle manifest, agents, rules, and hooks check
 ```
+
+---
+
+## 7. Self-Hosting, New-Machine Bootstrap, Upgrade & Git Rollback
+
+`scripts/self-update.mjs` is the zero-dependency bundle installer and promoter (`Git` / `GitHub` remains the single version and rollback source of truth):
+
+```bash
+node scripts/self-update.mjs [--repo <dir>] [--target <global|local>] [--dest <dir>] [--dry-run] [--skip-tests] [--json]
+```
+
+- **Install Targets:** `--target global` (default) installs to `~/.gemini/config/plugins/agent-swarm`; `--target local` installs to `<repoRoot>/.agents/plugins/agent-swarm` (gitignored alongside `.swarm/`); `--dest <dir>` installs to an explicit custom path.
+- **Safety Gates (`exit 2`, zero mutation on failure; `exit 1` on invalid CLI args):**
+  1. Destination `resolveRealPath` cannot equal or contain `repoRoot`, and inside `repoRoot` may target only `.agents/plugins/agent-swarm`.
+  2. Refuses to run when `.swarm/SHARED_MEMORY.md` has `Status: ACTIVE` (`policy-core` also blocks `self-update.mjs` execution while `ACTIVE`, while still allowing `node --check` and read-only `git diff`).
+  3. Verifies all 9 `BUNDLE_ITEMS` (`plugin.json`, `hooks.json`, `models.json`, `agents`, `presets`, `rules`, `scripts`, `spec`, `skills`) exist with zero dangling or escaping symlinks, and validates `plugin.json` (`name`, `version`), `hooks.json`, and `models.json`.
+  4. Runs `node --test` (unless `--dry-run` or `--skip-tests`) before promoting.
+- **Atomic Promotion & Provenance:** Stages strictly the 9 `BUNDLE_ITEMS` (excluding `.git`, `.swarm`, `tests`, `pilot-task`, `docs`) plus `.installed-meta.json` (`name`, `version`, `gitCommit`, `gitDirty`, `sourceRepo`, `target`, `installedAt`) in a sibling `.stage.*` directory and swaps any existing install via `.prev.*` with Windows-safe rename retries and automatic rollback on failure.
+- **Self-Hosting Isolation:** Before running a swarm on the `agent-swarm` repo itself, install an isolated referee bundle via `--target global` or `--target local` (`policy-core` denies `Status: ACTIVE` with `[SELF_HOST_ISOLATION_REQUIRED]` if `bundleRoot` contains `repoRoot`). Run `self-update.mjs` to promote verified changes only **after** `Status: CLOSED`.
+- **1-Command New-Machine / OS-Reinstall Restore:**
+  ```bash
+  git clone <repo-url> && cd agent-swarm && node scripts/self-update.mjs [--target global|local]
+  ```
+- **Git Rollback:**
+  ```bash
+  git checkout <tag|commit> && node scripts/self-update.mjs [--target global|local]
+  ```

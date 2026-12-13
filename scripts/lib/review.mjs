@@ -7,9 +7,13 @@ import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadAgents } from "./agents.mjs";
 import { relativeTo, toPosix } from "./glob.mjs";
 import { analyzePlan, resolvePlanPath } from "./plan.mjs";
 import { BASE_COMMIT_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan } from "./state.mjs";
+
+const DEFAULT_AGENTS_DIR = fileURLToPath(new URL("../../agents", import.meta.url));
 
 export const DEFAULT_REVIEW_THRESHOLDS = Object.freeze({
   qualityMinLines: 30,
@@ -606,7 +610,7 @@ export function validatePlanFile(repoRoot, rawPlan) {
   } catch {
     return `Cannot read Source Plan "${rawPlan}"`;
   }
-  const analysis = analyzePlan(planText);
+  const analysis = analyzePlan(planText, { roles: loadAgents(DEFAULT_AGENTS_DIR) });
   if (!analysis.ready) {
     return `Source Plan "${rawPlan}" failed check-plan (${analysis.missing.join("; ")})`;
   }

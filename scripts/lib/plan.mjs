@@ -5,6 +5,7 @@
  */
 
 import path from "node:path";
+import { matchesAny, toPosix } from "./glob.mjs";
 
 export const SECTIONS = Object.freeze([
   { key: "objective", label: "Objective", match: /\b(objective|goal)s?\b/i },
@@ -88,11 +89,162 @@ function countScopeFiles(lines) {
   return contentLines(lines).filter((l) => LIST_RE.test(l) && !NONE_RE.test(l.match(LIST_RE)[1].trim())).length;
 }
 
+const LANE_SENTINEL_RE = /^(?:read_only|readonly|none|n\/a|-)$/i;
+const CANONICAL_ROLE_RE = /^(?:orchestrator|.+(?:-agent|-reviewer))$/;
+const ORCHESTRATOR_STATE_PATHS = new Set([
+  ".swarm/shared_memory.md",
+  ".swarm/roles.json",
+  ".swarm/swarm.config.json",
+  ".swarm/state.json"
+]);
+const OWNS_OVERRIDE_RE = /\b(?:roles\.json|owns\s+override|override\s+owns)\b/i;
+
+function splitLaneAssignment(body) {
+  let inTick = false;
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "`") {
+      inTick = !inTick;
+      continue;
+    }
+    if (inTick) continue;
+    const rest = body.slice(i);
+    const m = rest.match(/^\s+(?:—|–|--|->)\s+/);
+    if (m) {
+      return { lhs: body.slice(0, i).trim(), rhs: rest.slice(m[0].length).trim() };
+    }
+  }
+  return null;
+}
+
+function expandSimpleBraces(token) {
+  const m = token.match(/^([^{}]*)\{([^{}]+)\}([^{}]*)$/);
+  if (!m) return [token];
+  return m[2]
+    .split(",")
+    .map((part) => `${m[1]}${part.trim()}${m[3]}`)
+    .filter(Boolean);
+}
+
+function matchesLaneGlob(relPosix, globs) {
+  const clean = relPosix.replace(/\/+$/, "");
+  if (!clean) return false;
+  if (matchesAny(clean, globs)) return true;
+  const base = path.posix.basename(clean);
+  return !/[*?.]/.test(base) && matchesAny(`${clean}/__probe__`, globs);
+}
+
+function lookupRole(roles, name) {
+  if (!roles || !name) return null;
+  if (roles instanceof Map) return roles.get(name) ?? null;
+  return typeof roles === "object" && Object.hasOwn(roles, name) ? roles[name] : null;
+}
+
+export function validateScopeLanes(lines, roles) {
+  if (!roles || !Array.isArray(lines)) return [];
+  const issues = [];
+  const claimedBy = new Map();
+  let fence = null;
+
+  for (const line of lines) {
+    const f = line.match(/^\s*(```|~~~)/);
+    if (f) {
+      fence = fence === f[1] ? null : fence ?? f[1];
+      continue;
+    }
+    if (fence || isPlaceholder(line)) continue;
+    const bullet = line.match(LIST_RE);
+    if (!bullet) continue;
+    const pair = splitLaneAssignment(bullet[1]);
+    if (!pair) continue;
+
+    const rm = pair.rhs.match(/^`?(@?[a-z][a-z0-9-]*)`?(?=$|[\s,;(])/i);
+    const roleName = rm ? rm[1].replace(/^@/, "").toLowerCase() : null;
+    if (!roleName || LANE_SENTINEL_RE.test(roleName)) continue;
+    const role = lookupRole(roles, roleName);
+    if (!role) {
+      if (CANONICAL_ROLE_RE.test(roleName)) {
+        issues.push(`lane conflict: unknown role "${roleName}"`);
+      }
+      continue;
+    }
+
+    const hasOwnsOverride = OWNS_OVERRIDE_RE.test(pair.rhs);
+    const rawTokens = [...pair.lhs.matchAll(PATH_TOKEN_RE)].map((m) => m[1].trim());
+    const paths = rawTokens
+      .filter((t) => t && !LANE_SENTINEL_RE.test(t) && !/^<.*>$/.test(t))
+      .flatMap(expandSimpleBraces)
+      .map((t) => {
+        const norm = path.posix.normalize(toPosix(t).replace(/\/+/g, "/"));
+        if (norm === "./") return ".";
+        const stripped = norm.replace(/^\.\//, "").replace(/\/+$/, "");
+        return stripped || (norm.startsWith("/") ? "/" : ".");
+      })
+      .filter(Boolean);
+
+    for (const p of paths) {
+      if (p === "." || p === ".." || p.startsWith("../") || p.startsWith("/") || /^[a-z]:/i.test(p)) {
+        issues.push(`lane conflict: "${p}" must stay inside the repository`);
+        continue;
+      }
+
+      const key = p.toLowerCase();
+      const prevOwner = claimedBy.get(key);
+      if (prevOwner && prevOwner !== roleName) {
+        issues.push(`lane conflict: "${p}" is assigned to multiple roles (${prevOwner}, ${roleName})`);
+      } else {
+        claimedBy.set(key, roleName);
+      }
+
+      const matchesStatePath =
+        roleName !== "orchestrator" &&
+        (key === ".swarm" ||
+          ORCHESTRATOR_STATE_PATHS.has(key) ||
+          [...ORCHESTRATOR_STATE_PATHS].some((sp) => matchesAny(sp, [p], { caseInsensitive: true })));
+      if (matchesStatePath) {
+        issues.push(`lane conflict: "${p}" is an Orchestrator-only state file (cannot assign to ${roleName})`);
+        continue;
+      }
+
+      const isExplicitReviewPath = key === ".swarm/reviews" || key.startsWith(".swarm/reviews/");
+      const matchesVerdictGlob =
+        roleName !== "orchestrator" &&
+        (matchesAny(".swarm/reviews/spec.md", [p], { caseInsensitive: true }) ||
+          matchesAny(".swarm/reviews/quality.md", [p], { caseInsensitive: true }));
+      if (isExplicitReviewPath || matchesVerdictGlob) {
+        const matchesReviewer =
+          (roleName === "spec-reviewer" && key === ".swarm/reviews/spec.md") ||
+          (roleName === "quality-reviewer" && key === ".swarm/reviews/quality.md");
+        if (!matchesReviewer) {
+          issues.push(`lane conflict: review path "${p}" is locked to its matching reviewer role`);
+          continue;
+        }
+      }
+
+      if (role.readOnly) {
+        if (!Array.isArray(role.owns) || !matchesLaneGlob(p, role.owns)) {
+          issues.push(`lane conflict: read-only role "${roleName}" cannot own "${p}"`);
+        }
+        continue;
+      }
+      if (Array.isArray(role.mustNotTouch) && matchesLaneGlob(p, role.mustNotTouch)) {
+        issues.push(`lane conflict: "${p}" matches mustNotTouch for ${roleName}`);
+        continue;
+      }
+      if (Array.isArray(role.owns) && !matchesLaneGlob(p, role.owns) && !hasOwnsOverride) {
+        issues.push(
+          `lane conflict: "${p}" is outside default owns for ${roleName} (annotate "(roles.json owns)" or reassign role)`
+        );
+      }
+    }
+  }
+  return issues;
+}
+
 /**
  * @returns {{ ready, missing: string[], criteria, scopeFiles, openQuestions, suggestSingleAgent }}
  * `missing` holds human-readable reasons (absent section, empty section, no checkboxes, open questions).
  */
-export function analyzePlan(text, { singleAgent = DEFAULT_SINGLE_AGENT } = {}) {
+export function analyzePlan(text, { singleAgent = DEFAULT_SINGLE_AGENT, roles = null } = {}) {
   const blocks = splitSections(text);
   const found = {};
   for (const s of SECTIONS) {
@@ -117,6 +269,10 @@ export function analyzePlan(text, { singleAgent = DEFAULT_SINGLE_AGENT } = {}) {
   const openQuestions = found.openQuestions ? countOpenQuestions(found.openQuestions) : 0;
   if (openQuestions > 0) {
     missing.push(`Open Questions not resolved (${openQuestions})`);
+  }
+
+  if (found.scope && roles) {
+    missing.push(...validateScopeLanes(found.scope, roles));
   }
 
   const scopeFiles = found.scope ? countScopeFiles(found.scope) : 0;

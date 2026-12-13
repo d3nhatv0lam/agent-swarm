@@ -5,7 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyzePlan, resolvePlanPath, SECTIONS, splitSections } from "../scripts/lib/plan.mjs";
+import { loadAgents } from "../scripts/lib/agents.mjs";
+import { analyzePlan, resolvePlanPath, SECTIONS, splitSections, validateScopeLanes } from "../scripts/lib/plan.mjs";
+import { runCli as runCheckPlanCli } from "../scripts/check-plan.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const cli = path.join(repoRoot, "scripts", "check-plan.mjs");
@@ -185,4 +187,167 @@ test("skills/plan-intake/SKILL.md is portable, has valid frontmatter, and covers
     /\b(gemini-\d[\w-]*|claude-(?:opus|sonnet|haiku)[\w-]*|opus|sonnet|haiku|gpt-\d[\w.-]*|o[134]-mini|deepseek-[\w-]+|kimi-[\w-]+)\b/i,
     "SKILL.md must not hardcode model names"
   );
+});
+
+function planWithLanes(lanesBlock) {
+  return READY_PLAN.replace(
+    /## Scope \/ Lanes[\s\S]*?## Contracts/,
+    `## Scope / Lanes\n${lanesBlock}\n\n## Contracts`
+  );
+}
+
+function captureCli(args) {
+  let out = "";
+  let err = "";
+  const code = runCheckPlanCli(args, {
+    stdout: { write: (s) => { out += String(s); } },
+    stderr: { write: (s) => { err += String(s); } }
+  });
+  return { status: code, stdout: out, stderr: err };
+}
+
+test("TC-01: check-plan CLI rejects unknown flags and missing flag values with exit 1 while preserving 7-key --json", (t) => {
+  const root = makeRepo(t, { "docs/plans/ok.md": READY_PLAN });
+
+  for (const badArgs of [
+    ["--repo", root, "--plan", "docs/plans/ok.md", "--bogus"],
+    ["--repo", root, "--plan", "docs/plans/ok.md", "unexpected-positional"],
+    ["--repo"],
+    ["--plan"],
+    ["--repo", root, "--plan", "--json"],
+    ["--repo", "--plan", "docs/plans/ok.md"]
+  ]) {
+    const sub = run(badArgs);
+    assert.equal(sub.status, 1, `subprocess ${badArgs.join(" ")}`);
+    assert.match(sub.stderr, /Usage:/i, `subprocess stderr ${badArgs.join(" ")}`);
+
+    const direct = captureCli(badArgs);
+    assert.equal(direct.status, 1, `runCli ${badArgs.join(" ")}`);
+    assert.match(direct.stderr, /Usage:/i, `runCli stderr ${badArgs.join(" ")}`);
+  }
+
+  const okJson = captureCli(["--repo", root, "--plan", "docs/plans/ok.md", "--json"]);
+  assert.equal(okJson.status, 0);
+  const parsed = JSON.parse(okJson.stdout);
+  assert.deepEqual(
+    Object.keys(parsed).sort(),
+    ["criteria", "missing", "openQuestions", "plan", "ready", "scopeFiles", "suggestSingleAgent"]
+  );
+
+  const escapeSub = run(["--repo", root, "--plan", "../outside.md"]);
+  assert.equal(escapeSub.status, 1);
+  assert.match(escapeSub.stderr, /escapes the repository/i);
+  const escapeDirect = captureCli(["--repo", root, "--plan", "../outside.md"]);
+  assert.equal(escapeDirect.status, 1);
+  assert.match(escapeDirect.stderr, /escapes the repository/i);
+});
+
+test("TC-02: validateScopeLanes, analyzePlan(roles), and check-plan reject invalid roles, read-only owners, mustNotTouch, state/review locks, duplicates, and unannotated overrides", (t) => {
+  const roles = loadAgents(path.join(repoRoot, "agents"));
+
+  // Shorthand tokens ("code", "test", "docs") remain valid even when roles are supplied.
+  assert.equal(analyzePlan(READY_PLAN, { roles }).ready, true);
+
+  const conflictCases = [
+    ["unknown role coder-agent", "- `src/app.mjs` — coder-agent", /lane conflict: unknown role "coder-agent"/],
+    ["unknown @-prefixed role", "- `src/app.mjs` — @coder-agent", /lane conflict: unknown role "coder-agent"/],
+    [
+      "read-only security-agent owning source",
+      "- `src/app.mjs` — security-agent",
+      /lane conflict: read-only role "security-agent" cannot own "src\/app\.mjs"/
+    ],
+    [
+      "code-agent mustNotTouch tests",
+      "- `tests/foo.test.mjs` — code-agent",
+      /lane conflict: "tests\/foo\.test\.mjs" matches mustNotTouch for code-agent/
+    ],
+    [
+      "code-agent mustNotTouch README even with override annotation",
+      "- `README.md` — code-agent (roles.json owns)",
+      /lane conflict: "README\.md" matches mustNotTouch for code-agent/
+    ],
+    [
+      "code-agent claiming Orchestrator state file",
+      "- `.swarm/roles.json` — code-agent",
+      /lane conflict: "\.swarm\/roles\.json" is an Orchestrator-only state file \(cannot assign to code-agent\)/
+    ],
+    [
+      "code-agent claiming review verdict",
+      "- `.swarm/reviews/spec.md` — code-agent",
+      /lane conflict: review path "\.swarm\/reviews\/spec\.md" is locked to its matching reviewer role/
+    ],
+    [
+      "duplicate lane owners across roles",
+      "- `src/{a,b}.mjs` — code-agent\n- `src/b.mjs` — test-agent (roles.json owns)",
+      /lane conflict: "src\/b\.mjs" is assigned to multiple roles \(code-agent, test-agent\)/
+    ],
+    [
+      "docs-agent outside default owns without annotation",
+      "- `spec/SWARM_SPEC.md` — docs-agent",
+      /lane conflict: "spec\/SWARM_SPEC\.md" is outside default owns for docs-agent \(annotate "\(roles\.json owns\)" or reassign role\)/
+    ],
+    [
+      "lane path escaping repository",
+      "- `../outside.mjs` — code-agent",
+      /lane conflict: "\.\.\/outside\.mjs" must stay inside the repository/
+    ],
+    [
+      "wildcard .swarm/** assigned to code-agent",
+      "- `.swarm/**` — code-agent",
+      /lane conflict: "\.swarm\/\*\*" is an Orchestrator-only state file \(cannot assign to code-agent\)/
+    ]
+  ];
+
+  const planFiles = {};
+  for (let i = 0; i < conflictCases.length; i++) {
+    const [label, lanes, pattern] = conflictCases[i];
+    const directErrors = validateScopeLanes(lanes.split("\n"), roles);
+    assert.ok(directErrors.length >= 1, `${label}: validateScopeLanes should report error`);
+    assert.match(directErrors.join("; "), pattern, `${label}: validateScopeLanes`);
+
+    const planText = planWithLanes(lanes);
+    const analyzed = analyzePlan(planText, { roles });
+    assert.equal(analyzed.ready, false, `${label}: analyzePlan ready`);
+    assert.match(analyzed.missing.join("; "), pattern, `${label}: analyzePlan missing`);
+
+    planFiles[`docs/plans/bad-${i}.md`] = planText;
+  }
+
+  const root = makeRepo(t, planFiles);
+  for (let i = 0; i < conflictCases.length; i++) {
+    const [label, , pattern] = conflictCases[i];
+    const res = run(["--repo", root, "--plan", `docs/plans/bad-${i}.md`, "--json"]);
+    assert.equal(res.status, 2, `${label}: CLI exit 2`);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.ready, false, `${label}: CLI json ready`);
+    assert.match(parsed.missing.join("; "), pattern, `${label}: CLI json missing`);
+  }
+});
+
+test("TC-03: analyzePlan and check-plan accept (roles.json owns) overrides and pass docs/plans/2026-12-13-self-host-evolve.md (dogfood)", (t) => {
+  const roles = loadAgents(path.join(repoRoot, "agents"));
+  const annotatedPlan = planWithLanes([
+    "- `scripts/app.mjs` — code-agent",
+    "- `tests/app.test.mjs` — test-agent",
+    "- `spec/SWARM_SPEC.md` — docs-agent (roles.json owns)",
+    "- `spec/TOOL_POLICY.md` — docs-agent (owns override)",
+    "- `.swarm/reviews/spec.md` — spec-reviewer",
+    "- `.swarm/roles.json` — orchestrator"
+  ].join("\n"));
+
+  const analyzed = analyzePlan(annotatedPlan, { roles });
+  assert.deepEqual(analyzed.missing, []);
+  assert.equal(analyzed.ready, true);
+
+  const root = makeRepo(t, { "docs/plans/annotated.md": annotatedPlan });
+  const cliOk = run(["--repo", root, "--plan", "docs/plans/annotated.md", "--json"]);
+  assert.equal(cliOk.status, 0, cliOk.stderr);
+  assert.equal(JSON.parse(cliOk.stdout).ready, true);
+
+  const dogfood = run(["--repo", repoRoot, "--plan", "docs/plans/2026-12-13-self-host-evolve.md", "--json"]);
+  assert.equal(dogfood.status, 0, dogfood.stdout + dogfood.stderr);
+  const dogfoodJson = JSON.parse(dogfood.stdout);
+  assert.equal(dogfoodJson.ready, true);
+  assert.deepEqual(dogfoodJson.missing, []);
+  assert.equal(dogfoodJson.openQuestions, 0);
 });

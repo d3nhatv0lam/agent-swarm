@@ -17,7 +17,7 @@ Every swarm member MUST align on:
 
 ## 3. Five Non-Negotiable Laws & Hardware Guards
 1. **Single Owner per Lane:** Edit only paths inside your assigned `owns` globs and never touch `mustNotTouch`. `.swarm/SHARED_MEMORY.md`, `.swarm/roles.json`, and `.swarm/swarm.config.json` are Orchestrator-only; `.swarm/artifacts/**` and `.swarm/inbox.md` are shared.
-2. **Strict Tool Scope:** Use only tools and `commandAllowlist` commands granted to your role. Never modify the `agent-swarm` bundle or host hook configs (`.claude/settings*.json`, `.codex/hooks.json`, `.agents/hooks.json`).
+2. **Strict Tool Scope:** Use only tools and `commandAllowlist` commands granted to your role. Never modify the active installed `agent-swarm` hook/plugin bundle (`bundleRoot`) or host hook configs (`.claude/settings*.json`, `.codex/hooks.json`, `.agents/hooks.json`), and never execute `scripts/self-update.mjs` while `Status: ACTIVE`. Target repository files inside `repoRoot` (including `agent-swarm` source files when self-hosting under an isolated `bundleRoot`) remain editable within assigned `owns` lanes.
 3. **Verifiable Proof & Test Integrity:** Every `[done]` report requires 1-based `path/to/file:line`, executed command, `exit code`, and output snippet. **Never delete, weaken, or skip existing test assertions.**
 4. **Hardware & Conflict Guards (`0-Worktree` · `run-locked` · `Phase Barrier`):**
    - Default to `workspace: "inherit"` (`0` extra git worktrees).
