@@ -39,11 +39,29 @@ function readJsonOrEmpty(file, label) {
   }
 }
 
+export function bundlePathFor(outDir, relBundlePath, bundleRoot = BUNDLE_ROOT) {
+  const abs = path.join(bundleRoot, ...relBundlePath.split("/"));
+  const rel = relativeTo(abs, outDir);
+  return rel !== null && rel !== "" ? rel : toPosix(abs);
+}
+
 export function hookCommandFor(outDir, scriptName, bundleRoot = BUNDLE_ROOT) {
-  const absScript = path.join(bundleRoot, "scripts", scriptName);
-  const rel = relativeTo(absScript, outDir);
-  const target = rel !== null && rel !== "" ? rel : toPosix(absScript);
+  const target = bundlePathFor(outDir, `scripts/${scriptName}`, bundleRoot);
   return /\s/.test(target) ? `node "${target}"` : `node ${target}`;
+}
+
+export function renderPlanIntakeSkill(raw, outDir, bundleRoot = BUNDLE_ROOT) {
+  const templatePath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot);
+  const checkPlanPath = bundlePathFor(outDir, "scripts/check-plan.mjs", bundleRoot);
+  const checkPlanCmd = /\s/.test(checkPlanPath) ? `node "${checkPlanPath}"` : `node ${checkPlanPath}`;
+  const rewritten = String(raw)
+    .replace(/\r\n?/g, "\n")
+    .replace(/<bundle>\/spec\/PLAN\.template\.md\b|(?<![\w/\\.-])spec\/PLAN\.template\.md\b/g, () => templatePath)
+    .replace(
+      /node\s+(?:<bundle>\/)?(?:scripts\/)?check-plan\.mjs\b|<bundle>\/scripts\/check-plan\.mjs\b|(?<![\w/\\.-])(?:scripts\/)?check-plan\.mjs\b/g,
+      (m) => (m.startsWith("node") ? checkPlanCmd : checkPlanPath)
+    );
+  return rewritten.endsWith("\n") ? rewritten : `${rewritten}\n`;
 }
 
 function hasSpecialistConfig(modelsCfg, swarmCfg, harness) {
@@ -174,6 +192,16 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
     if (!hasReviewerAgent) {
       resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "claude", { onWarn: warn });
     }
+    const skillSrc = path.join(bundleRoot, "skills", "plan-intake", "SKILL.md");
+    const skillsOut = path.join(outDir, ".claude", "skills");
+    let skillFile = null;
+    if (fs.existsSync(skillSrc)) {
+      skillFile = path.join(skillsOut, "plan-intake", "SKILL.md");
+      fs.mkdirSync(path.dirname(skillFile), { recursive: true });
+      fs.writeFileSync(skillFile, renderPlanIntakeSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot), "utf8");
+    } else {
+      warn(`[agent-swarm] Warning: plan-intake skill not found at "${toPosix(skillSrc)}"; skipping .claude/skills/plan-intake export.`);
+    }
     const settingsPath = path.join(outDir, ".claude", "settings.json");
     const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
     const merged = mergePreToolUseHook(current, "hook-claude.mjs", {
@@ -181,7 +209,7 @@ export function exportAdapters({ target, outDir, bundleRoot = BUNDLE_ROOT, cheap
       hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs", bundleRoot), timeout: 10 }]
     });
     fs.writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-    return { agentsDir: agentsOut, hookConfig: settingsPath, warnings };
+    return { agentsDir: agentsOut, skillsDir: skillsOut, skillFile, hookConfig: settingsPath, warnings };
   }
 
   if (target === "codex") {
