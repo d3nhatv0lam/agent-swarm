@@ -76,6 +76,15 @@ for (const { harness, url, expectedHost } of FIXTURES) {
       if (sample.expectNormalize.rootSessionId !== undefined) {
         assert.equal(ctx.rootSessionId, sample.expectNormalize.rootSessionId, sample.id);
       }
+      if (sample.expectNormalize.agentId !== undefined) {
+        assert.equal(ctx.agentId, sample.expectNormalize.agentId, sample.id);
+      }
+      if (sample.expectNormalize.agentType !== undefined) {
+        assert.equal(ctx.agentType, sample.expectNormalize.agentType, sample.id);
+      }
+      if (sample.expectNormalize.isSubagent !== undefined) {
+        assert.equal(ctx.isSubagent, sample.expectNormalize.isSubagent, sample.id);
+      }
       if (sample.expectNormalize.toolName !== undefined) {
         assert.equal(ctx.toolName, sample.expectNormalize.toolName, sample.id);
       }
@@ -116,3 +125,25 @@ for (const { harness, url, expectedHost } of FIXTURES) {
     }
   });
 }
+
+test("TC-10: README.md documents Spine-First / worktree lanes, Two-Stage Plan Gate, and models.json per-harness routing", () => {
+  const readmePath = new URL("../README.md", import.meta.url);
+  const readme = fs.readFileSync(readmePath, "utf8");
+
+  // Shared-file Spine-First workflow & optional (worktree) escape hatch
+  assert.match(readme, /spine-first/i, "README.md should document Spine-First shared-file workflow");
+  assert.match(readme, /worktree/i, "README.md should document optional worktree escape hatch");
+
+  // Two-Stage Plan Gate (check-plan.mjs + Phase-0 spec-reviewer plan-audit + requireAudit)
+  assert.match(readme, /two-stage|plan-audit/i, "README.md should document Two-Stage Plan Gate / plan-audit");
+  assert.match(readme, /check-plan\.mjs/, "README.md should reference check-plan.mjs");
+  assert.match(readme, /spec-reviewer/i, "README.md should reference spec-reviewer plan audit");
+  assert.match(readme, /requireAudit/, "README.md should document optional plan.requireAudit");
+
+  // Multi-harness models.json routing & .swarm/swarm.config.json overrides
+  assert.match(readme, /models\.json/, "README.md should document models.json");
+  assert.match(readme, /swarm\.config\.json/, "README.md should document .swarm/swarm.config.json overrides");
+  assert.match(readme, /claude/i, "README.md should mention Claude harness mapping");
+  assert.match(readme, /codex/i, "README.md should mention Codex harness mapping");
+  assert.match(readme, /agy|antigravity/i, "README.md should mention Antigravity harness mapping");
+});

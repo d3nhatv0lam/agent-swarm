@@ -208,3 +208,173 @@ test("fileChanges extracts full content, edit hunks, and null unavailable conten
     { command: "echo b", cwd: path.join(cwd, ".swarm", "reviews") }
   ]);
 });
+
+test("TC-05/TC-06: unified subagent identity (agentId, agentType, isSubagent, transcript_path, synthesized sessionId)", () => {
+  const cwd = path.resolve("/repo");
+  const claudeEnv = { CLAUDE_PROJECT_DIR: cwd };
+
+  // agy: root session vs subagent session (conversationId !== rootConversationId)
+  const agyRoot = normalize("agy", {
+    cwd,
+    workspacePaths: [cwd],
+    conversationId: "conv-root",
+    rootConversationId: "conv-root",
+    toolCall: { name: "write_file", args: { Path: "src/a.mjs", Content: "x" } }
+  });
+  assert.equal(agyRoot.agentId, null);
+  assert.equal(agyRoot.agentType, null);
+  assert.equal(agyRoot.isSubagent, false);
+  assert.equal(agyRoot.sessionId, "conv-root");
+  assert.equal(agyRoot.rootSessionId, "conv-root");
+
+  const agySub = normalize("agy", {
+    cwd,
+    workspacePaths: [cwd],
+    conversationId: "conv-child-1",
+    rootConversationId: "conv-root",
+    toolCall: { name: "write_file", args: { Path: "src/a.mjs", Content: "x" } }
+  });
+  assert.equal(agySub.agentId, "conv-child-1");
+  assert.equal(agySub.agentType, null);
+  assert.equal(agySub.isSubagent, true);
+  assert.equal(agySub.sessionId, "conv-child-1");
+  assert.equal(agySub.rootSessionId, "conv-root");
+
+  // Real agy fixture subagent read_file sets isSubagent: true and agentId
+  const agyFixtureSub = normalize("agy", agy("read_file"));
+  assert.equal(agyFixtureSub.isSubagent, true);
+  assert.equal(agyFixtureSub.agentId, agyFixtureSub.sessionId);
+
+  // claude: shared session_id without agent_id + agent_type synthesizes `${rootSessionId}#role:${agentType}`
+  const claudeCode = normalize(
+    "claude",
+    {
+      cwd,
+      session_id: "claude-root",
+      agent_type: "code-agent",
+      tool_name: "Edit",
+      tool_input: { file_path: "src/app.js", old_string: "a", new_string: "b" }
+    },
+    claudeEnv
+  );
+  assert.equal(claudeCode.agentId, null);
+  assert.equal(claudeCode.agentType, "code-agent");
+  assert.equal(claudeCode.isSubagent, true);
+  assert.equal(claudeCode.rootSessionId, "claude-root");
+  assert.equal(claudeCode.sessionId, "claude-root#role:code-agent");
+
+  const claudeSpec = normalize(
+    "claude",
+    {
+      cwd,
+      session_id: "claude-root",
+      agent_type: "spec-reviewer",
+      tool_name: "Write",
+      tool_input: { file_path: ".swarm/reviews/spec.md", content: "# Review" }
+    },
+    claudeEnv
+  );
+  assert.equal(claudeSpec.agentId, null);
+  assert.equal(claudeSpec.agentType, "spec-reviewer");
+  assert.equal(claudeSpec.isSubagent, true);
+  assert.equal(claudeSpec.sessionId, "claude-root#role:spec-reviewer");
+
+  // claude: orchestrator agent_type on root session is NOT a subagent
+  const claudeOrch = normalize(
+    "claude",
+    {
+      cwd,
+      session_id: "claude-root",
+      agent_type: "orchestrator",
+      tool_name: "Write",
+      tool_input: { file_path: ".swarm/inbox.md", content: "ok" }
+    },
+    claudeEnv
+  );
+  assert.equal(claudeOrch.agentType, "orchestrator");
+  assert.equal(claudeOrch.isSubagent, false);
+  assert.equal(claudeOrch.sessionId, "claude-root");
+
+  // claude: transcript_path .../subagents/agent-xyz.jsonl extracts agentId and sessionId
+  const claudeTranscript = normalize(
+    "claude",
+    {
+      cwd,
+      session_id: "claude-root",
+      transcript_path: "/home/dev/.claude/projects/demo/subagents/agent-xyz.jsonl",
+      tool_name: "Edit",
+      tool_input: { file_path: "src/app.js", old_string: "1", new_string: "2" }
+    },
+    claudeEnv
+  );
+  assert.equal(claudeTranscript.agentId, "agent-xyz");
+  assert.equal(claudeTranscript.sessionId, "agent-xyz");
+  assert.equal(claudeTranscript.rootSessionId, "claude-root");
+  assert.equal(claudeTranscript.isSubagent, true);
+
+  // claude: Windows-style backslash subagents\agent-win_1.jsonl also extracts agentId
+  const claudeWinTranscript = normalize(
+    "claude",
+    {
+      cwd,
+      session_id: "claude-root",
+      transcript_path: "C:\\Users\\dev\\.claude\\projects\\demo\\subagents\\agent-win_1.jsonl",
+      tool_name: "Bash",
+      tool_input: { command: "git status" }
+    },
+    claudeEnv
+  );
+  assert.equal(claudeWinTranscript.agentId, "agent-win_1");
+  assert.equal(claudeWinTranscript.sessionId, "agent-win_1");
+  assert.equal(claudeWinTranscript.isSubagent, true);
+
+  // claude: @-prefixed subagent_type normalizes role name
+  const claudeAtRole = normalize(
+    "claude",
+    {
+      cwd,
+      session_id: "claude-root",
+      subagent_type: "@code-agent",
+      tool_name: "Bash",
+      tool_input: { command: "git status" }
+    },
+    claudeEnv
+  );
+  assert.equal(claudeAtRole.agentType, "code-agent");
+  assert.equal(claudeAtRole.sessionId, "claude-root#role:code-agent");
+
+  // codex: agent_type, subagent_id, and subagents transcript_path
+  const codexByType = normalize("codex", {
+    cwd,
+    session_id: "codex-root",
+    agent_type: "code-agent",
+    tool_name: "shell",
+    tool_input: { command: ["bash", "-lc", "git status"] }
+  });
+  assert.equal(codexByType.agentId, null);
+  assert.equal(codexByType.agentType, "code-agent");
+  assert.equal(codexByType.isSubagent, true);
+  assert.equal(codexByType.sessionId, "codex-root#role:code-agent");
+
+  const codexBySubId = normalize("codex", {
+    cwd,
+    session_id: "codex-root",
+    subagent_id: "codex-sub-9",
+    tool_name: "shell",
+    tool_input: { command: ["bash", "-lc", "git status"] }
+  });
+  assert.equal(codexBySubId.agentId, "codex-sub-9");
+  assert.equal(codexBySubId.sessionId, "codex-sub-9");
+  assert.equal(codexBySubId.isSubagent, true);
+
+  const codexTranscript = normalize("codex", {
+    cwd,
+    session_id: "codex-root",
+    transcript_path: "/home/dev/.codex/sessions/subagents/agent-c99.jsonl",
+    tool_name: "shell",
+    tool_input: { command: ["bash", "-lc", "git status"] }
+  });
+  assert.equal(codexTranscript.agentId, "agent-c99");
+  assert.equal(codexTranscript.sessionId, "agent-c99");
+  assert.equal(codexTranscript.isSubagent, true);
+});

@@ -43,11 +43,22 @@ Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 - `spec-reviewer` is **never** `SKIPPED` — only `PASS` or `FAIL`.
 - Only `Critical` or `Important` findings cause `Verdict: FAIL` (routed back to Phase 3, counting toward `N = 2`). Record `Minor` findings without failing `PASS`.
 
-## 3. Optional Phase-0 `[plan-audit]` (Read-Only Pre-Activation Critique)
-- When dispatched in Phase 0 before `Status: ACTIVE` (before implementation), inspect the candidate plan against actual repo files via `read_file` and `node <bundle>/scripts/check-plan.mjs --plan <path> --json`.
-- Return findings directly in your response using `[plan-audit] PLAN: <path> | VERDICT: PASS | NEEDS_REVISION` (with `[Critical|Important|Minor]` bullets if `NEEDS_REVISION`).
+## 3. Phase-0 `[plan-audit]` (Default for Multi-Agent Plans; Optional `.swarm/reviews/plan.md` Gate)
+- Dispatched in Phase 0 before `Status: ACTIVE` for multi-agent plans (`!suggestSingleAgent`) to inspect the candidate plan against actual repo files via `read_file`, `node <bundle>/scripts/check-plan.mjs --plan <path> --json`, and `node <bundle>/scripts/check-plan.mjs --plan <path> --fingerprint`.
+- Always return findings directly in your response using `[plan-audit] PLAN: <path> | VERDICT: PASS | NEEDS_REVISION` (with `[Critical|Important|Minor]` bullets if `NEEDS_REVISION`).
+- When `.swarm/swarm.config.json` enables `plan.requireAudit: true` (or when Orchestrator requests a persisted plan audit), write `.swarm/reviews/plan.md` (full overwrite, regular file only):
+
+```text
+# Review: plan
+Verdict: PASS | FAIL
+Reason: <one line; required for FAIL>
+Findings:
+- [Critical|Important|Minor] <path:line> — <fact>
+Reviewed-Plan: sha256:<hex from `check-plan.mjs --plan <path> --fingerprint`>
+```
+
 - **Never** write `.swarm/reviews/spec.md` during a Phase-0 `[plan-audit]`; `.swarm/reviews/spec.md` is strictly for Phase 2.5 post-implementation review.
 
 ## 4. Prohibitions
-- Never create, edit, or delete repository source, test, doc, or Orchestrator state files; your **only** owned writable file is `.swarm/reviews/spec.md` (plus `.swarm/inbox.md` for a concise status ping).
+- Never create, edit, or delete repository source, test, doc, or Orchestrator state files (including `.swarm/.hook-sessions.json`); your **only** writable review paths are `.swarm/reviews/spec.md` (Phase 2.5) and `.swarm/reviews/plan.md` (Phase-0 `[plan-audit]`), plus `.swarm/inbox.md` for a concise status ping.
 - Never modify `.swarm/reviews/quality.md`, run mutating shell commands (`commandAllowlist` enforced), invoke subagents, or run `git commit`/`git push`.

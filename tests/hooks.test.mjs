@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -664,5 +664,255 @@ test("review & close gate (2.4): cross-harness forgery denial and CLOSED via edi
   for (const [label, harness, payload] of closePayloads) {
     const allowed = decide(harness, JSON.stringify(payload), { env: { CLAUDE_PROJECT_DIR: root } });
     assert.equal(allowed.verdict, "pass", `${label} (after verdicts pass)`);
+  }
+});
+
+test("TC-05: agy PostToolUse(invoke_subagent) binds .swarm/.hook-sessions.json, enforces roles immediately, protects .hook-sessions.json 24/7, and blocks unmapped subagents", (t) => {
+  // 1) hooks.json registers PostToolUse matcher "invoke_subagent" -> hook-agy.mjs
+  const hooksJson = JSON.parse(fs.readFileSync(path.join(BUNDLE_ROOT, "hooks.json"), "utf8"));
+  const postHooks = hooksJson["swarm-tool-governance"]?.PostToolUse ?? [];
+  const invokeEntries = postHooks.filter((item) => item.matcher === "invoke_subagent");
+  assert.ok(invokeEntries.length >= 1, "hooks.json must register PostToolUse matcher invoke_subagent");
+  const invokeCmds = invokeEntries.flatMap((item) => (Array.isArray(item.hooks) ? item.hooks : [item]).map((h) => h.command));
+  assert.ok(invokeCmds.some((c) => typeof c === "string" && /hook-agy\.mjs/.test(c)), `expected hook-agy.mjs in ${JSON.stringify(invokeCmds)}`);
+
+  const root = activeRepo(t);
+  fs.writeFileSync(
+    path.join(root, ".swarm", "roles.json"),
+    JSON.stringify({
+      roles: {
+        "code-agent": { owns: ["src/**"] }
+      },
+      sessions: {
+        "orch-root": { role: "orchestrator" }
+      }
+    }),
+    "utf8"
+  );
+
+  // 2) PostToolUse on invoke_subagent(TypeName="code-agent" & "spec-reviewer") writes .swarm/.hook-sessions.json and returns empty PASS
+  const postCode = {
+    hookEventName: "PostToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "orch-root",
+    rootConversationId: "orch-root",
+    toolCall: { id: "inv-code", name: "invoke_subagent", args: { TypeName: "code-agent", Prompt: "Implement src/" } },
+    result: { conversationId: "child-code-uuid" }
+  };
+  const postCodeExec = exec("agy", postCode);
+  assert.equal(postCodeExec.status, 0, postCodeExec.stderr);
+  assert.equal(postCodeExec.stdout, "");
+
+  const postSpec = {
+    hookEventName: "PostToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "orch-root",
+    rootConversationId: "orch-root",
+    toolCall: { id: "inv-spec", name: "invoke_subagent", args: { TypeName: "spec-reviewer", Prompt: "Review diff" } },
+    result: { conversationId: "child-spec-uuid" }
+  };
+  const postSpecDecide = decide("agy", JSON.stringify(postSpec));
+  assert.equal(postSpecDecide.verdict, "pass");
+
+  const hookSessionsPath = path.join(root, ".swarm", ".hook-sessions.json");
+  assert.ok(fs.existsSync(hookSessionsPath), ".swarm/.hook-sessions.json must be created by PostToolUse(invoke_subagent)");
+  const hookSessions = JSON.parse(fs.readFileSync(hookSessionsPath, "utf8"));
+  assert.equal(hookSessions.sessions["child-code-uuid"]?.role, "code-agent");
+  assert.equal(hookSessions.sessions["child-code-uuid"]?.parentId, "orch-root");
+  assert.equal(hookSessions.sessions["child-spec-uuid"]?.role, "spec-reviewer");
+
+  // 3) Subsequent worker tool calls immediately enforce roles.roles["code-agent"].owns without manual roles.json UUID registration
+  const codeInLane = decide("agy", JSON.stringify({
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "child-code-uuid",
+    rootConversationId: "orch-root",
+    toolCall: { name: "write_file", args: { Path: "src/app.mjs", Content: "export const a = 1;\n" } }
+  }));
+  assert.equal(codeInLane.verdict, "pass", codeInLane.reason);
+
+  const codeOutLane = decide("agy", JSON.stringify({
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "child-code-uuid",
+    rootConversationId: "orch-root",
+    toolCall: { name: "write_file", args: { Path: "tests/app.test.mjs", Content: "// forbidden\n" } }
+  }));
+  assert.equal(codeOutLane.verdict, "deny");
+
+  // spec-reviewer immediately allowed to write .swarm/reviews/spec.md (and .swarm/reviews/plan.md), denied on src/**
+  const specWrite = decide("agy", JSON.stringify({
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "child-spec-uuid",
+    rootConversationId: "orch-root",
+    toolCall: { name: "write_file", args: { Path: ".swarm/reviews/spec.md", Content: "# Review: spec\nVerdict: PASS\n" } }
+  }));
+  assert.equal(specWrite.verdict, "pass", specWrite.reason);
+
+  const specPlanWrite = decide("agy", JSON.stringify({
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "child-spec-uuid",
+    rootConversationId: "orch-root",
+    toolCall: { name: "write_file", args: { Path: ".swarm/reviews/plan.md", Content: "# Review: plan\nVerdict: PASS\n" } }
+  }));
+  assert.equal(specPlanWrite.verdict, "pass", specPlanWrite.reason);
+
+  const specSrcDeny = decide("agy", JSON.stringify({
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "child-spec-uuid",
+    rootConversationId: "orch-root",
+    toolCall: { name: "write_file", args: { Path: "src/app.mjs", Content: "x" } }
+  }));
+  assert.equal(specSrcDeny.verdict, "deny");
+
+  // 4) Agent file edits and shell writes to .swarm/.hook-sessions.json are denied 24/7 (ACTIVE and CLOSED)
+  for (const status of ["ACTIVE", "CLOSED"]) {
+    fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), `- **Status:** \`${status}\`\n`);
+    for (const actor of ["orch-root", "child-code-uuid", "unregistered-main"]) {
+      const fileWrite = decide("agy", JSON.stringify({
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: actor,
+        rootConversationId: "orch-root",
+        toolCall: { name: "write_file", args: { Path: ".swarm/.hook-sessions.json", Content: "{}" } }
+      }));
+      assert.equal(fileWrite.verdict, "deny", `${status} ${actor} write_file .hook-sessions.json`);
+
+      const shellWrite = decide("agy", JSON.stringify({
+        hookEventName: "PreToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: actor,
+        rootConversationId: "orch-root",
+        toolCall: { name: "run_command", args: { CommandLine: "echo '{}' > .swarm/.hook-sessions.json" } }
+      }));
+      assert.equal(shellWrite.verdict, "deny", `${status} ${actor} shell write .hook-sessions.json`);
+    }
+  }
+
+  // 5) Unmapped agy subagent (conversationId !== rootConversationId, e.g. research) is blocked from writing repo files while ACTIVE
+  fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), "- **Status:** `ACTIVE`\n");
+  const unmappedWrite = decide("agy", JSON.stringify({
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "child-research-999",
+    rootConversationId: "orch-root",
+    toolCall: { name: "write_file", args: { Path: "src/leak.mjs", Content: "export const bad = 1;\n" } }
+  }));
+  assert.equal(unmappedWrite.verdict, "deny");
+
+  const unmappedRead = decide("agy", JSON.stringify({
+    hookEventName: "PreToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "child-research-999",
+    rootConversationId: "orch-root",
+    toolCall: { name: "read_file", args: { Path: "src/app.mjs" } }
+  }));
+  assert.equal(unmappedRead.verdict, "pass");
+});
+
+test("Security regression I3: PostToolUse(invoke_subagent) rejects self-binding and prototype keys in .hook-sessions.json", (t) => {
+  const root = activeRepo(t);
+  const hookSessionsPath = path.join(root, ".swarm", ".hook-sessions.json");
+
+  // 1) Self-binding: childId === rootConversationId must NOT be recorded
+  const selfBind = decide("agy", JSON.stringify({
+    hookEventName: "PostToolUse",
+    cwd: root,
+    workspacePaths: [root],
+    conversationId: "orch-root",
+    rootConversationId: "orch-root",
+    toolCall: { id: "inv-self", name: "invoke_subagent", args: { TypeName: "spec-reviewer" } },
+    result: { conversationId: "orch-root" }
+  }));
+  assert.equal(selfBind.verdict, "pass");
+
+  // 2) Prototype pollution keys (__proto__, constructor, prototype) must NOT be recorded
+  for (const badKey of ["__proto__", "constructor", "prototype"]) {
+    const protoBind = decide("agy", JSON.stringify({
+      hookEventName: "PostToolUse",
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "orch-root",
+      rootConversationId: "orch-root",
+      toolCall: { id: `inv-${badKey}`, name: "invoke_subagent", args: { TypeName: "spec-reviewer" } },
+      result: { conversationId: badKey }
+    }));
+    assert.equal(protoBind.verdict, "pass");
+  }
+
+  if (fs.existsSync(hookSessionsPath)) {
+    const raw = fs.readFileSync(hookSessionsPath, "utf8");
+    const parsed = JSON.parse(raw);
+    assert.equal(Object.hasOwn(parsed.sessions ?? {}, "orch-root"), false, "self-binding must not be recorded");
+    assert.equal(raw.includes('"__proto__"'), false, "__proto__ must not be written");
+    assert.equal(Object.hasOwn(parsed.sessions ?? {}, "constructor"), false, "constructor must not be recorded");
+    assert.equal(Object.hasOwn(parsed.sessions ?? {}, "prototype"), false, "prototype must not be recorded");
+  }
+});
+
+test("Quality regression Q2: 4 parallel PostToolUse(invoke_subagent) processes preserve all child conversationIds without lost writes", async (t) => {
+  const root = activeRepo(t);
+  const workers = [
+    { id: "worker-1", role: "code-agent" },
+    { id: "worker-2", role: "test-agent" },
+    { id: "worker-3", role: "security-agent" },
+    { id: "worker-4", role: "spec-reviewer" }
+  ];
+
+  const runAsyncHook = (payload) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [script("agy")], {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        env: { ...process.env, CLAUDE_PROJECT_DIR: "" }
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.stderr.on("data", (d) => { stderr += d; });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ status: code, stdout, stderr }));
+      child.stdin.end(JSON.stringify(payload));
+    });
+
+  const results = await Promise.all(
+    workers.map((w, idx) =>
+      runAsyncHook({
+        hookEventName: "PostToolUse",
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "orch-root",
+        rootConversationId: "orch-root",
+        toolCall: { id: `inv-par-${idx + 1}`, name: "invoke_subagent", args: { TypeName: w.role } },
+        result: { conversationId: w.id }
+      })
+    )
+  );
+
+  for (let i = 0; i < results.length; i++) {
+    assert.equal(results[i].status, 0, `worker-${i + 1} stderr: ${results[i].stderr}`);
+    assert.equal(results[i].stdout, "", `worker-${i + 1} stdout should be empty`);
+  }
+
+  const hookSessionsPath = path.join(root, ".swarm", ".hook-sessions.json");
+  assert.ok(fs.existsSync(hookSessionsPath), ".swarm/.hook-sessions.json must exist");
+  const parsed = JSON.parse(fs.readFileSync(hookSessionsPath, "utf8"));
+  for (const w of workers) {
+    assert.equal(parsed.sessions?.[w.id]?.role, w.role, `missing or mismatched session for ${w.id}: ${JSON.stringify(parsed)}`);
+    assert.equal(parsed.sessions?.[w.id]?.parentId, "orch-root", `parentId mismatch for ${w.id}`);
   }
 });

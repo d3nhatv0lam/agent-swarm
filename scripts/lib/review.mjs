@@ -10,8 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAgents } from "./agents.mjs";
 import { relativeTo, toPosix } from "./glob.mjs";
-import { analyzePlan, resolvePlanPath } from "./plan.mjs";
-import { BASE_COMMIT_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan } from "./state.mjs";
+import { analyzePlan, computePlanFingerprint, DEFAULT_SINGLE_AGENT, resolvePlanPath } from "./plan.mjs";
+import { BASE_COMMIT_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan, resolveSwarmDir } from "./state.mjs";
 
 const DEFAULT_AGENTS_DIR = fileURLToPath(new URL("../../agents", import.meta.url));
 
@@ -75,7 +75,7 @@ export function loadReviewThresholds(repoRoot, configOverride = null) {
   let cfg = configOverride;
   if (!cfg && repoRoot) {
     try {
-      cfg = JSON.parse(fs.readFileSync(path.join(repoRoot, ".swarm", "swarm.config.json"), "utf8"));
+      cfg = JSON.parse(fs.readFileSync(path.join(resolveSwarmDir(repoRoot), "swarm.config.json"), "utf8"));
     } catch {
       cfg = {};
     }
@@ -337,7 +337,7 @@ function isGitToplevel(repoRoot) {
 
 function readMemoryText(repoRoot) {
   try {
-    return fs.readFileSync(path.join(repoRoot, ".swarm", "SHARED_MEMORY.md"), "utf8");
+    return fs.readFileSync(path.join(resolveSwarmDir(repoRoot), "SHARED_MEMORY.md"), "utf8");
   } catch {
     return null;
   }
@@ -581,13 +581,13 @@ export function measureReviewDiff(repoRoot, { base = null, config = null } = {})
   };
 }
 
-export function validatePlanFile(repoRoot, rawPlan) {
+export function inspectPlanFile(repoRoot, rawPlan, { singleAgent = null } = {}) {
   if (!rawPlan) {
-    return "Source Plan in .swarm/SHARED_MEMORY.md is empty or a placeholder";
+    return { ok: false, planText: null, result: null, error: "Source Plan in .swarm/SHARED_MEMORY.md is empty or a placeholder" };
   }
   const resolved = resolvePlanPath(repoRoot, rawPlan);
   if (!resolved) {
-    return `Source Plan "${rawPlan}" escapes the repository`;
+    return { ok: false, planText: null, result: null, error: `Source Plan "${rawPlan}" escapes the repository` };
   }
   let realRoot;
   try {
@@ -599,32 +599,218 @@ export function validatePlanFile(repoRoot, rawPlan) {
   try {
     realPlan = fs.realpathSync.native(resolved);
   } catch {
-    return `Cannot read Source Plan "${rawPlan}"`;
+    return { ok: false, planText: null, result: null, error: `Cannot read Source Plan "${rawPlan}"` };
   }
   if (!relativeTo(realPlan, realRoot)) {
-    return `Source Plan "${rawPlan}" escapes the repository`;
+    return { ok: false, planText: null, result: null, error: `Source Plan "${rawPlan}" escapes the repository` };
   }
   let planText;
   try {
     planText = fs.readFileSync(realPlan, "utf8");
   } catch {
-    return `Cannot read Source Plan "${rawPlan}"`;
+    return { ok: false, planText: null, result: null, error: `Cannot read Source Plan "${rawPlan}"` };
   }
-  const analysis = analyzePlan(planText, { roles: loadAgents(DEFAULT_AGENTS_DIR) });
+  const analysis = analyzePlan(planText, {
+    singleAgent: singleAgent ?? DEFAULT_SINGLE_AGENT,
+    roles: loadAgents(DEFAULT_AGENTS_DIR)
+  });
   if (!analysis.ready) {
-    return `Source Plan "${rawPlan}" failed check-plan (${analysis.missing.join("; ")})`;
+    return {
+      ok: false,
+      planText,
+      result: analysis,
+      error: `Source Plan "${rawPlan}" failed check-plan (${analysis.missing.join("; ")})`
+    };
+  }
+  return { ok: true, planText, result: analysis, error: null };
+}
+
+export function validatePlanFile(repoRoot, rawPlan) {
+  const res = inspectPlanFile(repoRoot, rawPlan);
+  return res.ok ? null : res.error;
+}
+
+/**
+ * Parses a `.swarm/reviews/plan.md` Phase-0 plan audit verdict document.
+ * Requires `Verdict: PASS | FAIL` (never SKIPPED) and `Reviewed-Plan: sha256:<64-hex>`.
+ */
+export function parsePlanAudit(text) {
+  const errors = [];
+  if (typeof text !== "string" || !text.trim()) {
+    return { kind: "plan", verdict: null, reason: null, findings: [], reviewedPlan: null, valid: false, errors: ["plan audit file is empty"] };
+  }
+
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let verdict = null;
+  let verdictCount = 0;
+  let reason = null;
+  let reviewedPlan = null;
+  let reviewedPlanCount = 0;
+  const findings = [];
+  let mode = "meta";
+
+  const parseFindingItem = (rawLine) => {
+    const body = rawLine.replace(/^\s*[-*+]\s+/, "").trim();
+    if (!body || EMPTY_TOKEN_RE.test(body)) return;
+    const fm = body.match(FINDING_RE);
+    if (!fm || PLACEHOLDER_RE.test(fm[2].trim()) || PLACEHOLDER_RE.test(fm[3].trim())) {
+      errors.push(`malformed finding line: "${rawLine.trim()}"`);
+      return;
+    }
+    findings.push({
+      severity: normalizeSeverity(fm[1]),
+      location: fm[2].trim(),
+      message: fm[3].trim()
+    });
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    const hm = trimmed.match(/^#\s+Review:\s*(.+?)\s*$/i);
+    if (hm) {
+      const k = hm[1].trim().toLowerCase();
+      if (k !== "plan") {
+        errors.push(`expected "# Review: plan" header (found "${k}")`);
+      }
+      continue;
+    }
+
+    const vm = trimmed.match(/^Verdict:\s*(.*?)\s*$/i);
+    if (vm) {
+      mode = "meta";
+      verdictCount++;
+      const rawV = vm[1].trim();
+      if (rawV === "PASS" || rawV === "FAIL") {
+        verdict = rawV;
+      } else {
+        errors.push(`invalid Verdict "${rawV || "(empty)"}" (expected PASS or FAIL)`);
+      }
+      continue;
+    }
+
+    const rm = trimmed.match(/^Reason:\s*(.*?)\s*$/i);
+    if (rm) {
+      mode = "meta";
+      reason = rm[1].trim();
+      continue;
+    }
+
+    const pm = trimmed.match(/^Reviewed-Plan:\s*(.*?)\s*$/i);
+    if (pm) {
+      mode = "meta";
+      reviewedPlanCount++;
+      const rawVal = pm[1].trim().replace(/^`([^`]+)`$/, "$1").trim();
+      if (!rawVal || PLACEHOLDER_RE.test(rawVal) || EMPTY_TOKEN_RE.test(rawVal)) {
+        errors.push("missing Reviewed-Plan value");
+      } else if (!FINGERPRINT_RE.test(rawVal)) {
+        errors.push('invalid Reviewed-Plan format (expected "sha256:<64-hex>" from check-plan.mjs --fingerprint)');
+      } else {
+        reviewedPlan = rawVal.toLowerCase();
+      }
+      continue;
+    }
+
+    const fnm = trimmed.match(/^Findings:\s*(.*?)\s*$/i);
+    if (fnm) {
+      mode = "findings";
+      if (fnm[1].trim()) parseFindingItem(fnm[1].trim());
+      continue;
+    }
+
+    if (mode === "findings") {
+      parseFindingItem(line);
+    }
+  }
+
+  if (verdictCount === 0) errors.push("missing Verdict line");
+  if (verdictCount > 1) errors.push("duplicate Verdict line");
+  if (reviewedPlanCount === 0) errors.push("missing Reviewed-Plan line");
+  if (reviewedPlanCount > 1) errors.push("duplicate Reviewed-Plan line");
+  if (verdict === "PASS" && findings.some((f) => f.severity === "Critical" || f.severity === "Important")) {
+    errors.push("Verdict: PASS cannot contain Critical or Important findings");
+  }
+
+  return {
+    kind: "plan",
+    verdict,
+    reason,
+    findings,
+    reviewedPlan,
+    valid: errors.length === 0,
+    errors
+  };
+}
+
+export function validatePlanAudit(repoRoot, planText, { swarmDir = null } = {}) {
+  const effectiveSwarmDir = swarmDir ? path.resolve(swarmDir) : resolveSwarmDir(repoRoot);
+  const reviewsDir = path.join(effectiveSwarmDir, "reviews");
+  const full = path.join(reviewsDir, "plan.md");
+
+  for (const [dirPath, label] of [
+    [effectiveSwarmDir, ".swarm"],
+    [reviewsDir, ".swarm/reviews"]
+  ]) {
+    let dst;
+    try {
+      dst = fs.lstatSync(dirPath);
+    } catch {
+      return "missing .swarm/reviews/plan.md";
+    }
+    if (dst.isSymbolicLink() || !dst.isDirectory()) {
+      return `plan audit parent "${label}" must be a real directory (symlinks/junctions are not allowed)`;
+    }
+  }
+
+  let lst;
+  try {
+    lst = fs.lstatSync(full);
+  } catch {
+    return "missing .swarm/reviews/plan.md";
+  }
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    return ".swarm/reviews/plan.md must be a regular file (symlinks are not allowed)";
+  }
+  if (typeof lst.nlink === "number" && lst.nlink > 1) {
+    return ".swarm/reviews/plan.md must not be a hardlink";
+  }
+
+  try {
+    const realSwarm = fs.realpathSync.native(effectiveSwarmDir);
+    const realFile = fs.realpathSync.native(full);
+    const expectedReal = path.join(realSwarm, "reviews", "plan.md");
+    if (relativeTo(realFile, expectedReal) !== "") {
+      return ".swarm/reviews/plan.md resolves outside .swarm/reviews (symlink or junction detected)";
+    }
+  } catch {
+    return "cannot resolve .swarm/reviews/plan.md";
+  }
+
+  let raw;
+  try {
+    raw = fs.readFileSync(full, "utf8");
+  } catch {
+    return "cannot read .swarm/reviews/plan.md";
+  }
+
+  const parsed = parsePlanAudit(raw);
+  if (!parsed.valid) {
+    return `.swarm/reviews/plan.md invalid (${parsed.errors.join("; ")})`;
+  }
+  if (parsed.verdict !== "PASS") {
+    return `.swarm/reviews/plan.md verdict is ${parsed.verdict}${parsed.reason ? ` (${parsed.reason})` : ""}`;
+  }
+  const expectedFp = computePlanFingerprint(planText);
+  if (parsed.reviewedPlan !== expectedFp) {
+    return `.swarm/reviews/plan.md Reviewed-Plan ${parsed.reviewedPlan} does not match current plan fingerprint ${expectedFp} (plan edited after audit)`;
   }
   return null;
 }
 
 function checkLinkedPlan(repoRoot) {
-  let memory;
-  try {
-    memory = fs.readFileSync(path.join(repoRoot, ".swarm", "SHARED_MEMORY.md"), "utf8");
-  } catch {
-    return null;
-  }
-  if (!SOURCE_PLAN_LINE.test(memory)) return null;
+  const memory = readMemoryText(repoRoot);
+  if (!memory || !SOURCE_PLAN_LINE.test(memory)) return null;
   return validatePlanFile(repoRoot, extractSourcePlan(memory));
 }
 
@@ -638,7 +824,7 @@ function invalidReviewResult(rel, kind, error) {
 
 function readReviewFile(repoRoot, kind) {
   const rel = `.swarm/reviews/${kind}.md`;
-  const swarmDir = path.join(repoRoot, ".swarm");
+  const swarmDir = resolveSwarmDir(repoRoot);
   const reviewsDir = path.join(swarmDir, "reviews");
   const full = path.join(reviewsDir, `${kind}.md`);
 
@@ -671,9 +857,9 @@ function readReviewFile(repoRoot, kind) {
   }
 
   try {
-    const realRoot = fs.realpathSync.native(repoRoot);
+    const realSwarm = fs.realpathSync.native(swarmDir);
     const realFile = fs.realpathSync.native(full);
-    const expectedReal = path.join(realRoot, ".swarm", "reviews", `${kind}.md`);
+    const expectedReal = path.join(realSwarm, "reviews", `${kind}.md`);
     if (relativeTo(realFile, expectedReal) !== "") {
       return invalidReviewResult(rel, kind, "verdict path resolves outside .swarm/reviews (symlink or junction detected)");
     }

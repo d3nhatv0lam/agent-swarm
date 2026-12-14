@@ -10,24 +10,38 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { relativeTo, toPosix } from "./glob.mjs";
-import { ACTIVE_LINE, CLOSED_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan, resolveRole } from "./state.mjs";
+import { matchesAny, matchesGlob, relativeTo, toPosix } from "./glob.mjs";
+import { ACTIVE_LINE, CLOSED_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan, resolveRole, resolveSwarmDir } from "./state.mjs";
 import {
   HOOK_CONFIG_FILES,
   REVIEW_ROLE_OWNERS,
+  checkHookManagedEdits,
   checkLaneEdits,
   checkReviewEdits,
   effectiveRepoRels,
+  effectiveSwarmRels,
   inspectShellSwarmWrites,
   isProtectedPath,
   isReviewPath,
   resolveRealPath,
+  shellWritesHookSessions,
   shellWritesProtected,
   shellWritesReviews,
   shellWritesStateFiles
 } from "./lanes.mjs";
-import { checkClose, validateBaseCommit, validatePlanFile } from "./review.mjs";
-import { RUN_LOCKED_PREFIX, compilePatterns, expandShellSegments, hasCommandSubstitution, hasShellWrite, splitShellSegments, stripLeadingEnv, unquoteWhole } from "./shell.mjs";
+import { DEFAULT_SINGLE_AGENT } from "./plan.mjs";
+import { checkClose, inspectPlanFile, validateBaseCommit, validatePlanAudit, validatePlanFile } from "./review.mjs";
+import {
+  PWSH_ENCODED_FLAG_RE,
+  RUN_LOCKED_PREFIX,
+  compilePatterns,
+  expandShellSegments,
+  hasCommandSubstitution,
+  hasShellWrite,
+  splitShellSegments,
+  stripLeadingEnv,
+  unquoteWhole
+} from "./shell.mjs";
 
 export { HOOK_CONFIG_FILES, shellWritesProtected, splitShellSegments };
 
@@ -113,7 +127,7 @@ function unwrapQuotedCommand(raw) {
   return trimmed.startsWith('"') ? inner.replace(/\\"/g, '"') : inner;
 }
 
-function splitRawShellSegments(source) {
+function splitRawShellSegments(source, { backslashEscape = true } = {}) {
   const segments = [];
   let cur = "";
   let quote = null;
@@ -122,8 +136,17 @@ function splitRawShellSegments(source) {
     const ch = text[i];
     if (quote) {
       cur += ch;
-      if (quote === '"' && ch === "\\" && text[i + 1] === '"') cur += text[++i];
-      else if (ch === quote) quote = null;
+      if (quote === '"') {
+        if (backslashEscape && ch === "\\" && (text[i + 1] === '"' || text[i + 1] === "\\")) {
+          cur += text[++i];
+          continue;
+        }
+        if (!backslashEscape && ch === "`" && (text[i + 1] === '"' || text[i + 1] === "`")) {
+          cur += text[++i];
+          continue;
+        }
+      }
+      if (ch === quote) quote = null;
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -153,7 +176,14 @@ function splitRawShellSegments(source) {
 function allShellSegments(command) {
   const seen = new Set();
   const out = [];
-  for (const seg of [...splitRawShellSegments(command), ...splitShellSegments(command), ...expandShellSegments(command)]) {
+  const raw = String(command ?? "");
+  const list = [
+    ...splitRawShellSegments(raw, { backslashEscape: true }),
+    ...(raw.includes('\\"') || raw.includes('`"') ? splitRawShellSegments(raw, { backslashEscape: false }) : []),
+    ...splitShellSegments(raw),
+    ...expandShellSegments(raw)
+  ];
+  for (const seg of list) {
     if (!seen.has(seg)) {
       seen.add(seg);
       out.push(seg);
@@ -334,14 +364,23 @@ function extractNestedWrapperCommand(rawTokens) {
     }
     if (cmdBase === "pwsh" || cmdBase === "pwsh.exe" || cmdBase === "powershell" || cmdBase === "powershell.exe") {
       for (let i = 1; i < rawTokens.length; i++) {
-        const tok = unquoteShellToken(rawTokens[i]).toLowerCase();
+        const rawTok = unquoteShellToken(rawTokens[i]);
+        const tok = rawTok.toLowerCase();
         if (PWSH_VALUE_FLAGS.has(tok)) {
           i++;
           continue;
         }
-        if (tok === "-encodedcommand" || tok === "-ec" || tok === "-enc") {
-          const b64 = rawTokens[i + 1] ? unquoteShellToken(rawTokens[i + 1]) : "";
-          if (!b64) return null;
+        const encMatch = rawTok.match(PWSH_ENCODED_FLAG_RE);
+        if (encMatch) {
+          const inlineVal = encMatch[2];
+          const b64 = (
+            inlineVal !== undefined && inlineVal !== ""
+              ? inlineVal
+              : rawTokens[i + 1]
+                ? unquoteShellToken(rawTokens[i + 1])
+                : ""
+          ).trim();
+          if (!b64 || !/^[A-Za-z0-9+/=\s]+$/.test(b64)) return null;
           try {
             return Buffer.from(b64, "base64").toString("utf16le").replace(/\0/g, "").trim() || null;
           } catch {
@@ -611,6 +650,356 @@ export function shellRunsInstaller(command, repoRoot = null) {
   return allShellSegments(command).some((seg) => segmentRunsMode(seg, INSTALLER_MODE, 0, repoRoot));
 }
 
+const NPM_INSTALL_ALIASES = new Set([
+  "install", "i", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall"
+]);
+const NPM_MUTATING_SUBS = new Set([
+  ...NPM_INSTALL_ALIASES,
+  "add", "uninstall", "un", "unlink", "remove", "rm", "r",
+  "update", "up", "upgrade", "udpate", "dedupe", "ddp", "link", "ln"
+]);
+const PNPM_MUTATING_SUBS = new Set([
+  "install", "i", "add", "remove", "rm", "uninstall", "un",
+  "update", "up", "upgrade", "link", "ln", "unlink", "dedupe"
+]);
+const YARN_MUTATING_SUBS = new Set([
+  "install", "add", "remove", "up", "upgrade", "upgrade-interactive", "link", "unlink", "dedupe"
+]);
+const BUN_MUTATING_SUBS = new Set([
+  "install", "i", "add", "a", "remove", "rm", "update", "link", "unlink"
+]);
+const CARGO_MUTATING_SUBS = new Set([
+  "add", "remove", "rm", "update", "upgrade", "install", "uninstall", "generate-lockfile"
+]);
+
+function hasArg(tokens, ...flags) {
+  return tokens.some((t) => flags.includes(t.toLowerCase()));
+}
+
+const YARN_VALUE_FLAGS = new Set([...NPM_VALUE_FLAGS, "--cwd"]);
+const CARGO_VALUE_FLAGS = new Set([
+  "-C", "--config", "-Z", "--color", "--manifest-path", "--target-dir", "--target",
+  "--profile", "--features", "-F", "-p", "--package", "-j", "--jobs"
+]);
+const PIP_VALUE_FLAGS = new Set([
+  "--cache-dir", "--proxy", "--cert", "--client-cert", "--timeout", "--retries",
+  "--log", "--python", "--exists-action", "--trusted-host", "-c", "--constraint",
+  "-r", "--requirement", "-e", "--editable", "-t", "--target", "-i", "--index-url",
+  "--extra-index-url", "-f", "--find-links", "--prefix", "--root", "--src",
+  "--platform", "--python-version", "--implementation", "--abi"
+]);
+const PYTHON_VALUE_FLAGS = new Set(["-c", "-W", "-X", "--check-hash-based-pycs"]);
+const GO_VALUE_FLAGS = new Set(["-C"]);
+
+function detectSegmentDependencyMutation(seg, depth = 0) {
+  const { tokens: rawTokens } = stripEnvTokens(tokenizeCommand(seg), /$^/);
+  if (rawTokens.length === 0) return null;
+
+  if (depth < MAX_UNWRAP_DEPTH) {
+    const inner = extractNestedWrapperCommand(rawTokens);
+    if (inner) {
+      for (const sub of allShellSegments(inner)) {
+        const hit = detectSegmentDependencyMutation(sub, depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    }
+  }
+
+  const tokens = stripGroupDelimiters(rawTokens.map(unquoteShellToken).filter(Boolean));
+  if (tokens.length === 0) return null;
+  const cmdBase = baseNameLower(tokens[0]);
+
+  if (cmdBase === "npm" || cmdBase === "npm.cmd" || cmdBase === "npm.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, NPM_VALUE_FLAGS);
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (sub === "audit" && rest[0]?.toLowerCase() === "fix") {
+      return hasArg(rest, "--dry-run") ? null : "node";
+    }
+    if (!NPM_MUTATING_SUBS.has(sub)) return null;
+    if (hasArg(rest, "--dry-run")) return null;
+    if (
+      NPM_INSTALL_ALIASES.has(sub) &&
+      hasArg(rest, "--no-save") &&
+      hasArg(rest, "--package-lock=false", "--no-package-lock")
+    ) {
+      return null;
+    }
+    return "node";
+  }
+
+  if (cmdBase === "pnpm" || cmdBase === "pnpm.cmd" || cmdBase === "pnpm.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, PNPM_VALUE_FLAGS);
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (!PNPM_MUTATING_SUBS.has(sub)) return null;
+    if ((sub === "install" || sub === "i") && hasArg(rest, "--frozen-lockfile", "--dry-run")) {
+      return null;
+    }
+    return "node";
+  }
+
+  if (cmdBase === "yarn" || cmdBase === "yarn.cmd" || cmdBase === "yarn.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, YARN_VALUE_FLAGS);
+    if (subIdx === -1) {
+      return hasArg(tokens.slice(1), "--immutable", "--frozen-lockfile", "--help", "-h", "--version", "-v") ? null : "node";
+    }
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (!YARN_MUTATING_SUBS.has(sub)) return null;
+    if (sub === "install" && hasArg(rest, "--immutable", "--frozen-lockfile")) {
+      return null;
+    }
+    return "node";
+  }
+
+  if (cmdBase === "bun" || cmdBase === "bun.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, BUN_VALUE_FLAGS);
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (!BUN_MUTATING_SUBS.has(sub)) return null;
+    if ((sub === "install" || sub === "i") && hasArg(rest, "--frozen-lockfile", "--dry-run")) {
+      return null;
+    }
+    return "node";
+  }
+
+  if (cmdBase === "dotnet" || cmdBase === "dotnet.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, new Set());
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (sub === "restore") {
+      return hasArg(rest, "--locked-mode") ? null : "dotnet";
+    }
+    if (sub === "add" || sub === "remove") {
+      if (rest.some((t) => t.toLowerCase() === "package")) return "dotnet";
+    }
+    if (sub === "package" && ["add", "remove", "update"].includes(rest[0]?.toLowerCase() ?? "")) {
+      return "dotnet";
+    }
+    return null;
+  }
+
+  if (cmdBase === "cargo" || cmdBase === "cargo.exe") {
+    let subIdx = -1;
+    for (let i = 1; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t === "--") break;
+      if (t.startsWith("+")) continue;
+      if (t.startsWith("-")) {
+        if (!t.includes("=") && CARGO_VALUE_FLAGS.has(t)) i++;
+        continue;
+      }
+      subIdx = i;
+      break;
+    }
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (sub === "fetch") return null;
+    if (!CARGO_MUTATING_SUBS.has(sub)) return null;
+    if (hasArg(rest, "--dry-run")) return null;
+    if (sub !== "add" && sub !== "remove" && sub !== "rm" && hasArg(rest, "--locked", "--frozen")) {
+      return null;
+    }
+    return "rust";
+  }
+
+  if (cmdBase === "pip" || cmdBase === "pip3" || cmdBase === "pip.exe" || cmdBase === "pip3.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, PIP_VALUE_FLAGS);
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (sub === "install") {
+      return hasArg(rest, "--dry-run") ? null : "python";
+    }
+    if (sub === "uninstall") return "python";
+    return null;
+  }
+
+  if (/^(?:python|python3|py)(?:\.exe)?$/i.test(cmdBase)) {
+    let pipArgs = null;
+    for (let i = 1; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t === "-m") {
+        if (tokens[i + 1]?.toLowerCase() === "pip") {
+          pipArgs = tokens.slice(i + 2);
+        }
+        break;
+      }
+      if (t.toLowerCase() === "-mpip") {
+        pipArgs = tokens.slice(i + 1);
+        break;
+      }
+      if (t.startsWith("-")) {
+        if (!t.includes("=") && PYTHON_VALUE_FLAGS.has(t)) i++;
+        continue;
+      }
+      break;
+    }
+    if (pipArgs) {
+      const pipTokens = ["pip", ...pipArgs];
+      const subIdx = findRunnerSubcommandIndex(pipTokens, PIP_VALUE_FLAGS);
+      if (subIdx !== -1) {
+        const sub = pipTokens[subIdx].toLowerCase();
+        const rest = pipTokens.slice(subIdx + 1);
+        if (sub === "install") return hasArg(rest, "--dry-run") ? null : "python";
+        if (sub === "uninstall") return "python";
+      }
+    }
+    return null;
+  }
+
+  if (cmdBase === "uv" || cmdBase === "uv.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, new Set(["--directory", "--project", "--config-file"]));
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (sub === "add" || sub === "remove" || sub === "lock") return "python";
+    if (sub === "sync") {
+      return hasArg(rest, "--frozen", "--locked", "--dry-run") ? null : "python";
+    }
+    if (sub === "pip") {
+      const pipSub = rest[0]?.toLowerCase() ?? "";
+      if (pipSub === "install" || pipSub === "uninstall" || pipSub === "compile") {
+        return hasArg(rest.slice(1), "--dry-run") ? null : "python";
+      }
+    }
+    return null;
+  }
+
+  if (cmdBase === "poetry" || cmdBase === "poetry.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, new Set(["-C", "--directory"]));
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const rest = tokens.slice(subIdx + 1);
+    if (sub === "add" || sub === "remove" || sub === "update" || sub === "lock") return "python";
+    if (sub === "install") {
+      return hasArg(rest, "--no-update", "--dry-run") ? null : "python";
+    }
+    return null;
+  }
+
+  if (cmdBase === "go" || cmdBase === "go.exe") {
+    const subIdx = findRunnerSubcommandIndex(tokens, GO_VALUE_FLAGS);
+    if (subIdx === -1) return null;
+    const sub = tokens[subIdx].toLowerCase();
+    const nextSub = tokens[subIdx + 1]?.toLowerCase() ?? "";
+    if (sub === "get" || sub === "install") return "go";
+    if (sub === "mod" && ["tidy", "edit", "init", "vendor"].includes(nextSub)) {
+      return "go";
+    }
+    return null;
+  }
+
+  return null;
+}
+
+export function findDependencyMutation(commands) {
+  const list = Array.isArray(commands) ? commands : typeof commands === "string" ? [commands] : [];
+  for (const cmd of list) {
+    for (const seg of allShellSegments(cmd)) {
+      const ecosystem = detectSegmentDependencyMutation(seg, 0);
+      if (ecosystem) {
+        return { segment: seg, ecosystem };
+      }
+    }
+  }
+  return null;
+}
+
+const CATCH_ALL_SENTINELS = ["__sentinel__.txt", "a/b/__sentinel__.txt", "__sentinel__.json"];
+
+function isCatchAllGlob(glob) {
+  const norm = toPosix(String(glob ?? "")).trim().replace(/^(?:\.\/)+/, "");
+  if (norm === "" || norm === "*" || norm === "**" || norm === "**/*") return true;
+  return CATCH_ALL_SENTINELS.some((sentinel) => matchesGlob(sentinel, norm, { caseInsensitive: true }));
+}
+
+function ownsSpecificFile(specificOwns, mustNotTouch, candidates) {
+  return candidates.some((file) => {
+    if (matchesAny(file, mustNotTouch, { caseInsensitive: true })) return false;
+    return specificOwns.some((glob) => {
+      const norm = toPosix(glob).trim().replace(/^\.\//, "");
+      if (matchesGlob(file, norm, { caseInsensitive: true })) return true;
+      const base = path.posix.basename(norm);
+      if (!isCatchAllGlob(base) && !norm.endsWith("/**") && !norm.endsWith("/*")) {
+        if (matchesGlob(file, base, { caseInsensitive: true }) && !matchesAny(norm, mustNotTouch, { caseInsensitive: true })) {
+          return true;
+        }
+      }
+      return false;
+    });
+  });
+}
+
+function roleOwnsEcosystemDependencies(roleEntry, ecosystem) {
+  if (!roleEntry || roleEntry.readOnly) return false;
+  const owns = Array.isArray(roleEntry.owns) ? roleEntry.owns : [];
+  const specificOwns = owns.filter((g) => typeof g === "string" && !isCatchAllGlob(g));
+  if (specificOwns.length === 0) return false;
+  const mustNotTouch = Array.isArray(roleEntry.mustNotTouch) ? roleEntry.mustNotTouch : [];
+
+  switch (ecosystem) {
+    case "node":
+      return (
+        ownsSpecificFile(specificOwns, mustNotTouch, ["package.json"]) &&
+        ownsSpecificFile(specificOwns, mustNotTouch, [
+          "package-lock.json",
+          "pnpm-lock.yaml",
+          "yarn.lock",
+          "bun.lock",
+          "bun.lockb"
+        ])
+      );
+    case "rust":
+      return (
+        ownsSpecificFile(specificOwns, mustNotTouch, ["Cargo.toml"]) &&
+        ownsSpecificFile(specificOwns, mustNotTouch, ["Cargo.lock"])
+      );
+    case "go":
+      return (
+        ownsSpecificFile(specificOwns, mustNotTouch, ["go.mod"]) &&
+        ownsSpecificFile(specificOwns, mustNotTouch, ["go.sum"])
+      );
+    case "python":
+      return (
+        ownsSpecificFile(specificOwns, mustNotTouch, ["pyproject.toml", "requirements.txt", "requirements-dev.txt"]) &&
+        ownsSpecificFile(specificOwns, mustNotTouch, ["uv.lock", "poetry.lock", "Pipfile.lock", "pdm.lock", "requirements.lock", "pylock.toml"])
+      );
+    case "dotnet":
+      return (
+        ownsSpecificFile(specificOwns, mustNotTouch, ["App.csproj", "Directory.Packages.props", "packages.lock.json"]) ||
+        specificOwns.some((glob) => {
+          const norm = toPosix(glob).trim().replace(/^(?:\.\/)+/, "");
+          return /\.(?:cs|fs|vb)proj$/i.test(norm) && !matchesAny(norm, mustNotTouch, { caseInsensitive: true });
+        })
+      );
+    default:
+      return false;
+  }
+}
+
+function checkDependencyMutation(commands, state, roleEntry) {
+  const hit = findDependencyMutation(commands);
+  if (!hit) return null;
+  if (roleEntry?.readOnly) {
+    return `[Law #1] Read-only role "${roleEntry.role}" cannot run dependency/lockfile-mutating command (${hit.segment}).`;
+  }
+  if (state?.config?.dependencies?.allowInstall === true) {
+    return null;
+  }
+  if (roleOwnsEcosystemDependencies(roleEntry, hit.ecosystem)) {
+    return null;
+  }
+  return `[Law #1] Dependency/lockfile mutation (${hit.ecosystem}: "${hit.segment}") is blocked while ACTIVE; use frozen install commands (e.g. npm ci / --frozen-lockfile) or grant explicit manifest+lockfile owns / config.dependencies.allowInstall.`;
+}
+
 function firstRuleHit(commands, rules) {
   for (const cmd of commands) {
     for (const [pattern, reason] of rules) {
@@ -660,10 +1049,10 @@ function checkRoleCommands(commands, roleEntry) {
   return null;
 }
 
-function readDiskMemory(repoRoot) {
-  if (!repoRoot) return null;
+function readDiskMemory(repoRoot, swarmDir = null) {
+  if (!repoRoot && !swarmDir) return null;
   try {
-    return fs.readFileSync(path.join(repoRoot, ".swarm", "SHARED_MEMORY.md"), "utf8");
+    return fs.readFileSync(path.join(swarmDir ?? resolveSwarmDir(repoRoot), "SHARED_MEMORY.md"), "utf8");
   } catch {
     return null;
   }
@@ -764,17 +1153,9 @@ const DUP_BASE_HEADER_RE = /^[ \t*-]*\**Base\s+Commit\**\s*:/gim;
 const REVIEWER_ROLES = new Set(Object.values(REVIEW_ROLE_OWNERS));
 const CANONICAL_WRITE_ROLES = new Set(["orchestrator", "code-agent", "test-agent", "docs-agent"]);
 const EXPECTED_REVIEWER_OWNS = Object.freeze({
-  "spec-reviewer": ".swarm/reviews/spec.md",
-  "quality-reviewer": ".swarm/reviews/quality.md"
+  "spec-reviewer": new Set([".swarm/reviews/spec.md", ".swarm/reviews/plan.md"]),
+  "quality-reviewer": new Set([".swarm/reviews/quality.md"])
 });
-
-function validateSourcePlan(repoRoot, rawPlan) {
-  if (!rawPlan) {
-    return "[PLAN_NOT_READY] Cannot set Status: ACTIVE without a Source Plan in .swarm/SHARED_MEMORY.md; run check-plan.";
-  }
-  const err = validatePlanFile(repoRoot, rawPlan);
-  return err ? `[PLAN_NOT_READY] ${err}; run check-plan.` : null;
-}
 
 function validateActivation(repoRoot, memoryText, state = null) {
   if (state?.bundleRoot && repoRoot) {
@@ -784,8 +1165,17 @@ function validateActivation(repoRoot, memoryText, state = null) {
       return "[SELF_HOST_ISOLATION_REQUIRED] Cannot set Status: ACTIVE when active hook bundleRoot contains repoRoot; install an isolated bundle via scripts/self-update.mjs first.";
     }
   }
-  const planErr = validateSourcePlan(repoRoot, extractSourcePlan(memoryText));
-  if (planErr) return planErr;
+  const rawPlan = extractSourcePlan(memoryText);
+  if (!rawPlan) {
+    return "[PLAN_NOT_READY] Cannot set Status: ACTIVE without a Source Plan in .swarm/SHARED_MEMORY.md; run check-plan.";
+  }
+  const singleAgent = state?.config?.plan?.singleAgent
+    ? { ...DEFAULT_SINGLE_AGENT, ...state.config.plan.singleAgent }
+    : DEFAULT_SINGLE_AGENT;
+  const planCheck = inspectPlanFile(repoRoot, rawPlan, { singleAgent });
+  if (!planCheck.ok) {
+    return `[PLAN_NOT_READY] ${planCheck.error}; run check-plan.`;
+  }
   if ([...memoryText.matchAll(DUP_BASE_HEADER_RE)].length > 1) {
     return "[BASE_COMMIT_INVALID] .swarm/SHARED_MEMORY.md cannot contain multiple Base Commit lines.";
   }
@@ -794,7 +1184,16 @@ function validateActivation(repoRoot, memoryText, state = null) {
     return '[BASE_COMMIT_REQUIRED] Cannot set Status: ACTIVE without a resolvable `- **Base Commit:** \`<sha>\`` in .swarm/SHARED_MEMORY.md (record `git rev-parse HEAD`).';
   }
   const baseErr = validateBaseCommit(repoRoot, rawBase);
-  return baseErr ? `[BASE_COMMIT_INVALID] Cannot set Status: ACTIVE (${baseErr}).` : null;
+  if (baseErr) {
+    return `[BASE_COMMIT_INVALID] Cannot set Status: ACTIVE (${baseErr}).`;
+  }
+  if (state?.config?.plan?.requireAudit === true && !planCheck.result.suggestSingleAgent) {
+    const auditErr = validatePlanAudit(repoRoot, planCheck.planText, { swarmDir: state?.swarmDir });
+    if (auditErr) {
+      return `[PLAN_AUDIT_REQUIRED] Cannot set Status: ACTIVE (${auditErr}); run spec-reviewer [plan-audit] to write .swarm/reviews/plan.md.`;
+    }
+  }
+  return null;
 }
 
 function validateSwarmClose(state, currentMemory, nextMemory) {
@@ -821,10 +1220,10 @@ function validateSwarmClose(state, currentMemory, nextMemory) {
   return null;
 }
 
-function readDiskRolesText(repoRoot) {
-  if (!repoRoot) return null;
+function readDiskRolesText(repoRoot, swarmDir = null) {
+  if (!repoRoot && !swarmDir) return null;
   try {
-    return fs.readFileSync(path.join(repoRoot, ".swarm", "roles.json"), "utf8");
+    return fs.readFileSync(path.join(swarmDir ?? resolveSwarmDir(repoRoot), "roles.json"), "utf8");
   } catch {
     return null;
   }
@@ -838,16 +1237,20 @@ function hasReviewerWriteEscalation(roleName, entry) {
   if (entry.readOnly === false) return true;
   if (entry.commandAllowlist !== undefined) return true;
   if (entry.owns !== undefined) {
-    if (!Array.isArray(entry.owns) || entry.owns.length !== 1 || typeof entry.owns[0] !== "string") return true;
-    const cleanOwn = toPosix(entry.owns[0]).replace(/^\.\//, "").toLowerCase();
-    if (cleanOwn !== EXPECTED_REVIEWER_OWNS[roleName]) return true;
+    const allowed = EXPECTED_REVIEWER_OWNS[roleName];
+    if (!Array.isArray(entry.owns) || entry.owns.length === 0 || !allowed) return true;
+    for (const item of entry.owns) {
+      if (typeof item !== "string") return true;
+      const cleanOwn = toPosix(item).replace(/^\.\//, "").toLowerCase();
+      if (!allowed.has(cleanOwn)) return true;
+    }
   }
   return false;
 }
 
 function isWriteCapableEntry(entry, roleDefaults) {
   if (!isPlainObject(entry)) return false;
-  const r = typeof entry.role === "string" ? entry.role : null;
+  const r = typeof entry.role === "string" ? entry.role.trim().toLowerCase() : null;
   if (r && REVIEWER_ROLES.has(r)) {
     return hasReviewerWriteEscalation(r, entry);
   }
@@ -862,6 +1265,14 @@ function validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewer
   if (!isPlainObject(nextRoles)) {
     return "[Law #2] .swarm/roles.json must contain a valid JSON object.";
   }
+  if (nextRoles.defaultMainRole !== undefined) {
+    if (typeof nextRoles.defaultMainRole !== "string" || !nextRoles.defaultMainRole.trim()) {
+      return '[Law #2] "defaultMainRole" in .swarm/roles.json must be a non-empty string.';
+    }
+    if (REVIEWER_ROLES.has(nextRoles.defaultMainRole.trim().toLowerCase())) {
+      return `[Law #2] "defaultMainRole" in .swarm/roles.json cannot be set to reviewer role "${nextRoles.defaultMainRole}".`;
+    }
+  }
   if (nextRoles.roles !== undefined) {
     if (!isPlainObject(nextRoles.roles)) {
       return '[Law #2] "roles" in .swarm/roles.json must be a JSON object.';
@@ -870,10 +1281,11 @@ function validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewer
       if (!isPlainObject(entry)) {
         return `[Law #2] Role override "${r}" in .swarm/roles.json must be a JSON object.`;
       }
-      if (REVIEWER_ROLES.has(r) && hasReviewerWriteEscalation(r, entry)) {
+      const normR = r.trim().toLowerCase();
+      if (REVIEWER_ROLES.has(normR) && hasReviewerWriteEscalation(normR, entry)) {
         return `[Law #2] Reviewer role "${r}" cannot be granted write permissions or custom commandAllowlist in .swarm/roles.json.`;
       }
-      if (!REVIEWER_ROLES.has(r) && Array.isArray(entry.owns) && entry.owns.some((g) => typeof g === "string" && isReviewPath(g))) {
+      if (!REVIEWER_ROLES.has(normR) && Array.isArray(entry.owns) && entry.owns.some((g) => typeof g === "string" && isReviewPath(g))) {
         return `[Law #2] Non-reviewer role "${r}" cannot claim .swarm/reviews/* ownership in .swarm/roles.json.`;
       }
     }
@@ -912,7 +1324,12 @@ function validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewer
         return `[Law #2] Session "${sid}" in .swarm/roles.json cannot hold multiple roles.`;
       }
       const roleName = entry.role;
-      const isRev = REVIEWER_ROLES.has(roleName);
+      const normRole = roleName.trim().toLowerCase();
+      const roleTagMatch = sid.match(/#role:([^#]+)$/i);
+      if (roleTagMatch && roleTagMatch[1].trim().toLowerCase() !== normRole) {
+        return `[Law #2] Session "${sid}" in .swarm/roles.json cannot map "#role:${roleTagMatch[1]}" to mismatched role "${roleName}".`;
+      }
+      const isRev = REVIEWER_ROLES.has(normRole);
       if (isRev) {
         if (callerIds.size === 0) {
           return `[Law #2] Cannot assign reviewer role "${roleName}" in .swarm/roles.json without a caller sessionId.`;
@@ -920,7 +1337,7 @@ function validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewer
         if (callerIds.has(sid)) {
           return `[Law #2] Session "${sid}" cannot self-assign reviewer role "${roleName}" in .swarm/roles.json.`;
         }
-        if (hasReviewerWriteEscalation(roleName, entry)) {
+        if (hasReviewerWriteEscalation(normRole, entry)) {
           return `[Law #2] Session "${sid}" cannot combine reviewer role "${roleName}" with write permissions in .swarm/roles.json.`;
         }
       } else if (Array.isArray(entry.owns) && entry.owns.some((g) => typeof g === "string" && isReviewPath(g))) {
@@ -934,8 +1351,9 @@ function validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewer
       }
 
       if (state.envRole && (sid === ctx.sessionId || sid === ctx.rootSessionId)) {
-        const envIsRev = REVIEWER_ROLES.has(state.envRole);
-        const envIsWriter = CANONICAL_WRITE_ROLES.has(state.envRole) || state.roleDefaults?.[state.envRole]?.readOnly === false;
+        const normEnvRole = state.envRole.trim().toLowerCase();
+        const envIsRev = REVIEWER_ROLES.has(normEnvRole);
+        const envIsWriter = CANONICAL_WRITE_ROLES.has(normEnvRole) || state.roleDefaults?.[normEnvRole]?.readOnly === false;
         if ((envIsRev && nextIsWriter) || (envIsWriter && isRev)) {
           return `[Law #2] Session "${sid}" cannot hold both SWARM_ROLE="${state.envRole}" and "${roleName}".`;
         }
@@ -946,10 +1364,10 @@ function validateRolesObject(nextRoles, priorSessions, seenWriters, seenReviewer
 }
 
 function checkRolesGate(ctx, state, roleEntry) {
-  const isRolesFile = (p) => effectiveRepoRels(p, state.repoRoot).rels.some((r) => r.toLowerCase() === ".swarm/roles.json");
+  const isRolesFile = (p) => effectiveSwarmRels(p, state).rels.some((r) => r.toLowerCase() === ".swarm/roles.json");
 
   for (const entry of commandEntriesFor(ctx, state)) {
-    const hits = inspectShellSwarmWrites(entry.command, { cwd: entry.cwd, repoRoot: state.repoRoot });
+    const hits = inspectShellSwarmWrites(entry.command, { cwd: entry.cwd, repoRoot: state.repoRoot, swarmDir: state.swarmDir });
     if (hits.rolesJson) {
       return "[Law #2] Shell command cannot modify .swarm/roles.json directly; use a file write tool so reviewer role constraints can be verified.";
     }
@@ -977,7 +1395,7 @@ function checkRolesGate(ctx, state, roleEntry) {
   const recordSessionHistory = (sid, entry) => {
     if (!isPlainObject(entry)) return;
     priorSessions.set(sid, entry);
-    if (typeof entry.role === "string" && REVIEWER_ROLES.has(entry.role)) seenReviewers.add(sid);
+    if (typeof entry.role === "string" && REVIEWER_ROLES.has(entry.role.trim().toLowerCase())) seenReviewers.add(sid);
     if (isWriteCapableEntry(entry, state.roleDefaults)) seenWriters.add(sid);
   };
 
@@ -986,7 +1404,7 @@ function checkRolesGate(ctx, state, roleEntry) {
       recordSessionHistory(sid, entry);
     }
   }
-  const diskText = readDiskRolesText(state.repoRoot);
+  const diskText = readDiskRolesText(state.repoRoot, state.swarmDir);
   if (diskText !== null) {
     try {
       const diskParsed = JSON.parse(diskText);
@@ -1052,15 +1470,15 @@ function commandEntriesFor(ctx, state) {
   return ctx.commands.map((command) => ({ command, cwd: fallbackCwd }));
 }
 
-function isSharedMemoryPath(absPath, repoRoot) {
-  return effectiveRepoRels(absPath, repoRoot).rels.some((r) => r.toLowerCase() === ".swarm/shared_memory.md");
+function isSharedMemoryPath(absPath, state) {
+  return effectiveSwarmRels(absPath, state).rels.some((r) => r.toLowerCase() === ".swarm/shared_memory.md");
 }
 
 function checkSharedMemoryGate(ctx, state) {
-  const isSharedMemory = (p) => isSharedMemoryPath(p, state.repoRoot);
+  const isSharedMemory = (p) => isSharedMemoryPath(p, state);
 
   for (const entry of commandEntriesFor(ctx, state)) {
-    const hits = inspectShellSwarmWrites(entry.command, { cwd: entry.cwd, repoRoot: state.repoRoot });
+    const hits = inspectShellSwarmWrites(entry.command, { cwd: entry.cwd, repoRoot: state.repoRoot, swarmDir: state.swarmDir });
     if (hits.swarmDir) {
       return state.active
         ? "[CLOSE_BLOCKED] [Law #2] Shell command cannot delete or move .swarm while the swarm is active; run check-close and use a full write."
@@ -1086,7 +1504,7 @@ function checkSharedMemoryGate(ctx, state) {
     return null;
   }
 
-  let currentMemory = state.memory !== undefined ? state.memory : readDiskMemory(state.repoRoot);
+  let currentMemory = state.memory !== undefined ? state.memory : readDiskMemory(state.repoRoot, state.swarmDir);
   for (const change of memChanges) {
     if (typeof change.content !== "string") {
       return state.active
@@ -1157,10 +1575,20 @@ export function evaluate(ctx, state) {
     return deny(alwaysHit);
   }
   const cmdEntries = commandEntriesFor(ctx, state);
-  if (cmdEntries.some((e) => shellWritesReviews(e.command, { cwd: e.cwd, repoRoot: state.repoRoot }))) {
+  if (cmdEntries.some((e) => shellWritesHookSessions(e.command, { cwd: e.cwd, repoRoot: state.repoRoot, swarmDir: state.swarmDir }))) {
+    return deny('[Law #2] Shell command cannot modify hook-managed session registry ".swarm/.hook-sessions.json".');
+  }
+  const hookManagedHit = checkHookManagedEdits(ctx.editPaths, state);
+  if (hookManagedHit) {
+    return deny(hookManagedHit);
+  }
+  if (cmdEntries.some((e) => shellWritesReviews(e.command, { cwd: e.cwd, repoRoot: state.repoRoot, swarmDir: state.swarmDir }))) {
     return deny("[Law #2] Shell command appears to modify reviewer-only verdict files (.swarm/reviews/*).");
   }
-  const roleEntry = resolveRole(state, ctx.sessionId);
+  const roleEntry = resolveRole(state, ctx.sessionId, {
+    agentType: ctx.agentType ?? null,
+    isSubagent: Boolean(ctx.isSubagent)
+  });
   if (!state.active) {
     const idleReviewHit = checkReviewEdits(ctx.editPaths, state, roleEntry);
     if (idleReviewHit) {
@@ -1192,11 +1620,15 @@ export function evaluate(ctx, state) {
   if (protectedShell) {
     return deny("[Law #2] Shell command appears to modify governance files (bundle or hook config).");
   }
+  const depHit = checkDependencyMutation(ctx.commands, state, roleEntry);
+  if (depHit) {
+    return deny(depHit);
+  }
   const heavySeg = findUnwrappedHeavy(ctx.commands, state);
   if (heavySeg) {
     return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
   }
-  if (cmdEntries.some((e) => shellWritesStateFiles(e.command, roleEntry, { cwd: e.cwd, repoRoot: state.repoRoot }))) {
+  if (cmdEntries.some((e) => shellWritesStateFiles(e.command, roleEntry, { cwd: e.cwd, repoRoot: state.repoRoot, swarmDir: state.swarmDir }))) {
     return deny("[Law #2] Shell command appears to modify Orchestrator-only swarm state files.");
   }
   const laneHit = checkLaneEdits(ctx.editPaths, state, roleEntry);

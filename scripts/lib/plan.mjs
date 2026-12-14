@@ -4,8 +4,15 @@
  * at least one checkbox, and Open Questions resolves to zero. Headings inside fenced code are ignored.
  */
 
+import crypto from "node:crypto";
 import path from "node:path";
-import { matchesAny, toPosix } from "./glob.mjs";
+import { globToRegExp, matchesAny, toPosix } from "./glob.mjs";
+
+/** Computes deterministic `sha256:<64-hex>` over UTF-8 LF-normalized plan text. */
+export function computePlanFingerprint(planText) {
+  const normalized = String(planText ?? "").replace(/\r\n?/g, "\n");
+  return `sha256:${crypto.createHash("sha256").update(normalized, "utf8").digest("hex")}`;
+}
 
 export const SECTIONS = Object.freeze([
   { key: "objective", label: "Objective", match: /\b(objective|goal)s?\b/i },
@@ -95,9 +102,12 @@ const ORCHESTRATOR_STATE_PATHS = new Set([
   ".swarm/shared_memory.md",
   ".swarm/roles.json",
   ".swarm/swarm.config.json",
-  ".swarm/state.json"
+  ".swarm/state.json",
+  ".swarm/.hook-sessions.json"
 ]);
 const OWNS_OVERRIDE_RE = /\b(?:roles\.json|owns\s+override|override\s+owns)\b/i;
+const PAREN_LANE_RE = /\([^)]*\blane(?:\s*:\s*|\s+)([a-z0-9][a-z0-9_-]*)\b[^)]*\)/i;
+const WORKTREE_ANNOT_RE = /\([^)]*(?:\b(?:isolated\s+)?worktree\b|\bworkspace\s*:\s*branch\b)[^)]*\)/i;
 
 function splitLaneAssignment(body) {
   let inTick = false;
@@ -125,12 +135,125 @@ function expandSimpleBraces(token) {
     .filter(Boolean);
 }
 
-function matchesLaneGlob(relPosix, globs) {
+function matchesLaneGlob(relPosix, globs, opts) {
   const clean = relPosix.replace(/\/+$/, "");
   if (!clean) return false;
-  if (matchesAny(clean, globs)) return true;
+  if (matchesAny(clean, globs, opts)) return true;
   const base = path.posix.basename(clean);
-  return !/[*?.]/.test(base) && matchesAny(`${clean}/__probe__`, globs);
+  return !/[*?.]/.test(base) && matchesAny(`${clean}/__probe__`, globs, opts);
+}
+
+function normalizePlanGlob(g) {
+  return toPosix(String(g ?? ""))
+    .trim()
+    .replace(/^\.\//, "")
+    .replace(/\/+/g, "/")
+    .replace(/\/+$/, "");
+}
+
+function concretePrefix(g) {
+  const segs = g.split("/");
+  const out = [];
+  for (const seg of segs) {
+    if (/[*?]/.test(seg)) break;
+    out.push(seg);
+  }
+  return out.join("/");
+}
+
+function isDirPrefix(parent, child) {
+  const p = parent.toLowerCase();
+  const c = child.toLowerCase();
+  return p === "" || c === p || c.startsWith(`${p}/`);
+}
+
+function isPureSubtreeGlob(g) {
+  return g === "**" || g === "**/*" || g.endsWith("/**") || g.endsWith("/**/*");
+}
+
+function globWitness(g) {
+  return g
+    .replace(/\*\*/g, "__a__")
+    .replace(/\*/g, "__x__")
+    .replace(/\?/g, "x");
+}
+
+function segmentPatternsOverlap(sa, sb) {
+  const la = sa.toLowerCase();
+  const lb = sb.toLowerCase();
+  if (la === lb) return true;
+  if (
+    globToRegExp(sa, { caseInsensitive: true }).test(globWitness(sb)) ||
+    globToRegExp(sb, { caseInsensitive: true }).test(globWitness(sa))
+  ) {
+    return true;
+  }
+  if (la.includes("*") && lb.includes("*")) {
+    const prefA = la.slice(0, la.indexOf("*"));
+    const prefB = lb.slice(0, lb.indexOf("*"));
+    const sufA = la.slice(la.lastIndexOf("*") + 1);
+    const sufB = lb.slice(lb.lastIndexOf("*") + 1);
+    const prefixCompatible = prefA.startsWith(prefB) || prefB.startsWith(prefA);
+    const suffixCompatible = sufA.endsWith(sufB) || sufB.endsWith(sufA);
+    if (prefixCompatible && suffixCompatible) return true;
+  }
+  return false;
+}
+
+/**
+ * Bidirectional glob/path overlap detector for `validateScopeLanes`.
+ * Checks exact match, `matchesLaneGlob` containment in both directions,
+ * concrete-prefix / subtree overlap, multi-`**` overlap, and segment wildcard intersection.
+ */
+export function globsOverlap(a, b) {
+  const na = normalizePlanGlob(a);
+  const nb = normalizePlanGlob(b);
+  if (!na || !nb) return false;
+  if (na.toLowerCase() === nb.toLowerCase()) return true;
+  if (matchesLaneGlob(na, [nb], { caseInsensitive: true }) || matchesLaneGlob(nb, [na], { caseInsensitive: true })) {
+    return true;
+  }
+
+  const prefA = concretePrefix(na);
+  const prefB = concretePrefix(nb);
+  const hasWildA = /[*?]/.test(na);
+  const hasWildB = /[*?]/.test(nb);
+  if (!hasWildA && !hasWildB) return false;
+
+  if (isPureSubtreeGlob(na)) {
+    if (isDirPrefix(prefA, prefB)) return true;
+    if (isDirPrefix(prefB, prefA) && nb.includes("**")) return true;
+    if (prefA && matchesAny(`${prefA}/__probe__`, [nb], { caseInsensitive: true })) return true;
+  }
+  if (isPureSubtreeGlob(nb)) {
+    if (isDirPrefix(prefB, prefA)) return true;
+    if (isDirPrefix(prefA, prefB) && na.includes("**")) return true;
+    if (prefB && matchesAny(`${prefB}/__probe__`, [na], { caseInsensitive: true })) return true;
+  }
+
+  const wa = globWitness(na);
+  const wb = globWitness(nb);
+  if (matchesAny(wa, [nb], { caseInsensitive: true }) || matchesAny(wb, [na], { caseInsensitive: true })) {
+    return true;
+  }
+
+  if (!na.includes("**") && !nb.includes("**")) {
+    const segsA = na.split("/");
+    const segsB = nb.split("/");
+    if (segsA.length === segsB.length && segsA.every((sa, idx) => segmentPatternsOverlap(sa, segsB[idx]))) {
+      return true;
+    }
+  } else if (na.includes("**") && nb.includes("**")) {
+    if (isDirPrefix(prefA, prefB) || isDirPrefix(prefB, prefA)) {
+      const lastA = na.split("/").at(-1) ?? "";
+      const lastB = nb.split("/").at(-1) ?? "";
+      if (lastA === "**" || lastB === "**" || segmentPatternsOverlap(lastA, lastB)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 function lookupRole(roles, name) {
@@ -142,7 +265,7 @@ function lookupRole(roles, name) {
 export function validateScopeLanes(lines, roles) {
   if (!roles || !Array.isArray(lines)) return [];
   const issues = [];
-  const claimedBy = new Map();
+  const claims = [];
   let fence = null;
 
   for (const line of lines) {
@@ -157,7 +280,7 @@ export function validateScopeLanes(lines, roles) {
     const pair = splitLaneAssignment(bullet[1]);
     if (!pair) continue;
 
-    const rm = pair.rhs.match(/^`?(@?[a-z][a-z0-9-]*)`?(?=$|[\s,;(])/i);
+    const rm = pair.rhs.match(/^`?(@?[a-z][a-z0-9-]*)(?:#([a-z0-9][a-z0-9_-]*))?`?(?=$|[\s,;(])/i);
     const roleName = rm ? rm[1].replace(/^@/, "").toLowerCase() : null;
     if (!roleName || LANE_SENTINEL_RE.test(roleName)) continue;
     const role = lookupRole(roles, roleName);
@@ -167,6 +290,12 @@ export function validateScopeLanes(lines, roles) {
       }
       continue;
     }
+
+    const hashLane = rm?.[2] ? rm[2].toLowerCase() : null;
+    const parenLane = pair.rhs.match(PAREN_LANE_RE)?.[1]?.toLowerCase() ?? null;
+    const laneId = hashLane ?? parenLane;
+    const ownerKey = laneId ? `${roleName}#${laneId}` : roleName;
+    const hasWorktree = WORKTREE_ANNOT_RE.test(pair.rhs);
 
     const hasOwnsOverride = OWNS_OVERRIDE_RE.test(pair.rhs);
     const rawTokens = [...pair.lhs.matchAll(PATH_TOKEN_RE)].map((m) => m[1].trim());
@@ -188,11 +317,27 @@ export function validateScopeLanes(lines, roles) {
       }
 
       const key = p.toLowerCase();
-      const prevOwner = claimedBy.get(key);
-      if (prevOwner && prevOwner !== roleName) {
-        issues.push(`lane conflict: "${p}" is assigned to multiple roles (${prevOwner}, ${roleName})`);
-      } else {
-        claimedBy.set(key, roleName);
+      for (const prev of claims) {
+        if (prev.ownerKey === ownerKey) continue;
+        if (!globsOverlap(prev.path, p)) continue;
+        const allowWorktreeOverlap =
+          prev.roleName === "code-agent" &&
+          roleName === "code-agent" &&
+          prev.ownerKey !== ownerKey &&
+          (prev.hasWorktree || hasWorktree);
+        if (!allowWorktreeOverlap) {
+          if (prev.path.toLowerCase() === key && prev.roleName !== roleName) {
+            issues.push(`lane conflict: "${p}" is assigned to multiple roles (${prev.ownerKey}, ${ownerKey})`);
+          } else {
+            issues.push(`lane conflict: "${p}" (${ownerKey}) overlaps "${prev.path}" (${prev.ownerKey})`);
+          }
+        }
+      }
+      claims.push({ path: p, roleName, ownerKey, hasWorktree });
+
+      if (key === ".swarm/.hook-sessions.json") {
+        issues.push(`lane conflict: "${p}" is a hook-managed session registry (read-only for all roles)`);
+        continue;
       }
 
       const matchesStatePath =
@@ -209,15 +354,17 @@ export function validateScopeLanes(lines, roles) {
       const matchesVerdictGlob =
         roleName !== "orchestrator" &&
         (matchesAny(".swarm/reviews/spec.md", [p], { caseInsensitive: true }) ||
-          matchesAny(".swarm/reviews/quality.md", [p], { caseInsensitive: true }));
+          matchesAny(".swarm/reviews/quality.md", [p], { caseInsensitive: true }) ||
+          matchesAny(".swarm/reviews/plan.md", [p], { caseInsensitive: true }));
       if (isExplicitReviewPath || matchesVerdictGlob) {
         const matchesReviewer =
-          (roleName === "spec-reviewer" && key === ".swarm/reviews/spec.md") ||
+          (roleName === "spec-reviewer" && (key === ".swarm/reviews/spec.md" || key === ".swarm/reviews/plan.md")) ||
           (roleName === "quality-reviewer" && key === ".swarm/reviews/quality.md");
         if (!matchesReviewer) {
           issues.push(`lane conflict: review path "${p}" is locked to its matching reviewer role`);
           continue;
         }
+        continue;
       }
 
       if (role.readOnly) {

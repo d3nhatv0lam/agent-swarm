@@ -10,16 +10,22 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
 
 ## 2. End-to-End v2.1 Swarm Flow
 
-1. **Plan Intake (`plan-intake` → `check-plan.mjs`):**
+1. **Two-Stage Plan Gate (`plan-intake` → `check-plan.mjs` → Phase-0 `[plan-audit]`):**
    - Run the portable `plan-intake` skill (`skills/plan-intake/SKILL.md`; delegates the interview to `/grill-me` on Antigravity when available, otherwise interviews one question at a time with a recommended answer) to produce a plan conforming to [`spec/PLAN.template.md`](spec/PLAN.template.md).
-   - Validate readiness before activation:
+   - **Stage 1 — Deterministic Structural Gate (`check-plan.mjs`):**
      ```bash
-     node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md --json
+     node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md --json        # 7-key JSON readiness contract
+     node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md               # Human stdout (`STRUCTURAL_GATE_PASSED` on multi-agent plans)
+     node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md --fingerprint # LF-normalized `sha256:<64-hex>` (mutually exclusive with --json)
      ```
-   - Exit `2` (`PLAN_NOT_READY`) refuses to start (`PreToolUse` hooks also deny `Status: ACTIVE` when `Source Plan` fails `check-plan` or escapes the repo). If `SUGGEST_SINGLE_AGENT` prints (`<= 2` scope files and `<= 3` acceptance criteria by default), confirm with the user whether to run a single agent or proceed with a swarm.
-2. **Phase 0–2 Execution (`Status: ACTIVE` + `Base Commit` → `docs-agent`):**
-   - Orchestrator checks git status, captures the immutable hex `Base Commit` (`git rev-parse HEAD`), detects presets via `detect-presets.mjs --repo . --write`, and initializes `.swarm/SHARED_MEMORY.md` (`Status: ACTIVE`, `Source Plan`, `Base Commit`) and `.swarm/roles.json`.
-   - Phase 1 executes disjoint writes (`code-agent` and Spec-First `test-agent`); Phase 2 runs `fast-executor` + `test-agent` sequentially via `run-locked.mjs`, parallel read-only `security-agent` / `ui-agent` audits, and **conditional `docs-agent` before Phase 2.5** so documentation edits are included in the review diff fingerprint.
+     Exit `2` (`PLAN_NOT_READY`) refuses to start (`PreToolUse` hooks also deny `Status: ACTIVE` when `Source Plan` fails `check-plan`, has bidirectional glob/lane overlaps, or escapes the repo). If `SUGGEST_SINGLE_AGENT` prints (`<= 2` scope files and `<= 3` acceptance criteria by default), confirm with the user whether to run a single agent or proceed with a swarm.
+   - **Stage 2 — Semantic Phase-0 `[plan-audit]` (`spec-reviewer`, Default for Multi-Agent Plans):** For multi-agent plans (`!suggestSingleAgent`), dispatch `spec-reviewer` (`TIER_2_REVIEWER`, read-only on repo) before `Status: ACTIVE` to verify cited paths, contracts, and lane boundaries against actual repo files (returning `[plan-audit] PLAN: <path> | VERDICT: PASS | NEEDS_REVISION`; **never** writes `.swarm/reviews/spec.md` in Phase 0).
+   - **Optional Mechanical Hook Gate (`plan.requireAudit: true`):** Set `"plan": { "requireAudit": true }` in `.swarm/swarm.config.json` to make `PreToolUse` deny `Status: ACTIVE` (`[PLAN_AUDIT_REQUIRED]`) on multi-agent plans until `spec-reviewer` writes `.swarm/reviews/plan.md` with `Verdict: PASS` and `Reviewed-Plan: sha256:<hex>` matching `check-plan.mjs --fingerprint` (`suggestSingleAgent` plans stay exempt; `.swarm/reviews/plan.md` is locked exclusively to `spec-reviewer` 24/7).
+2. **Phase 0–2 Execution (`Status: ACTIVE` + `Base Commit` → Spine-First / Worktree Lanes → `docs-agent`):**
+   - Orchestrator checks git status, captures the immutable hex `Base Commit` (`git rev-parse HEAD`), detects presets via `detect-presets.mjs --repo . --write`, and initializes `.swarm/SHARED_MEMORY.md` (`Status: ACTIVE`, `Source Plan`, `Base Commit`) and `.swarm/roles.json` (prefer `roles.<role>` + optional `"defaultMainRole": "orchestrator"`).
+   - **Automatic Cross-Harness Subagent Identity:** On Antigravity, `PostToolUse(invoke_subagent)` automatically binds `<childConversationId> -> { role: TypeName }` in hook-managed read-only `.swarm/.hook-sessions.json` (eliminating async registration races), while `conversationId !== rootConversationId` locks unmapped subagents (`research`, `self`, `browser`) to `readOnly` while `ACTIVE`. On Claude Code and Codex CLI, `normalize` reads `agent_type`/`subagent_type` and `subagents/agent-*.jsonl` transcript IDs (synthesizing `${rootSessionId}#role:${agentType}` when `agent_id` is absent) and locks unmapped subagents to `readOnly` while `ACTIVE`.
+   - **Phase 1 (Spine-First Default or Optional `(worktree)` Escape Hatch):** Default to `0-Worktree` (`workspace: "inherit"`): land shared wiring/contracts sequentially in **Phase 1A (Sequential Spine)**, then parallelize disjoint leaf files in **Phase 1B (Disjoint Leaves)** (`code-agent` escalates shared-file needs via `[escalate] NEED_SPINE_EDIT`, while Spec-First `test-agent` writes tests from contracts). When parallel `code-agent` sub-lanes must modify overlapping files concurrently, use explicit `(worktree)` annotations + `scripts/worktree.mjs` and merge back **before Phase 2**.
+   - **Phase 2 (Single-Flight Verification, Audits & Pre-Review Docs):** `fast-executor` + `test-agent` run sequentially via `run-locked.mjs` (quote-aware shell write detection prevents false positives on quoted `>`/`2>&1` while still blocking inline file writes and `pwsh -EncodedCommand`; dependency/lockfile-mutating installs stay blocked unless frozen or explicitly unlocked), parallel read-only `security-agent` / `ui-agent` audits run with zero lock contention, and **conditional `docs-agent` runs before Phase 2.5** so documentation edits are included in the review diff fingerprint.
 3. **Phase 2.5 Two-Stage Review (`spec-reviewer` → `quality-reviewer` + `--fingerprint`):**
    - **Stage 1 — `spec-reviewer` (`TIER_2_REVIEWER`, never skipped):** Audits all tracked, staged, and untracked changes since `Base Commit` against Acceptance Criteria, Contracts, Scope/Lanes, Out-of-Scope, and `[done]` `file:line` + `PROOF` claims. Runs:
      ```bash
@@ -188,21 +194,76 @@ While `.swarm/SHARED_MEMORY.md` has `Status: ACTIVE`, heavy build/test commands 
 node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- dotnet test --no-build --disable-build-servers
 ```
 
-### Example `.NET` / Avalonia Lane Mapping (`CTU-Scheduler` Style)
-`.swarm/roles.json` (written by Orchestrator; session IDs in Mode A or `roles` map with `SWARM_ROLE` in Mode B):
+### Shared Files (`Spine-First`) vs Optional Isolated Worktrees (`scripts/worktree.mjs`)
+
+- **Default — `0-Worktree` + `run-locked.mjs` + Spine-First:** Most tasks run in a single checkout (`workspace: "inherit"`) with `run-locked.mjs` serializing heavy builds/tests. When `>= 2` coders need shared wiring (interfaces, DTOs, DI registries, route tables):
+  1. **Phase 1A (Sequential Spine):** One `code-agent` lands the shared spine files first.
+  2. **Phase 1B (Disjoint Leaves):** Parallel `code-agent` sub-lanes (e.g. `code-agent (lane: auth)` / `code-agent#billing`) and `test-agent` edit strictly disjoint leaf files. If a leaf worker discovers a required change to a spine file outside its `owns`, it stops and sends `[escalate] NEED_SPINE_EDIT` (file, reason, proposed delta) to Orchestrator instead of editing out-of-lane.
+- **Optional Escape Hatch — Isolated `(worktree)` Sub-Lanes (`scripts/worktree.mjs`):** `check-plan.mjs` rejects bidirectional glob overlaps across roles or parallel `code-agent` sub-lanes unless overlapping `code-agent` sub-lanes explicitly annotate `(worktree)`, `(isolated worktree)`, or `(workspace: branch)` in `## Scope / Lanes` (which never relaxes `mustNotTouch`, `readOnly`, state, or review locks). Manage isolated worktrees under `<mainRepoRoot>/.swarm/worktrees/<lane>` on branch `swarm/<lane>` with zero extra dependencies:
+  ```bash
+  node <bundle>/scripts/worktree.mjs create --lane auth [--base <sha>] [--repo .] [--json]
+  node <bundle>/scripts/worktree.mjs list [--repo .] [--json]
+  node <bundle>/scripts/worktree.mjs cleanup --lane auth [--force] [--repo .] [--json]
+  ```
+  - Hooks running inside a linked worktree resolve `<mainRepoRoot>/.swarm` in pure `fs` (`resolveSwarmDir`, zero subprocesses) so `Status: ACTIVE`, `.swarm/roles.json`, `.swarm/.hook-sessions.json`, and 24/7 `.swarm` anti-forgery gates stay enforced while `owns`/`mustNotTouch` apply relative to the worktree root.
+  - Orchestrator merges finished `swarm/<lane>` branches into the working branch and runs `worktree.mjs cleanup` **before Phase 2** so Phase 2 verification and Phase 2.5 `Reviewed-Diff` fingerprints cover the unified tree.
+
+### Multi-Harness Model Routing (`models.json`) & `.swarm/swarm.config.json` Overrides
+
+[`models.json`](models.json) stores all concrete model IDs in one place so `agents/*.md`, `rules/AGENTS.md`, `skills/*/SKILL.md`, and `spec/*.md` stay tier-only (`TIER_1_FRONTIER`, `TIER_2_SPECIALIST`, `TIER_2_REVIEWER`, `TIER_3_FAST_CHEAP`). **Each harness reads only its own key and ignores all others:**
+
+| Key in `models.json` | Used By | Shape & Meaning |
+| :--- | :--- | :--- |
+| `agy` | **Antigravity** | `{ "subagentModel": "pro" \| "flash" \| "inherit", "swarmPin": "<model-id>" }` — `subagentModel` for `invoke_subagent` (Enforced Mode), `swarmPin` for `/swarm` (Trusted Mode). |
+| `claude` | **Claude Code** | Model alias string exported to `.claude/agents/*.md` (`sync-adapters.mjs --target claude`). |
+| `codex` | **OpenAI Codex CLI** | `{ "model": null \| "<model-id>", "effort": "low" \| "medium" \| "high" }` exported to `.codex/agents/*.toml` (`sync-adapters.mjs --target codex`). |
+| `byok` | **Experimental BYOK** | `"provider/model"` string exported only via `sync-adapters.mjs --target byok --experimental`. |
+
+Tune models, dependency installs, plan audits, and review thresholds per repository in `.swarm/swarm.config.json` (preserving `TIER_2_REVIEWER` ≠ `TIER_2_SPECIALIST` diversity; colliding overrides emit a non-blocking warning):
 ```json
 {
-  "sessions": {
-    "<code-conv-id>": {
-      "role": "code-agent",
+  "models": {
+    "tiers": {
+      "TIER_2_REVIEWER": { "agy": { "subagentModel": "inherit" } }
+    },
+    "roleOverrides": {
+      "security-agent": { "codex": { "effort": "high" } }
+    }
+  },
+  "dependencies": {
+    "allowInstall": false
+  },
+  "plan": {
+    "requireAudit": true,
+    "singleAgent": { "maxScopeFiles": 2, "maxCriteria": 3 }
+  },
+  "review": {
+    "qualityMinLines": 30,
+    "qualityMinFiles": 2
+  }
+}
+```
+- **Dependency & Lockfile Protection (`#6`):** While `Status: ACTIVE`, mutating package commands (`npm install/add`, `pnpm/yarn/bun/cargo/dotnet/pip/uv/poetry/go` mutating installs) are denied with `[Law #1]` by default. Frozen/non-mutating installs (`npm ci`, `--frozen-lockfile`, `--immutable`, `--dry-run`, `dotnet restore --locked-mode`, `cargo fetch`/`--locked`, `uv sync --frozen`, `poetry install --no-update`) always pass; unlock mutating installs for non-`readOnly` roles via `"dependencies": { "allowInstall": true }` or by granting explicit non-catch-all manifest + lockfile globs in `roleEntry.owns`.
+- **Quote-Aware Shell Guards:** `hasShellWrite` strips single- and double-quoted string interiors (while preserving double-quoted `$(...)`/backticks and dual-lexing POSIX + PowerShell/cmd quotes) and token-anchored `SAFE_DEVNULL` / `SAFE_FD_DUP` (`2>&1`), decodes `pwsh -EncodedCommand`/`-ec`/`-en` payloads, and still catches inline code file-write APIs (`writeFileSync`, `WriteAllText`, Python `open(..., 'w')`, etc.).
+
+### Example `.NET` / Avalonia Lane Mapping (`CTU-Scheduler` Style)
+`.swarm/roles.json` (written by Orchestrator; pre-configured `roles.<role>` + optional `"defaultMainRole": "orchestrator"` works automatically across Antigravity `PostToolUse(invoke_subagent)`, Claude Code / Codex `agent_type` & `subagents/agent-*.jsonl`, and Mode B `SWARM_ROLE`, with optional per-session `sessions` overrides):
+```json
+{
+  "defaultMainRole": "orchestrator",
+  "roles": {
+    "code-agent": {
       "owns": ["src/CTU.Core/**", "src/CTU.App/**"],
       "mustNotTouch": ["tests/**", "docs/**", "README.md", "CHANGELOG.md"]
     },
-    "<test-conv-id>": {
-      "role": "test-agent",
+    "test-agent": {
       "owns": ["tests/CTU.Tests/**"],
       "mustNotTouch": ["src/**", "docs/**"]
-    },
+    }
+  },
+  "sessions": {
+    "<code-conv-id>": { "role": "code-agent" },
+    "<test-conv-id>": { "role": "test-agent" },
     "<ui-conv-id>": { "role": "ui-agent" },
     "<sec-conv-id>": { "role": "security-agent" },
     "<doc-conv-id>": { "role": "docs-agent" },
@@ -212,7 +273,6 @@ node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- dotnet tes
   }
 }
 ```
-Reviewer model diversity (`TIER_2_REVIEWER` ≠ `TIER_2_SPECIALIST`) is configured in [`models.json`](models.json) and can be tuned per repository or role via `.swarm/swarm.config.json` (`roleOverrides` / `models`).
 
 ---
 
@@ -224,12 +284,14 @@ Reviewer model diversity (`TIER_2_REVIEWER` ≠ `TIER_2_SPECIALIST`) is configur
 
 ## 6. Bundle Self-Test & Validation
 ```bash
-npm test                                                  # node --test (Node >= 22, zero runtime dependencies)
-node scripts/check-plan.mjs --plan <plan.md> --json       # Verify plan readiness (0 READY / 2 NOT_READY)
-node scripts/check-close.mjs --repo . --json              # Verify Phase 4 review & fingerprint close gate
-node scripts/self-update.mjs --dry-run --json             # Verify bundle manifest, symlink & isolation gates (idle only, no writes)
-node scripts/install.mjs --dry-run --harness all --json   # Preview local installer gates & bundle manifest (idle only, no writes)
-agy plugin validate .                                     # Antigravity bundle manifest, agents, rules, and hooks check
+npm test                                                       # node --test (Node >= 22, zero runtime dependencies)
+node scripts/check-plan.mjs --plan <plan.md> --json            # Verify plan readiness (0 READY / 2 NOT_READY)
+node scripts/check-plan.mjs --plan <plan.md> --fingerprint     # Compute LF-normalized plan sha256 fingerprint
+node scripts/worktree.mjs list --json                          # List active optional .swarm/worktrees/<lane> worktrees
+node scripts/check-close.mjs --repo . --json                   # Verify Phase 4 review & fingerprint close gate
+node scripts/self-update.mjs --dry-run --json                  # Verify bundle manifest, symlink & isolation gates (idle only, no writes)
+node scripts/install.mjs --dry-run --harness all --json        # Preview local installer gates & bundle manifest (idle only, no writes)
+agy plugin validate .                                          # Antigravity bundle manifest, agents, rules, and hooks check
 ```
 
 ---

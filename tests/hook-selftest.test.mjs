@@ -267,3 +267,35 @@ test("hook-selftest CLI: guide, enable, sanitize, restore, and error paths", (t)
   fs.writeFileSync(badLog, "not-json\n", "utf8");
   assert.equal(run(["--harness", "claude", "--repo", emptyRepo, "--action", "sanitize"]).status, 1);
 });
+
+test("TC-06: hook-selftest sanitize preserves agent_type, subagent_type, and sanitized subagents/agent-<ID>.jsonl marker", () => {
+  const fakeHome = path.join(os.tmpdir(), "fake-home-zoe");
+  const fakeRepo = path.join(fakeHome, "work", "private-app");
+  const subTranscript = path.join(fakeHome, ".claude", "projects", "private-app", "subagents", "agent-abc987.jsonl");
+
+  const clean = sanitizeRecord(
+    {
+      ts: "2026-12-14T00:00:00.000Z",
+      argvEvent: "PreToolUse",
+      hookCwd: fakeRepo,
+      env: { CLAUDE_PROJECT_DIR: fakeRepo },
+      payload: {
+        session_id: "claude-root-01",
+        agent_type: "code-agent",
+        subagent_type: "spec-reviewer",
+        transcript_path: subTranscript,
+        cwd: fakeRepo,
+        hook_event_name: "PreToolUse",
+        tool_name: "Edit",
+        tool_input: { file_path: path.join(fakeRepo, "src", "app.js") }
+      }
+    },
+    { homeDir: fakeHome, repoRoot: fakeRepo }
+  );
+
+  assert.equal(clean.payload.agent_type, "code-agent");
+  assert.equal(clean.payload.subagent_type, "spec-reviewer");
+  assert.ok(clean.payload.transcript_path.startsWith("<HOME>"), clean.payload.transcript_path);
+  assert.equal(clean.payload.transcript_path.includes("zoe"), false, clean.payload.transcript_path);
+  assert.match(clean.payload.transcript_path, /subagents[/\\]agent-[A-Za-z0-9_<>-]+\.jsonl$/);
+});
