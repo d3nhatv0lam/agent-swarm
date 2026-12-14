@@ -87,6 +87,16 @@ function syncTreeInPlace(srcDir, dstDir) {
         const dstStat = fs.lstatSync(dstPath);
         if (dstStat.isDirectory() && !dstStat.isSymbolicLink()) {
           fs.rmSync(dstPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        } else if (dstStat.isSymbolicLink()) {
+          try {
+            fs.unlinkSync(dstPath);
+          } catch (unlinkErr) {
+            if (unlinkErr?.code === "EPERM" || unlinkErr?.code === "EISDIR") {
+              fs.rmdirSync(dstPath);
+            } else {
+              throw unlinkErr;
+            }
+          }
         }
       } catch (err) {
         if (err?.code !== "ENOENT") throw err;
@@ -109,7 +119,13 @@ export function defaultRunTests(repoRoot) {
   };
 }
 
-export function resolveInstallDest({ repoRoot, target = "global", dest = null, homeDir = os.homedir() } = {}) {
+export function resolveInstallDest({
+  repoRoot,
+  projectRoot = null,
+  target = "global",
+  dest = null,
+  homeDir = os.homedir()
+} = {}) {
   if (dest !== null && dest !== undefined) {
     const trimmed = String(dest).trim();
     if (!trimmed) {
@@ -121,9 +137,26 @@ export function resolveInstallDest({ repoRoot, target = "global", dest = null, h
     return { target: "global", dest: path.join(homeDir, ".gemini", "config", "plugins", "agent-swarm") };
   }
   if (target === "local") {
-    return { target: "local", dest: path.join(path.resolve(repoRoot ?? process.cwd()), ".agents", "plugins", "agent-swarm") };
+    return {
+      target: "local",
+      dest: path.join(path.resolve(projectRoot ?? repoRoot ?? process.cwd()), ".agents", "plugins", "agent-swarm")
+    };
   }
   throw new Error(`Invalid --target "${target}" (expected global or local)`);
+}
+
+function sameResolvedPath(a, b) {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function violatesRootBoundary(destReal, rootReal) {
+  const rootInsideDest = relativeTo(rootReal, destReal);
+  const destInsideRoot = relativeTo(destReal, rootReal);
+  return (
+    sameResolvedPath(destReal, rootReal) ||
+    rootInsideDest !== null ||
+    (destInsideRoot !== null && destInsideRoot.toLowerCase() !== ".agents/plugins/agent-swarm")
+  );
 }
 
 function isInsideBundleItems(relTarget) {
@@ -259,6 +292,7 @@ function readGitProvenance(repoReal) {
 
 export function promoteBundle({
   repoRoot = process.cwd(),
+  projectRoot = null,
   target = "global",
   dest = null,
   dryRun = false,
@@ -268,10 +302,12 @@ export function promoteBundle({
 } = {}) {
   const repoAbs = path.resolve(repoRoot);
   const repoReal = resolveRealPath(repoAbs);
+  const hasProject = projectRoot !== null && projectRoot !== undefined;
+  const projectReal = hasProject ? resolveRealPath(path.resolve(projectRoot)) : null;
 
   let resolved;
   try {
-    resolved = resolveInstallDest({ repoRoot: repoReal, target, dest, homeDir });
+    resolved = resolveInstallDest({ repoRoot: repoReal, projectRoot: projectReal, target, dest, homeDir });
   } catch (err) {
     return {
       ok: false,
@@ -313,15 +349,22 @@ export function promoteBundle({
 
   // Gate 1: Destination realpath boundary
   const destReal = resolveRealPath(resolved.dest);
-  const repoInsideDest = relativeTo(repoReal, destReal);
-  const destInsideRepo = relativeTo(destReal, repoReal);
-  if (
-    destReal.toLowerCase() === repoReal.toLowerCase() ||
-    repoInsideDest !== null ||
-    (destInsideRepo !== null && destInsideRepo.toLowerCase() !== ".agents/plugins/agent-swarm")
-  ) {
+  if (resolved.target === "local") {
+    const localRootReal = projectReal ?? repoReal;
+    if (relativeTo(destReal, localRootReal)?.toLowerCase() !== ".agents/plugins/agent-swarm") {
+      return fail(
+        `Destination "${resolved.dest}" (resolves to "${destReal}") violates local bundle boundary; expected ".agents/plugins/agent-swarm" inside "${localRootReal}".`
+      );
+    }
+  }
+  if (violatesRootBoundary(destReal, repoReal)) {
     return fail(
       `Destination "${resolved.dest}" (resolves to "${destReal}") violates repoRoot boundary; choose an external path or .agents/plugins/agent-swarm.`
+    );
+  }
+  if (projectReal && violatesRootBoundary(destReal, projectReal)) {
+    return fail(
+      `Destination "${resolved.dest}" (resolves to "${destReal}") violates projectRoot boundary; choose an external path or .agents/plugins/agent-swarm.`
     );
   }
 
@@ -329,6 +372,12 @@ export function promoteBundle({
   const activeErr = checkNotActive(repoReal);
   if (activeErr) {
     return fail(activeErr);
+  }
+  if (projectReal && !sameResolvedPath(projectReal, repoReal)) {
+    const projectActiveErr = checkNotActive(projectReal);
+    if (projectActiveErr) {
+      return fail(projectActiveErr);
+    }
   }
 
   // Gate 3: Bundle & symlink integrity + manifest validation
@@ -371,6 +420,12 @@ export function promoteBundle({
     const activeAfter = checkNotActive(repoReal);
     if (activeAfter) {
       return fail(activeAfter, { version, gitCommit, gitDirty, testsRan: true });
+    }
+    if (projectReal && !sameResolvedPath(projectReal, repoReal)) {
+      const projectActiveAfter = checkNotActive(projectReal);
+      if (projectActiveAfter) {
+        return fail(projectActiveAfter, { version, gitCommit, gitDirty, testsRan: true });
+      }
     }
     manifests = inspectBundle(repoReal);
     if (!manifests.ok) {
@@ -566,6 +621,9 @@ export function runCli(
   return res.ok ? 0 : 2;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
+if (
+  process.argv[1] &&
+  resolveRealPath(process.argv[1]).toLowerCase() === resolveRealPath(fileURLToPath(import.meta.url)).toLowerCase()
+) {
   process.exitCode = runCli();
 }

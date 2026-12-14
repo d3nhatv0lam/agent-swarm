@@ -71,6 +71,33 @@ const ENV_VALUE_FLAGS = new Set(["-u", "--unset", "-C", "--chdir", "-a", "--argv
 const ENV_SPLIT_FLAGS = new Set(["-S", "--split-string"]);
 const RUN_LOCKED_VALUE_FLAGS = new Set(["--lock", "--repo", "--wait", "--role", "--harness"]);
 const SELF_UPDATE_TEXT_RE = /\bself-update\.mjs\b/i;
+const INSTALLER_TEXT_RE = /\binstall\.mjs\b/i;
+const AGENT_SWARM_BIN_RE = /^agent-swarm(?:\.(?:cmd|ps1|exe))?$/i;
+const AGENT_SWARM_PKG_RE =
+  /^(?:(?:npm:(?:@[a-z0-9_.-]+\/)?|@[a-z0-9_.-]+\/|github:[a-z0-9_.-]+\/|file:(?:[^\s]*\/)?|(?:(?:git\+)?(?:https?|ssh)|git):\/\/[^/\s]+[:/][^\s]*\/|[a-z0-9][a-z0-9_.-]*\/)?agent-swarm)(?:[/@#?].*|\.git(?:[#@?].*)?)?$/i;
+const DIRECT_RUNNER_BINS = new Set(["npx", "npx.cmd", "npx.exe", "pnpx", "pnpx.cmd", "pnpx.exe", "bunx", "bunx.exe"]);
+const NPM_VALUE_FLAGS = new Set([
+  "--prefix", "-C", "--userconfig", "--cache", "--registry", "--workspace", "-w",
+  "--loglevel", "--fetch-retries", "--fetch-retry-mintimeout", "--fetch-retry-maxtimeout",
+  "--fetch-timeout", "--script-shell", "--tag", "--scope", "--otp", "--os", "--cpu", "--libc",
+  "--globalconfig", "--ca", "--cafile", "--proxy", "--https-proxy"
+]);
+const PNPM_VALUE_FLAGS = new Set([
+  "--dir", "-C", "--filter", "--prefix", "--store-dir", "--registry", "--config",
+  "--loglevel", "--fetch-retries", "--script-shell", "--tag", "--workspace-concurrency",
+  "--network-concurrency", "--reporter", "--scope"
+]);
+const BUN_VALUE_FLAGS = new Set(["--cwd", "--config", "-c", "--env-file", "--preload", "-r", "--port", "--conditions", "--main-fields"]);
+const PWSH_VALUE_FLAGS = new Set([
+  "-executionpolicy", "-ep", "-windowstyle", "-w", "-workingdirectory", "-wd",
+  "-configurationname", "-config", "-settingsfile", "-inputformat", "-if", "-outputformat", "-of"
+]);
+const RUNNER_VALUE_FLAGS = new Set([
+  "-p", "--package", "-c", "--call",
+  "--prefix", "-C", "--dir", "--filter", "--workspace", "-w",
+  "--registry", "--cache", "--userconfig", "--store-dir", "--cwd",
+  "--shell", "--node-options", "--loglevel", "--fetch-retries", "--script-shell", "--tag", "--scope"
+]);
 const MAX_UNWRAP_DEPTH = 5;
 
 function unquoteShellToken(raw) {
@@ -78,16 +105,115 @@ function unquoteShellToken(raw) {
   return whole !== null ? whole : raw.replace(/["']/g, "");
 }
 
+function unwrapQuotedCommand(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return null;
+  const inner = unquoteWhole(trimmed);
+  if (inner === null) return trimmed;
+  return trimmed.startsWith('"') ? inner.replace(/\\"/g, '"') : inner;
+}
+
+function splitRawShellSegments(source) {
+  const segments = [];
+  let cur = "";
+  let quote = null;
+  const text = String(source ?? "");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      cur += ch;
+      if (quote === '"' && ch === "\\" && text[i + 1] === '"') cur += text[++i];
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+    } else if (ch === ";" || ch === "\n" || ch === "|") {
+      if (text[i + 1] === "|") i++;
+      if (cur.trim()) segments.push(cur.trim());
+      cur = "";
+    } else if (ch === "&") {
+      if (text[i + 1] === "&") {
+        i++;
+      } else if (text[i - 1] === ">" || text[i + 1] === ">") {
+        cur += ch;
+        continue;
+      }
+      if (cur.trim()) segments.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) segments.push(cur.trim());
+  return segments;
+}
+
+function allShellSegments(command) {
+  const seen = new Set();
+  const out = [];
+  for (const seg of [...splitRawShellSegments(command), ...splitShellSegments(command), ...expandShellSegments(command)]) {
+    if (!seen.has(seg)) {
+      seen.add(seg);
+      out.push(seg);
+    }
+  }
+  return out;
+}
+
 function tokenizeCommand(text) {
   return String(text ?? "").match(/(?:"(?:\\"|[^"])*"|'[^']*'|[^\s"']+)+/g) ?? [];
 }
 
-function isSelfUpdateScript(token) {
-  if (!token) return false;
-  return path.posix.basename(toPosix(token)).toLowerCase() === "self-update.mjs";
+function baseNameLower(token) {
+  return token ? path.posix.basename(toPosix(token)).toLowerCase() : "";
 }
 
-function stripEnvTokens(rawTokens) {
+function isSelfUpdateScript(token) {
+  return baseNameLower(token) === "self-update.mjs";
+}
+
+function isInstallScript(token) {
+  return baseNameLower(token) === "install.mjs";
+}
+
+function isAgentSwarmBin(token) {
+  return AGENT_SWARM_BIN_RE.test(baseNameLower(token));
+}
+
+function isAgentSwarmRepo(repoRoot) {
+  if (!repoRoot) return false;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+    return pkg?.name === "agent-swarm" || Boolean(pkg?.bin?.["agent-swarm"]);
+  } catch {
+    return false;
+  }
+}
+
+function isLocalAgentSwarmSpec(token, repoRoot) {
+  if (!token || !repoRoot) return false;
+  const noFile = String(token).trim().replace(/^file:(?:\/\/)?/i, "");
+  if (!noFile) return false;
+  if (noFile === "." || noFile === "./" || noFile === ".\\") {
+    return isAgentSwarmRepo(repoRoot);
+  }
+  try {
+    const resolved = resolveRealPath(path.resolve(repoRoot, noFile));
+    const repoReal = resolveRealPath(repoRoot);
+    const same = process.platform === "win32" ? resolved.toLowerCase() === repoReal.toLowerCase() : resolved === repoReal;
+    if (same) return isAgentSwarmRepo(repoRoot);
+  } catch {}
+  return false;
+}
+
+function isAgentSwarmPackageSpec(token, repoRoot = null) {
+  if (!token) return false;
+  return AGENT_SWARM_PKG_RE.test(String(token).trim()) || isLocalAgentSwarmSpec(token, repoRoot);
+}
+
+function stripEnvTokens(rawTokens, envTextRe) {
   let tokens = [...rawTokens];
   let idx = 0;
   while (idx < tokens.length) {
@@ -97,8 +223,8 @@ function stripEnvTokens(rawTokens) {
       continue;
     }
     if (/^[A-Za-z_]\w*=/.test(cur)) {
-      if (/^NODE_OPTIONS=/i.test(cur) && SELF_UPDATE_TEXT_RE.test(cur)) {
-        return { tokens: [], envForcesSelfUpdate: true };
+      if (/^NODE_OPTIONS=/i.test(cur) && envTextRe.test(cur)) {
+        return { tokens: [], envMatched: true };
       }
       idx++;
       continue;
@@ -132,8 +258,8 @@ function stripEnvTokens(rawTokens) {
           continue;
         }
         if (/^[A-Za-z_]\w*=/.test(opt)) {
-          if (/^NODE_OPTIONS=/i.test(opt) && SELF_UPDATE_TEXT_RE.test(opt)) {
-            return { tokens: [], envForcesSelfUpdate: true };
+          if (/^NODE_OPTIONS=/i.test(opt) && envTextRe.test(opt)) {
+            return { tokens: [], envMatched: true };
           }
           idx++;
           continue;
@@ -144,7 +270,7 @@ function stripEnvTokens(rawTokens) {
     }
     break;
   }
-  return { tokens: tokens.slice(idx), envForcesSelfUpdate: false };
+  return { tokens: tokens.slice(idx), envMatched: false };
 }
 
 function extractNestedWrapperCommand(rawTokens) {
@@ -184,7 +310,7 @@ function extractNestedWrapperCommand(rawTokens) {
         }
         const joined = rawTokens.slice(k).join(" ").trim();
         if (!joined) return null;
-        return unquoteWhole(joined) ?? joined;
+        return unwrapQuotedCommand(joined);
       }
       return null;
     }
@@ -196,8 +322,12 @@ function extractNestedWrapperCommand(rawTokens) {
       for (let i = 1; i < rawTokens.length; i++) {
         const tok = unquoteShellToken(rawTokens[i]).toLowerCase();
         if (tok === "/c" || tok === "/k") {
-          const rest = rawTokens.slice(i + 1).join(" ").trim();
-          return rest ? unquoteWhole(rest) ?? rest : null;
+          let j = i + 1;
+          while (j < rawTokens.length && /^\/[a-z](?::\S+)?$/i.test(unquoteShellToken(rawTokens[j]))) {
+            j++;
+          }
+          const rest = rawTokens.slice(j).join(" ").trim();
+          return rest ? unwrapQuotedCommand(rest) : null;
         }
       }
       return null;
@@ -205,6 +335,10 @@ function extractNestedWrapperCommand(rawTokens) {
     if (cmdBase === "pwsh" || cmdBase === "pwsh.exe" || cmdBase === "powershell" || cmdBase === "powershell.exe") {
       for (let i = 1; i < rawTokens.length; i++) {
         const tok = unquoteShellToken(rawTokens[i]).toLowerCase();
+        if (PWSH_VALUE_FLAGS.has(tok)) {
+          i++;
+          continue;
+        }
         if (tok === "-encodedcommand" || tok === "-ec" || tok === "-enc") {
           const b64 = rawTokens[i + 1] ? unquoteShellToken(rawTokens[i + 1]) : "";
           if (!b64) return null;
@@ -217,7 +351,7 @@ function extractNestedWrapperCommand(rawTokens) {
         if (tok === "-command" || tok === "-c") {
           let rest = rawTokens.slice(i + 1).join(" ").trim();
           if (!rest) return null;
-          rest = unquoteWhole(rest) ?? rest;
+          rest = unwrapQuotedCommand(rest) ?? rest;
           rest = rest.replace(/^&\s*/, "").trim();
           if (rest.startsWith("{") && rest.endsWith("}")) {
             rest = rest.slice(1, -1).trim();
@@ -237,35 +371,167 @@ function extractNestedWrapperCommand(rawTokens) {
       if (tok === "--command" || /^-[a-z]*c[a-z]*$/i.test(tok)) {
         const next = rawTokens[i + 1];
         if (!next) return null;
-        return unquoteWhole(next) ?? unquoteShellToken(next);
+        return unwrapQuotedCommand(next);
       }
     }
   }
   return null;
 }
 
-function segmentRunsSelfUpdate(seg, depth = 0) {
-  const { tokens: rawTokens, envForcesSelfUpdate } = stripEnvTokens(tokenizeCommand(seg));
-  if (envForcesSelfUpdate) return true;
-  if (rawTokens.length === 0) return false;
+function stripGroupDelimiters(tokens) {
+  const out = [...tokens];
+  while (out.length && (out[0] === "{" || out[0] === "(" || out[0] === "&")) out.shift();
+  while (out.length && (out[out.length - 1] === "}" || out[out.length - 1] === ")")) out.pop();
+  return out;
+}
 
-  if (depth < MAX_UNWRAP_DEPTH) {
-    const inner = extractNestedWrapperCommand(rawTokens);
-    if (inner) {
-      return expandShellSegments(inner).some((sub) => segmentRunsSelfUpdate(sub, depth + 1));
+function inspectRunnerArgs(args, mode, depth, repoRoot) {
+  let afterDoubleDash = false;
+  for (let i = 0; i < args.length; i++) {
+    const tok = args[i];
+    if (!afterDoubleDash && tok === "--") {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && tok.startsWith("-")) {
+      const eqIdx = tok.indexOf("=");
+      if (eqIdx !== -1) {
+        const flag = tok.slice(0, eqIdx);
+        const val = tok.slice(eqIdx + 1);
+        if ((flag === "-p" || flag === "--package") && isAgentSwarmPackageSpec(val, repoRoot)) return true;
+        if (
+          (flag === "-c" || flag === "--call") &&
+          allShellSegments(val).some((sub) => segmentRunsMode(sub, mode, depth + 1, repoRoot))
+        ) {
+          return true;
+        }
+        if (flag === "--node-options" && mode.textRe.test(val)) return true;
+        continue;
+      }
+      const isCombinedPkg = /^-[a-z]*p$/i.test(tok);
+      const isCombinedCall = /^-[a-z]*c$/i.test(tok);
+      if (RUNNER_VALUE_FLAGS.has(tok) || isCombinedPkg || isCombinedCall) {
+        const nextVal = args[i + 1];
+        if ((tok === "--package" || isCombinedPkg) && isAgentSwarmPackageSpec(nextVal, repoRoot)) return true;
+        if (
+          (tok === "--call" || isCombinedCall) &&
+          typeof nextVal === "string" &&
+          allShellSegments(nextVal).some((sub) => segmentRunsMode(sub, mode, depth + 1, repoRoot))
+        ) {
+          return true;
+        }
+        if (tok === "--node-options" && typeof nextVal === "string" && mode.textRe.test(nextVal)) return true;
+        i++;
+        continue;
+      }
+      continue;
+    }
+    if (isAgentSwarmPackageSpec(tok, repoRoot)) return true;
+    return tokensRunMode(args.slice(i), mode, depth + 1, repoRoot);
+  }
+  return false;
+}
+
+function findRunnerSubcommandIndex(tokens, valueFlags) {
+  for (let i = 1; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok === "--") return -1;
+    if (tok.startsWith("-")) {
+      if (!tok.includes("=") && valueFlags.has(tok)) i++;
+      continue;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function isPreloadHit(val, mode) {
+  if (!val) return false;
+  return mode.matchScript(val) || (/^data:/i.test(val) && mode.textRe.test(val));
+}
+
+function tokensRunMode(tokens, mode, depth, repoRoot) {
+  const cleanTokens = stripGroupDelimiters(tokens);
+  if (cleanTokens.length === 0) return false;
+  const cmdTok = cleanTokens[0];
+  const cmdBase = baseNameLower(cmdTok);
+
+  if (mode.matchScript(cmdTok)) return true;
+  if (mode.matchPackageRunners) {
+    if (isAgentSwarmBin(cmdTok)) return true;
+    if (DIRECT_RUNNER_BINS.has(cmdBase)) {
+      return inspectRunnerArgs(cleanTokens.slice(1), mode, depth, repoRoot);
+    }
+    if (cmdBase === "npm" || cmdBase === "npm.cmd" || cmdBase === "npm.exe") {
+      const subIdx = findRunnerSubcommandIndex(cleanTokens, NPM_VALUE_FLAGS);
+      if (subIdx !== -1 && (cleanTokens[subIdx] === "exec" || cleanTokens[subIdx] === "x")) {
+        return inspectRunnerArgs(cleanTokens.slice(subIdx + 1), mode, depth, repoRoot);
+      }
+      return false;
+    }
+    if (cmdBase === "pnpm" || cmdBase === "pnpm.cmd" || cmdBase === "pnpm.exe") {
+      const subIdx = findRunnerSubcommandIndex(cleanTokens, PNPM_VALUE_FLAGS);
+      if (subIdx !== -1 && (cleanTokens[subIdx] === "dlx" || cleanTokens[subIdx] === "exec")) {
+        return inspectRunnerArgs(cleanTokens.slice(subIdx + 1), mode, depth, repoRoot);
+      }
+      return false;
+    }
+    if (cmdBase === "yarn" || cmdBase === "yarn.cmd" || cmdBase === "yarn.exe") {
+      const subIdx = findRunnerSubcommandIndex(cleanTokens, NPM_VALUE_FLAGS);
+      if (subIdx !== -1 && cleanTokens[subIdx] === "dlx") {
+        return inspectRunnerArgs(cleanTokens.slice(subIdx + 1), mode, depth, repoRoot);
+      }
+      return false;
+    }
+    if (cmdBase === "bun" || cmdBase === "bun.exe") {
+      for (let i = 1; i < cleanTokens.length; i++) {
+        const tok = cleanTokens[i];
+        if (tok === "--") {
+          const nextTok = cleanTokens[i + 1];
+          return nextTok ? mode.matchScript(nextTok) : false;
+        }
+        if (tok.startsWith("-")) {
+          const eqIdx = tok.indexOf("=");
+          if (eqIdx !== -1) {
+            const flag = tok.slice(0, eqIdx);
+            const val = tok.slice(eqIdx + 1);
+            if ((flag === "-r" || flag === "--preload") && isPreloadHit(val, mode)) return true;
+            if ((flag === "-e" || flag === "--eval" || flag === "-p" || flag === "--print") && mode.textRe.test(val)) return true;
+            continue;
+          }
+          if (tok === "-e" || tok === "--eval" || tok === "-p" || tok === "--print") {
+            const nextVal = cleanTokens[i + 1];
+            if (typeof nextVal === "string" && mode.textRe.test(nextVal)) return true;
+            i++;
+            continue;
+          }
+          if (BUN_VALUE_FLAGS.has(tok)) {
+            const nextVal = cleanTokens[i + 1];
+            if ((tok === "-r" || tok === "--preload") && isPreloadHit(nextVal, mode)) return true;
+            i++;
+            continue;
+          }
+          continue;
+        }
+        if (tok === "x") {
+          return inspectRunnerArgs(cleanTokens.slice(i + 1), mode, depth, repoRoot);
+        }
+        if (tok === "run") {
+          const nextTok = cleanTokens[i + 1];
+          return nextTok ? mode.matchScript(nextTok) : false;
+        }
+        return mode.matchScript(tok);
+      }
+      return false;
     }
   }
 
-  const tokens = rawTokens.map(unquoteShellToken).filter(Boolean);
-  if (tokens.length === 0) return false;
-  const cmdTok = tokens[0];
-  if (isSelfUpdateScript(cmdTok)) return true;
-  if (!NODE_EXE_RE.test(path.posix.basename(toPosix(cmdTok)))) return false;
+  if (!NODE_EXE_RE.test(cmdBase)) return false;
 
   let hasSafeFlag = false;
   let afterDoubleDash = false;
-  for (let i = 1; i < tokens.length; i++) {
-    const tok = tokens[i];
+  for (let i = 1; i < cleanTokens.length; i++) {
+    const tok = cleanTokens[i];
     if (!afterDoubleDash && tok === "--") {
       afterDoubleDash = true;
       continue;
@@ -279,21 +545,21 @@ function segmentRunsSelfUpdate(seg, depth = 0) {
       if (eqIdx !== -1) {
         const flag = tok.slice(0, eqIdx);
         const val = tok.slice(eqIdx + 1);
-        if (NODE_PRELOAD_FLAGS.has(flag) && isSelfUpdateScript(val)) {
+        if (NODE_PRELOAD_FLAGS.has(flag) && isPreloadHit(val, mode)) {
           return true;
         }
-        if (NODE_EVAL_FLAGS.has(flag) && SELF_UPDATE_TEXT_RE.test(val)) {
+        if (NODE_EVAL_FLAGS.has(flag) && mode.textRe.test(val)) {
           return true;
         }
         continue;
       }
       const isCombinedEval = /^-[cip]*[ep][cip]*$/i.test(tok);
       if (NODE_VALUE_FLAGS.has(tok) || isCombinedEval) {
-        const nextVal = tokens[i + 1];
-        if (NODE_PRELOAD_FLAGS.has(tok) && isSelfUpdateScript(nextVal)) {
+        const nextVal = cleanTokens[i + 1];
+        if (NODE_PRELOAD_FLAGS.has(tok) && isPreloadHit(nextVal, mode)) {
           return true;
         }
-        if ((NODE_EVAL_FLAGS.has(tok) || isCombinedEval) && typeof nextVal === "string" && SELF_UPDATE_TEXT_RE.test(nextVal)) {
+        if ((NODE_EVAL_FLAGS.has(tok) || isCombinedEval) && typeof nextVal === "string" && mode.textRe.test(nextVal)) {
           return true;
         }
         i++;
@@ -301,13 +567,48 @@ function segmentRunsSelfUpdate(seg, depth = 0) {
       }
       continue;
     }
-    return !hasSafeFlag && isSelfUpdateScript(tok);
+    return !hasSafeFlag && mode.matchScript(tok);
   }
   return false;
 }
 
+const SELF_UPDATE_MODE = Object.freeze({
+  matchScript: isSelfUpdateScript,
+  textRe: SELF_UPDATE_TEXT_RE,
+  matchPackageRunners: false
+});
+
+const INSTALLER_MODE = Object.freeze({
+  matchScript: (tok) => isInstallScript(tok) || isAgentSwarmBin(tok),
+  textRe: INSTALLER_TEXT_RE,
+  matchPackageRunners: true
+});
+
+function segmentRunsMode(seg, mode, depth = 0, repoRoot = null) {
+  if (/(?:^|[\s"'`;])(?:\$env:)?NODE_OPTIONS\s*=/i.test(seg) && mode.textRe.test(seg)) {
+    return true;
+  }
+  const { tokens: rawTokens, envMatched } = stripEnvTokens(tokenizeCommand(seg), mode.textRe);
+  if (envMatched) return true;
+  if (rawTokens.length === 0) return false;
+
+  if (depth < MAX_UNWRAP_DEPTH) {
+    const inner = extractNestedWrapperCommand(rawTokens);
+    if (inner) {
+      return allShellSegments(inner).some((sub) => segmentRunsMode(sub, mode, depth + 1, repoRoot));
+    }
+  }
+
+  const tokens = rawTokens.map(unquoteShellToken).filter(Boolean);
+  return tokensRunMode(tokens, mode, depth, repoRoot);
+}
+
 export function shellRunsSelfUpdate(command) {
-  return expandShellSegments(command).some((seg) => segmentRunsSelfUpdate(seg, 0));
+  return allShellSegments(command).some((seg) => segmentRunsMode(seg, SELF_UPDATE_MODE, 0, null));
+}
+
+export function shellRunsInstaller(command, repoRoot = null) {
+  return allShellSegments(command).some((seg) => segmentRunsMode(seg, INSTALLER_MODE, 0, repoRoot));
 }
 
 function firstRuleHit(commands, rules) {
@@ -879,6 +1180,9 @@ export function evaluate(ctx, state) {
   }
   if (ctx.commands.some((c) => shellRunsSelfUpdate(c))) {
     return deny("[Law #2] Bundle self-update is blocked while a swarm run is ACTIVE.");
+  }
+  if (ctx.commands.some((c) => shellRunsInstaller(c, state?.repoRoot ?? null))) {
+    return deny("[Law #2] Bundle installer execution (install.mjs / package runner) is blocked while a swarm run is ACTIVE.");
   }
   const protectedEdit = ctx.editPaths.find((p) => isProtectedPath(p, state));
   if (protectedEdit) {

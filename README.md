@@ -41,20 +41,83 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
 
 See [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md) for the complete **Tier 1 / Tier 2** matrix and per-gate hard-vs-manual guarantees.
 
+### Quick Start — 1-Command Installer (`npx github:d3nhatv0lam/agent-swarm`)
+
+`package.json` defines `"bin": { "agent-swarm": "./scripts/install.mjs" }` and currently sets `"private": true` (`repository`: `https://github.com/d3nhatv0lam/agent-swarm.git`) until npm publication is explicitly approved by the human owner (**Law #5**). Run the zero-dependency installer directly from GitHub on **Node.js `>= 22`**:
+
+```bash
+npx github:d3nhatv0lam/agent-swarm
+```
+
+#### Interactive Terminal Setup Wizard (Default on TTY)
+When invoked in an interactive terminal (`stdin.isTTY && stdout.isTTY`) without `-y` / `--yes`, `--json`, or `-h` / `--help` and with scope or `--harness` omitted, `scripts/install.mjs` launches a 4-step keyboard wizard (arrow keys / spacebar, with line-input fallback):
+
+1. **Scope (`local` vs `global`):** Choose per-repository `<project>/.agents/plugins/agent-swarm` (`local`) or machine-wide user config (`global`; preselected automatically when `cwd` is your home directory).
+2. **Multi-Select Harnesses (Auto-Detected, Zero Vendor Bias):** Select one or more of `agy`, `claude`, `codex` (plus `generic` in `local` mode). Existing harnesses detected via workspace/home markers (`.gemini`, `.agents/plugins`, `.claude`, `.claude.json`, `CLAUDE.md`, `.codex`, `.cursor`, `.windsurf`, `.github/copilot-instructions.md`, `AGENTS.md`) are pre-checked without defaulting to Antigravity-only.
+3. **Model Tier Profile (`--profile balanced|quota-saver|max-frontier`):**
+   - `balanced` *(default)* — canonical `models.json` tiers (frontier orchestrator, specialist coder, distinct reviewer, fast executor).
+   - `quota-saver` — lighter/faster `TIER_2_SPECIALIST` and `TIER_3_FAST_CHEAP` (`agy.subagentModel: "flash"`, Codex `effort: "low"`) with mid-tier `TIER_2_REVIEWER` (`agy.subagentModel: "inherit"`, Codex `effort: "medium"`, preserving `swarmPin` diversity).
+   - `max-frontier` — top-tier capability across `TIER_1_FRONTIER`, `TIER_2_SPECIALIST`, and `TIER_2_REVIEWER` (`agy.subagentModel: "pro"` / `"inherit"`, Codex `effort: "high"`, preserving `swarmPin` diversity) with mid-tier `TIER_3_FAST_CHEAP` (`agy.subagentModel: "flash"`, Codex `effort: "medium"`).
+   - Rewrites `<dest>/models.json` and records `"profile"` + `"harnesses"` in `<dest>/.installed-meta.json` **before** exporting adapters so `.claude/agents/*.md` and `.codex/agents/*.toml` inherit the profile while source `models.json` stays untouched and `agy` reports `0` reviewer/specialist collisions.
+4. **Loose-Skills Cleanup & Summary Confirm:** If loose `.agents/skills/{agent-swarm,plan-intake}` exist in scope, offers `--clean-loose-skills` cleanup before export, prints the scope/destination/harness/profile summary, and asks confirmation (`Esc`, `Ctrl+C`, `q`, or declining aborts cleanly with exit `0` and zero writes).
+
+#### Scriptable Non-Interactive Usage (`-y` / `--yes`)
+```bash
+# Local project install: auto-detects installed harnesses in project/home (exits 1 if none detected)
+npx github:d3nhatv0lam/agent-swarm -y
+
+# Local project install for specific harnesses and profile
+npx github:d3nhatv0lam/agent-swarm --local --harness claude,codex --profile quota-saver -y
+
+# Global Antigravity install -> ~/.gemini/config/plugins/agent-swarm
+npx github:d3nhatv0lam/agent-swarm -g --harness agy -y
+
+# Vendor-neutral Global install -> ~/.agents/plugins/agent-swarm (creates ZERO ~/.gemini/ folders)
+# Exports ~/.claude/ and ~/.codex/ + ~/.agents/skills/plan-intake/SKILL.md with absolute POSIX paths (preferAbsolute: true)
+npx github:d3nhatv0lam/agent-swarm -g --harness claude,codex -y
+```
+
+#### Loose-Skill Upgrade Bridge (`npx skills` / `skills.sh`)
+If you previously installed standalone skills via `skills.sh`:
+```bash
+npx skills add d3nhatv0lam/agent-swarm
+```
+both `skills/agent-swarm/SKILL.md` and `skills/plan-intake/SKILL.md` recognize loose `.agents/skills/` usage without the full bundle and prompt once to upgrade in one command:
+```bash
+npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y
+```
+`--clean-loose-skills` removes only stale `agent-swarm` and `plan-intake` directories under `<scopeRoot>/.agents/skills/` (unlinking symlinks without traversing external targets and keeping sibling user skills intact) **before** exporting adapters, so `--harness codex` writes a fresh bundle-linked `.agents/skills/plan-intake/SKILL.md`.
+
+#### Installer CLI Flags, Safety Gates & Exit Codes (`scripts/install.mjs`)
+- **Flags:**
+  - `-g`, `--global` — Install globally (`~/.gemini/config/plugins/agent-swarm` when `agy` is selected; `~/.agents/plugins/agent-swarm` when only `claude`/`codex` are selected).
+  - `--local` — Install locally into `<project>/.agents/plugins/agent-swarm` (default non-global target).
+  - `--project <dir>` — Target project directory for local install (default: current working directory).
+  - `--source <dir>` — Source bundle repository (default: package root).
+  - `--dest <dir>` — Override bundle destination directory.
+  - `--harness <csv|all>` — Comma-separated harnesses (`agy`, `claude`, `codex`, `generic`) or `all` (`generic` is local-only and rejected in `-g` mode).
+  - `--profile <name>` — `balanced` (default), `quota-saver`, or `max-frontier`.
+  - `--clean-loose-skills` — Remove loose `.agents/skills/{agent-swarm,plan-intake}` before adapter export.
+  - `--no-gitignore` — Skip idempotently adding `.swarm/` to `<project>/.gitignore` (which preserves CRLF vs LF line endings).
+  - `--run-tests` — Run source repository `node --test` suite before bundle promotion.
+  - `--dry-run` — Validate gates and preview results without writing files.
+  - `--json` — Emit machine-readable JSON output.
+  - `-y`, `--yes` — Skip interactive wizard; auto-detect harnesses when `--harness` is omitted.
+  - `-h`, `--help` — Print CLI usage and exit `0`.
+- **Exit Codes:**
+  - `0` — Install succeeded, `--dry-run` validated, `--help` printed, or interactive wizard cancelled cleanly.
+  - `1` — Invalid/conflicting CLI flags (`-g --local`, `-g --harness generic`, unknown `--profile`/`--harness`/flag, missing flag value) or `0` harnesses detected in non-interactive mode with `--harness` omitted.
+  - `2` — Safety or operational gate failure: local install targeting `homeDir` directly, `Status: ACTIVE` swarm in `sourceRoot` or `projectRoot`, escaping/dangling symlink or bad entry type on `.gitignore` / `.agents` / `.agents/skills` / target paths, invalid bundle manifest, or failed `--run-tests`.
+
+---
+
 ### Tier 1 — Google Antigravity (**VERIFIED**)
 
-#### Option 1 — Per-Repository (Git-Tracked Team Setup)
-Copy this repository's bundle files into:
-```text
-<repo-root>/.agents/plugins/agent-swarm/
-```
-Add `.swarm/` to `<repo-root>/.gitignore`. Existing root `AGENTS.md` and `.agents/rules/` remain untouched.
+#### Option 1 — Per-Repository (Git-Tracked or Local Setup)
+Run `npx github:d3nhatv0lam/agent-swarm --local --harness agy -y` (or copy the 9 canonical `BUNDLE_ITEMS` into `<repo-root>/.agents/plugins/agent-swarm/` and add `.swarm/` to `<repo-root>/.gitignore`). Existing root `AGENTS.md` and `.agents/rules/` remain untouched.
 
 #### Option 2 — Global Machine Setup
-Copy the bundle into:
-```text
-~/.gemini/config/plugins/agent-swarm/
-```
+Run `npx github:d3nhatv0lam/agent-swarm -g --harness agy -y` (installs to `~/.gemini/config/plugins/agent-swarm/`).
 Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and global copies with the same `name` simultaneously)*.
 
 #### Spawning Modes on Antigravity
@@ -64,11 +127,12 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
 ### Tier 1 — Claude Code (**`UNVERIFIED`** on live host)
 > **Status:** Unit-tested & doc-contract tested (`tests/fixtures/claude/doc-sourced-contracts.json`), **live host payload `UNVERIFIED`** pending third-party capture.
 
-1. Install the bundle at `.agents/plugins/agent-swarm/` and add one reference line to `CLAUDE.md` (or root `AGENTS.md`):
+1. Run `npx github:d3nhatv0lam/agent-swarm --local --harness claude -y` (or `-g --harness claude -y` for global `~/.agents/plugins/agent-swarm` + `~/.claude/` with absolute POSIX bundle paths via `preferAbsolute: true`).
+   For per-repository setups, add one reference line to `CLAUDE.md` (or root `AGENTS.md`):
    `For multi-agent swarm runs, read and follow .agents/plugins/agent-swarm/rules/AGENTS.md.`
-2. Export native `.claude/agents/*.md` (all 9 roles including `spec-reviewer` and `quality-reviewer`, `invoke_subagent → Task`), `.claude/skills/plan-intake/SKILL.md`, and merge the `PreToolUse` hook into `.claude/settings.json` (non-destructive, idempotent):
+2. To re-export `.claude/agents/*.md` (all 9 roles including `spec-reviewer` and `quality-reviewer`, `invoke_subagent → Task`), `.claude/skills/plan-intake/SKILL.md`, and the merged `PreToolUse` entry in `.claude/settings.json` directly from an installed bundle:
    ```bash
-   node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target claude --out .
+   node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target claude --out . [--prefer-absolute]
    ```
 3. *(Optional live payload verification)* Contributors with Claude Code can capture and sanitize live hook fixtures via `scripts/hook-selftest.mjs`:
    ```bash
@@ -81,10 +145,11 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
 ### Tier 1 — OpenAI Codex CLI (**`UNVERIFIED`** on live host)
 > **Status:** Unit-tested & doc-contract tested (`tests/fixtures/codex/doc-sourced-contracts.json`), **live host payload `UNVERIFIED`** pending third-party capture.
 
-1. Install the bundle at `.agents/plugins/agent-swarm/` and reference `.agents/plugins/agent-swarm/rules/AGENTS.md` in root `AGENTS.md`.
-2. Export `.codex/agents/*.toml` (all 9 roles, `sandbox_mode = "read-only"` on read-only roles, `effort = "high"` on `TIER_2_REVIEWER`), `.agents/skills/plan-intake/SKILL.md`, and merge `.codex/hooks.json`:
+1. Run `npx github:d3nhatv0lam/agent-swarm --local --harness codex -y` (or `-g --harness codex -y` for global `~/.agents/plugins/agent-swarm` + `~/.codex/` + `~/.agents/skills/plan-intake/SKILL.md` with absolute POSIX paths).
+   For per-repository setups, reference `.agents/plugins/agent-swarm/rules/AGENTS.md` in root `AGENTS.md`.
+2. To re-export `.codex/agents/*.toml` (all 9 roles, `sandbox_mode = "read-only"` on read-only roles, `effort = "high"` on `TIER_2_REVIEWER`), `.agents/skills/plan-intake/SKILL.md`, and merged `.codex/hooks.json` directly:
    ```bash
-   node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target codex --out .
+   node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target codex --out . [--prefer-absolute]
    ```
 3. **Trust Hook Config:** Inside Codex CLI, run `/hooks` once to approve `.codex/hooks.json`.
 4. *(Optional live payload verification)* Capture sanitized live fixtures with `hook-selftest.mjs`:
@@ -96,8 +161,8 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
    ```
 
 ### Tier 2 — Generic `AGENTS.md` Harnesses (Best-Effort, No Hooks)
-For Cursor, Gemini CLI, OpenCode, Windsurf, Aider, and any `AGENTS.md`-aware coding agent:
-1. Install the bundle (e.g. `.agents/plugins/agent-swarm/`) and export the generic adapter:
+For Cursor, Gemini CLI, OpenCode, Windsurf, Aider, and any `AGENTS.md`-aware coding agent (per-repository only):
+1. Run `npx github:d3nhatv0lam/agent-swarm --local --harness generic -y` (or re-export directly from an existing bundle):
    ```bash
    node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target generic --out .
    ```
@@ -162,7 +227,8 @@ Reviewer model diversity (`TIER_2_REVIEWER` ≠ `TIER_2_SPECIALIST`) is configur
 npm test                                                  # node --test (Node >= 22, zero runtime dependencies)
 node scripts/check-plan.mjs --plan <plan.md> --json       # Verify plan readiness (0 READY / 2 NOT_READY)
 node scripts/check-close.mjs --repo . --json              # Verify Phase 4 review & fingerprint close gate
-node scripts/self-update.mjs --dry-run --json             # Verify bundle manifest, symlink & isolation gates (no writes)
+node scripts/self-update.mjs --dry-run --json             # Verify bundle manifest, symlink & isolation gates (idle only, no writes)
+node scripts/install.mjs --dry-run --harness all --json   # Preview local installer gates & bundle manifest (idle only, no writes)
 agy plugin validate .                                     # Antigravity bundle manifest, agents, rules, and hooks check
 ```
 
@@ -170,23 +236,25 @@ agy plugin validate .                                     # Antigravity bundle m
 
 ## 7. Self-Hosting, New-Machine Bootstrap, Upgrade & Git Rollback
 
-`scripts/self-update.mjs` is the zero-dependency bundle installer and promoter (`Git` / `GitHub` remains the single version and rollback source of truth):
+`scripts/self-update.mjs` (backed by `scripts/install.mjs` for multi-harness setup and adapter export) is the zero-dependency bundle installer and promoter (`Git` / `GitHub` remains the single version and rollback source of truth):
 
 ```bash
 node scripts/self-update.mjs [--repo <dir>] [--target <global|local>] [--dest <dir>] [--dry-run] [--skip-tests] [--json]
 ```
 
-- **Install Targets:** `--target global` (default) installs to `~/.gemini/config/plugins/agent-swarm`; `--target local` installs to `<repoRoot>/.agents/plugins/agent-swarm` (gitignored alongside `.swarm/`); `--dest <dir>` installs to an explicit custom path.
+- **Install Targets:** `--target global` (default) installs to `~/.gemini/config/plugins/agent-swarm`; `--target local` installs to `<repoRoot>/.agents/plugins/agent-swarm` (or `<projectRoot>/.agents/plugins/agent-swarm` when called from `install.mjs`, gitignored alongside `.swarm/`); `--dest <dir>` installs to an explicit custom path.
 - **Safety Gates (`exit 2`, zero mutation on failure; `exit 1` on invalid CLI args):**
-  1. Destination `resolveRealPath` cannot equal or contain `repoRoot`, and inside `repoRoot` may target only `.agents/plugins/agent-swarm`.
-  2. Refuses to run when `.swarm/SHARED_MEMORY.md` has `Status: ACTIVE` (`policy-core` also blocks `self-update.mjs` execution while `ACTIVE`, while still allowing `node --check` and read-only `git diff`).
+  1. Destination `resolveRealPath` cannot equal or contain `repoRoot` (or `projectRoot`), and inside either root may target only `.agents/plugins/agent-swarm`.
+  2. Refuses to run when `.swarm/SHARED_MEMORY.md` has `Status: ACTIVE` (`policy-core` also blocks `self-update.mjs`, `install.mjs`, and package-runner `agent-swarm` execution while `ACTIVE`, while still allowing `node --check`, read-only `git diff`, and `node --test`).
   3. Verifies all 9 `BUNDLE_ITEMS` (`plugin.json`, `hooks.json`, `models.json`, `agents`, `presets`, `rules`, `scripts`, `spec`, `skills`) exist with zero dangling or escaping symlinks, and validates `plugin.json` (`name`, `version`), `hooks.json`, and `models.json`.
-  4. Runs `node --test` (unless `--dry-run` or `--skip-tests`) before promoting.
-- **Atomic Promotion & Provenance:** Stages strictly the 9 `BUNDLE_ITEMS` (excluding `.git`, `.swarm`, `tests`, `pilot-task`, `docs`) plus `.installed-meta.json` (`name`, `version`, `gitCommit`, `gitDirty`, `sourceRepo`, `target`, `installedAt`) in a sibling `.stage.*` directory and swaps any existing install via `.prev.*` with Windows-safe rename retries and automatic rollback on failure.
-- **Self-Hosting Isolation:** Before running a swarm on the `agent-swarm` repo itself, install an isolated referee bundle via `--target global` or `--target local` (`policy-core` denies `Status: ACTIVE` with `[SELF_HOST_ISOLATION_REQUIRED]` if `bundleRoot` contains `repoRoot`). Run `self-update.mjs` to promote verified changes only **after** `Status: CLOSED`.
+  4. Runs `node --test` (unless `--dry-run` or `--skip-tests` on `self-update.mjs`; `install.mjs` enables pre-promotion tests via `--run-tests`).
+- **Atomic Promotion & Provenance:** Stages strictly the 9 `BUNDLE_ITEMS` (excluding `.git`, `.swarm`, `tests`, `pilot-task`, `docs`) plus `.installed-meta.json` (`name`, `version`, `gitCommit`, `gitDirty`, `sourceRepo`, `target`, `installedAt`, plus `profile` and `harnesses` when written by `install.mjs`) in a sibling `.stage.*` directory and swaps any existing install via `.prev.*` with Windows-safe rename retries (plus symlink-safe in-place fallback if live file-watchers hold top-level directory locks) and automatic rollback on failure.
+- **Self-Hosting Isolation:** Before running a swarm on the `agent-swarm` repo itself, install an isolated referee bundle via `self-update.mjs` or `install.mjs` (`--target global` or `--target local`; `policy-core` denies `Status: ACTIVE` with `[SELF_HOST_ISOLATION_REQUIRED]` if `bundleRoot` contains `repoRoot`). Promote verified changes only **after** `Status: CLOSED`.
 - **1-Command New-Machine / OS-Reinstall Restore:**
   ```bash
-  git clone <repo-url> && cd agent-swarm && node scripts/self-update.mjs [--target global|local]
+  npx github:d3nhatv0lam/agent-swarm -g --harness <agy|claude|codex> -y
+  # or from a local clone:
+  git clone https://github.com/d3nhatv0lam/agent-swarm.git && cd agent-swarm && node scripts/self-update.mjs [--target global|local]
   ```
 - **Git Rollback:**
   ```bash
