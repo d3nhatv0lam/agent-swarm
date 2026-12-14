@@ -6,6 +6,26 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "agent-swarm": "./scripts/install.mjs"
+  },
+  "files": [
+    "plugin.json",
+    "hooks.json",
+    "models.json",
+    "agents",
+    "presets",
+    "rules",
+    "scripts",
+    "spec",
+    "skills",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/d3nhatv0lam/agent-swarm.git"
+  },
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\""
   }

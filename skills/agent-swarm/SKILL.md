@@ -7,6 +7,8 @@ description: Execute an enforced 3-layer multi-agent swarm (/agent-swarm) from a
 
 Unified entrypoint for running `agent-swarm` in **Enforced Mode** (`invoke_subagent` with `PreToolUse` hooks active, distinct from Antigravity's built-in unhooked `/swarm` UI board).
 
+> **Loose-Skill Upgrade Bridge (`npx skills`):** If this skill was invoked as a standalone loose copy from `.agents/skills/` without an installed `agent-swarm` plugin bundle (hooks, agents, presets, scripts), prompt the user once to upgrade via `npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y` (which installs the full bundle, safely clears stale loose copies while keeping sibling skills, and configures the active harness).
+
 ## 1. Route Input: Existing Plan vs New Goal
 1. **If the user passed an existing plan path** (e.g. `docs/plans/<task>.md`):
    - Validate readiness via `node <bundle>/scripts/check-plan.mjs --plan <repo-relative-plan> --json`.
@@ -36,4 +38,4 @@ Follow `agents/orchestrator.md` and `spec/SWARM_SPEC.md` strictly as Layer-1 Orc
 1. Audit `git status --short` and `git diff <baseCommit>` for lane boundaries and **0 deleted/weakened test assertions**, and re-run the proof test command via `run-locked.mjs`.
 2. Run `node <bundle>/scripts/check-close.mjs --repo . --json` and confirm exit `0` (`CLOSE_OK`).
 3. Record verified outputs in `Evidence Ledger` and flip `.swarm/SHARED_MEMORY.md` to `- **Status:** \`CLOSED\`` while keeping `Deployment: LOCKED — PENDING_USER_APPROVAL`.
-4. **Law #5:** Never run `git push`, `gh pr merge`, release creation, or deploy commands, and when self-hosting on `agent-swarm`, wait for human confirmation before running `node scripts/self-update.mjs`.
+4. **Law #5:** Never run `git push`, `gh pr merge`, release creation, or deploy commands, and when self-hosting on `agent-swarm`, wait for human confirmation before running `node scripts/self-update.mjs`, `node scripts/install.mjs`, or `npx github:d3nhatv0lam/agent-swarm` after `Status: CLOSED`.

@@ -369,3 +369,17 @@ test("skills/agent-swarm/SKILL.md exposes /agent-swarm workflow with valid front
     "skills/agent-swarm/SKILL.md must not hardcode model names"
   );
 });
+
+test("TC-10b: check-plan.mjs reports READY on docs/plans/2026-12-14-npx-installer-skills-bridge.md (dogfood)", () => {
+  const args = ["--repo", repoRoot, "--plan", "docs/plans/2026-12-14-npx-installer-skills-bridge.md", "--json"];
+  const sub = run(args);
+  assert.equal(sub.status, 0, sub.stdout + sub.stderr);
+  const js = JSON.parse(sub.stdout);
+  assert.equal(js.ready, true);
+  assert.deepEqual(js.missing, []);
+  assert.equal(js.openQuestions, 0);
+
+  const direct = captureCli(args);
+  assert.equal(direct.status, 0, direct.stderr);
+  assert.equal(JSON.parse(direct.stdout).ready, true);
+});

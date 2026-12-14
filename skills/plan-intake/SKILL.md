@@ -7,6 +7,8 @@ description: Portable pre-plan intake skill for agent-swarm. Interviews the user
 
 Turn a rough task request into a validated, `check-plan`-ready plan before starting an `agent-swarm` run. Works on any harness (Antigravity, Claude Code, Codex CLI, and generic `AGENTS.md` setups).
 
+> **Loose-Skill Upgrade Bridge (`npx skills`):** If this skill was invoked as a standalone loose copy from `.agents/skills/` without the full `agent-swarm` plugin bundle installed (hooks, agents, presets, scripts), prompt the user once to upgrade via `npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y` (which installs the full bundle, safely clears stale loose copies while keeping sibling skills, and exports the harness integration).
+
 ## 1. Pre-Interview Codebase Check
 1. Inspect the repository first (`AGENTS.md`, project manifests, directory layout, and files relevant to the request).
 2. **Expansion Discovery Mode:** When the user asks to propose or plan improvements/next features on an existing repository, inspect `README.md`, `CHANGELOG.md`, `docs/plans/`, `spec/`, and `tests/` first to ground candidate upgrades in real architecture, invariants, and test coverage before asking the user to choose scope.

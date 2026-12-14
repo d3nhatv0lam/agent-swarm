@@ -2,6 +2,23 @@
 
 All notable changes to `agent-swarm` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **1-Command `npx` Interactive Installer Wizard & Multi-Harness Setup (`package.json`, `scripts/install.mjs`):**
+  - Configured `package.json` `"bin": { "agent-swarm": "./scripts/install.mjs" }`, `"files"` covering strictly the 9 canonical `BUNDLE_ITEMS` plus `README.md` and `CHANGELOG.md`, and `"repository"` pointing to `https://github.com/d3nhatv0lam/agent-swarm.git`, while keeping `"private": true` until human-approved npm publication (Law #5).
+  - Added zero-dependency Interactive Terminal Setup Wizard (`runInteractiveWizard` with raw arrow/spacebar keys and line fallback) guiding `Scope` (`local` vs `global`), `Multi-Select Harnesses` (`agy`, `claude`, `codex`, plus `generic` in `local` mode) pre-checked by workspace/home marker auto-detection (`detectInstalledHarnesses`) with zero single-vendor bias, `Model Tier Profile` (`--profile balanced|quota-saver|max-frontier`), and `--clean-loose-skills` + summary confirm (`Esc` / `Ctrl+C` / decline exits `0` with zero writes).
+  - Added scriptable CLI flags (`-g`/`--global`, `--local`, `--project`, `--source`, `--dest`, `--harness`, `--profile`, `--clean-loose-skills`, `--no-gitignore`, `--run-tests`, `--dry-run`, `--json`, `-y`/`--yes`, `-h`/`--help`) with exit codes `0` (success/help/cancel), `1` (flag error or 0 harnesses detected in non-interactive mode), and `2` (safety/operational gate failure).
+  - Global (`-g` / `--global`) installs place the core bundle at `~/.gemini/config/plugins/agent-swarm` when `agy` is selected or at vendor-neutral `~/.agents/plugins/agent-swarm` (creating zero `~/.gemini/` folders) when only `claude` and/or `codex` are selected, exporting Global adapters with `preferAbsolute: true`.
+  - Local (`--local` / default) installs refuse `projectRoot === homeDir`, validate symlink containment across `.agents/`, `.agents/plugins/`, `.gitignore`, `.agents/skills/`, and selected harness paths before writing, idempotently append `.swarm/` to `<projectRoot>/.gitignore` (preserving `\r\n` vs `\n` unless `--no-gitignore`), and safely clean only `{agent-swarm,plan-intake}` under `.agents/skills/` (unlinking symlinks without traversing external targets) before adapter export.
+- **`npx skills` Loose-Skill Upgrade Bridge (`skills/agent-swarm/SKILL.md`, `skills/plan-intake/SKILL.md`):**
+  - Added one-time loose-skill upgrade prompts guiding users arriving from `npx skills add d3nhatv0lam/agent-swarm` (`skills.sh`) to run `npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y`.
+
+### Changed
+- **Global Absolute-Path Adapter Export (`scripts/sync-adapters.mjs`):** Added `{ preferAbsolute = false }` to `bundlePathFor`, `hookCommandFor`, `renderPlanIntakeSkill`, `rewriteBundleScriptRefs`, `renderGenericAgentsBlock`, and `exportAdapters` (plus `--prefer-absolute` CLI flag), preserving byte-identical repo-relative output by default while emitting cross-drive-safe absolute POSIX paths and shell-safe quoted script commands for Global (`-g`) exports.
+- **Promoter `projectRoot` Support & Symlink-Safe Entrypoint (`scripts/self-update.mjs`):** Extended `resolveInstallDest` and `promoteBundle` with optional `projectRoot` boundary/active-lock validation while keeping existing `target = "global"` and `skipTests = false` defaults backward-compatible, updated `syncTreeInPlace` to unlink symlinks before copying, and resolved symlinked `process.argv[1]` entrypoints via `resolveRealPath`.
+- **Active-Swarm Installer & Package-Runner Guards (`scripts/lib/policy-core.mjs`, `rules/AGENTS.md`, `agents/orchestrator.md`, `agents/code-agent.md`, `spec/TOOL_POLICY.md`):** Added `shellRunsInstaller` alongside `shellRunsSelfUpdate` to block active-swarm shell execution of `scripts/install.mjs`, `agent-swarm` bin, and package-runner commands (`npx`, `npm exec`/`x`, `pnpm dlx`/`exec`, `pnpx`, `yarn dlx`, `bunx`, `bun x`) targeting `agent-swarm` while `Status: ACTIVE`, while allowing `node --check`, `git diff`, and `node --test`.
+
 ## [2.1.1] - 2026-12-13
 
 ### Added

@@ -13,6 +13,7 @@ import {
   GENERIC_MARKER_START,
   hookCommandFor,
   mergeMarkedBlock,
+  renderGenericAgentsBlock,
   renderPlanIntakeSkill
 } from "../scripts/sync-adapters.mjs";
 import { toPosix } from "../scripts/lib/glob.mjs";
@@ -651,4 +652,94 @@ test("reviewer/specialist override collision warns on stderr without blocking ex
     assert.equal(r.status, 0, `${target} collision must warn, not block: ${r.stderr}`);
     assert.match(r.stderr, /Warning.*TIER_2_REVIEWER.*TIER_2_SPECIALIST/);
   }
+});
+
+test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports while preserving byte-identical relative defaults", (t) => {
+  const scratch = tempOut(t);
+  const outDir = path.join(scratch, "home-root");
+  const nestedBundle = path.join(outDir, ".agents", "plugins", "agent-swarm");
+  for (const rel of [
+    "models.json",
+    "agents",
+    path.join("skills", "plan-intake", "SKILL.md"),
+    path.join("spec", "PLAN.template.md"),
+    path.join("scripts", "check-plan.mjs"),
+    path.join("scripts", "check-close.mjs"),
+    path.join("scripts", "detect-presets.mjs"),
+    path.join("scripts", "run-locked.mjs")
+  ]) {
+    const src = path.join(bundleRoot, rel);
+    const dst = path.join(nestedBundle, rel);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.cpSync(src, dst, { recursive: true });
+  }
+
+  const nestedPosix = toPosix(nestedBundle);
+  const relPath = bundlePathFor(outDir, "scripts/hook-claude.mjs", nestedBundle);
+  assert.equal(relPath, ".agents/plugins/agent-swarm/scripts/hook-claude.mjs");
+  assert.equal(bundlePathFor(outDir, "scripts/hook-claude.mjs", nestedBundle, { preferAbsolute: false }), relPath);
+  assert.equal(
+    bundlePathFor(outDir, "scripts/hook-claude.mjs", nestedBundle, { preferAbsolute: true }),
+    `${nestedPosix}/scripts/hook-claude.mjs`
+  );
+
+  assert.equal(hookCommandFor(outDir, "hook-claude.mjs", nestedBundle), "node .agents/plugins/agent-swarm/scripts/hook-claude.mjs");
+  assert.equal(
+    hookCommandFor(outDir, "hook-claude.mjs", nestedBundle, { preferAbsolute: false }),
+    "node .agents/plugins/agent-swarm/scripts/hook-claude.mjs"
+  );
+  assert.equal(
+    hookCommandFor(outDir, "hook-claude.mjs", nestedBundle, { preferAbsolute: true }),
+    `node ${nestedPosix}/scripts/hook-claude.mjs`
+  );
+
+  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8");
+  const defaultSkill = renderPlanIntakeSkill(rawSkill, outDir, nestedBundle);
+  assert.equal(renderPlanIntakeSkill(rawSkill, outDir, nestedBundle, { preferAbsolute: false }), defaultSkill);
+  const absSkill = renderPlanIntakeSkill(rawSkill, outDir, nestedBundle, { preferAbsolute: true });
+  assert.ok(absSkill.includes(`${nestedPosix}/spec/PLAN.template.md`));
+  assert.ok(absSkill.includes(`node ${nestedPosix}/scripts/check-plan.mjs`));
+  assert.doesNotMatch(absSkill, /(?<![/\w.-])\.agents\/plugins\/agent-swarm\//);
+
+  const defaultGenericBlock = renderGenericAgentsBlock(outDir, nestedBundle);
+  assert.equal(renderGenericAgentsBlock(outDir, nestedBundle, [], { preferAbsolute: false }), defaultGenericBlock);
+  const absGenericBlock = renderGenericAgentsBlock(outDir, nestedBundle, [], { preferAbsolute: true });
+  assert.ok(absGenericBlock.includes(`${nestedPosix}/spec/PLAN.template.md`));
+  assert.ok(absGenericBlock.includes(`node ${nestedPosix}/scripts/check-close.mjs`));
+
+  // exportAdapters with preferAbsolute: true vs default { preferAbsolute: false }
+  const claudeRelOut = tempOut(t);
+  const claudeAbsOut = tempOut(t);
+  const claudeDefault = exportAdapters({ target: "claude", outDir: claudeRelOut, bundleRoot: nestedBundle });
+  const claudeExplicitFalse = exportAdapters({ target: "claude", outDir: claudeRelOut, bundleRoot: nestedBundle, preferAbsolute: false });
+  assert.equal(
+    fs.readFileSync(claudeExplicitFalse.hookConfig, "utf8"),
+    fs.readFileSync(claudeDefault.hookConfig, "utf8")
+  );
+  const claudeAbs = exportAdapters({ target: "claude", outDir: claudeAbsOut, bundleRoot: nestedBundle, preferAbsolute: true });
+  const claudeSettings = JSON.parse(fs.readFileSync(claudeAbs.hookConfig, "utf8"));
+  assert.equal(claudeSettings.hooks.PreToolUse[0].hooks[0].command, `node ${nestedPosix}/scripts/hook-claude.mjs`);
+  assert.ok(fs.readFileSync(claudeAbs.skillFile, "utf8").includes(`${nestedPosix}/spec/PLAN.template.md`));
+
+  const codexAbs = exportAdapters({ target: "codex", outDir, bundleRoot: nestedBundle, preferAbsolute: true });
+  const codexHooks = JSON.parse(fs.readFileSync(codexAbs.hookConfig, "utf8"));
+  assert.equal(codexHooks.hooks.PreToolUse[0].hooks[0].command, `node ${nestedPosix}/scripts/hook-codex.mjs`);
+  const codexSkill = fs.readFileSync(codexAbs.skillFile, "utf8");
+  assert.ok(codexSkill.includes(`${nestedPosix}/spec/PLAN.template.md`));
+  assert.ok(codexSkill.includes(`node ${nestedPosix}/scripts/check-plan.mjs`));
+
+  // Spaced bundle path with preferAbsolute: true quotes command safely
+  const spacedBundle = path.join(scratch, "my plugins", "agent-swarm");
+  for (const rel of ["models.json", "agents", path.join("skills", "plan-intake", "SKILL.md")]) {
+    fs.cpSync(path.join(bundleRoot, rel), path.join(spacedBundle, rel), { recursive: true });
+  }
+  const spacedPosix = toPosix(spacedBundle);
+  assert.equal(
+    hookCommandFor(outDir, "hook-codex.mjs", spacedBundle, { preferAbsolute: true }),
+    `node "${spacedPosix}/scripts/hook-codex.mjs"`
+  );
+  const spacedGenericOut = tempOut(t);
+  const spacedGeneric = exportAdapters({ target: "generic", outDir: spacedGenericOut, bundleRoot: spacedBundle, preferAbsolute: true });
+  assert.ok(fs.readFileSync(spacedGeneric.agentsMd, "utf8").includes(`node "${spacedPosix}/scripts/check-plan.mjs"`));
+  assert.ok(fs.readFileSync(spacedGeneric.planIntakeFile, "utf8").includes(`node "${spacedPosix}/scripts/check-plan.mjs"`));
 });

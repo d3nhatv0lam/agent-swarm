@@ -1,0 +1,921 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
+import {
+  applyModelProfile,
+  BUNDLE_SOURCE_ROOT,
+  cleanLooseSkills,
+  detectInstalledHarnesses,
+  ensureGitignoreSwarmEntry,
+  GLOBAL_HARNESSES,
+  installBundle,
+  LOCAL_HARNESSES,
+  LOOSE_SKILL_NAMES,
+  MODEL_PROFILES,
+  parseHarnessList,
+  runInstallCli,
+  runInteractiveWizard
+} from "../scripts/install.mjs";
+import { BUNDLE_ITEMS } from "../scripts/self-update.mjs";
+import { describeReviewerSpecialistCollision } from "../scripts/sync-adapters.mjs";
+import { toPosix } from "../scripts/lib/glob.mjs";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const installCliPath = path.join(repoRoot, "scripts", "install.mjs");
+const canonicalModels = JSON.parse(fs.readFileSync(path.join(repoRoot, "models.json"), "utf8"));
+
+const BANNED_MODEL_NAMES =
+  /\b(gemini-\d[\w-]*|claude-(?:opus|sonnet|haiku)[\w-]*|opus|sonnet|haiku|gpt-\d[\w.-]*|o[134]-mini|deepseek-[\w-]+|kimi-[\w-]+)\b/i;
+
+function realTempDir(t, prefix = "swarm-inst-") {
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dir = fs.realpathSync.native(raw);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeTree(root, files) {
+  for (const [rel, content] of Object.entries(files)) {
+    const full = path.join(root, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+  }
+}
+
+function makeSourceRepo(t, { status = null, withGit = false } = {}) {
+  const root = realTempDir(t, "swarm-inst-src-");
+  for (const item of BUNDLE_ITEMS) {
+    fs.cpSync(path.join(repoRoot, item), path.join(root, item), { recursive: true });
+  }
+  if (status !== null) {
+    writeTree(root, {
+      ".swarm/SHARED_MEMORY.md": `- **Status:** \`${status}\`\n`,
+      ".swarm/roles.json": "{}"
+    });
+  }
+  if (withGit) {
+    const init = spawnSync("git", ["init", "-q"], { cwd: root, encoding: "utf8", windowsHide: true });
+    assert.equal(init.status, 0, init.stderr);
+    const add = spawnSync("git", ["add", "."], { cwd: root, encoding: "utf8", windowsHide: true });
+    assert.equal(add.status, 0, add.stderr);
+    const commit = spawnSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "seed"],
+      { cwd: root, encoding: "utf8", windowsHide: true }
+    );
+    assert.equal(commit.status, 0, commit.stderr);
+  }
+  return root;
+}
+
+async function captureInstallCli(argv, opts = {}) {
+  let stdout = "";
+  let stderr = "";
+  const status = await runInstallCli(argv, {
+    stdout: { write: (s) => { stdout += String(s); } },
+    stderr: { write: (s) => { stderr += String(s); } },
+    ...opts
+  });
+  return { status, stdout, stderr };
+}
+
+function tryCreateFileSymlink(target, linkPath) {
+  try {
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (["EPERM", "ENOSYS", "EACCES"].includes(err?.code)) return false;
+    throw err;
+  }
+}
+
+function tryCreateDirJunction(targetDir, linkDir) {
+  try {
+    fs.mkdirSync(path.dirname(linkDir), { recursive: true });
+    fs.symlinkSync(targetDir, linkDir, "junction");
+    return true;
+  } catch (err) {
+    if (["EPERM", "ENOSYS", "EACCES"].includes(err?.code)) return false;
+    throw err;
+  }
+}
+
+test("TC-01a: exported constants and detectInstalledHarnesses detect markers accurately without agy bias", (t) => {
+  assert.equal(BUNDLE_SOURCE_ROOT, path.resolve(repoRoot));
+  assert.deepEqual(LOCAL_HARNESSES, ["agy", "claude", "codex", "generic"]);
+  assert.deepEqual(GLOBAL_HARNESSES, ["agy", "claude", "codex"]);
+  assert.deepEqual(MODEL_PROFILES, ["balanced", "quota-saver", "max-frontier"]);
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "plan-intake"]);
+  for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, MODEL_PROFILES, LOOSE_SKILL_NAMES]) {
+    assert.equal(Object.isFrozen(c), true);
+  }
+
+  const emptyHome = realTempDir(t, "swarm-det-ehome-");
+  const emptyProj = realTempDir(t, "swarm-det-eproj-");
+  assert.deepEqual(detectInstalledHarnesses({ projectRoot: emptyProj, homeDir: emptyHome, target: "local" }), []);
+  assert.deepEqual(detectInstalledHarnesses({ projectRoot: emptyProj, homeDir: emptyHome, target: "global" }), []);
+
+  // Project-only .claude -> detects ["claude"] in local, [] in global (never hardcodes agy)
+  const claudeOnlyProj = realTempDir(t, "swarm-det-cproj-");
+  fs.mkdirSync(path.join(claudeOnlyProj, ".claude"), { recursive: true });
+  assert.deepEqual(detectInstalledHarnesses({ projectRoot: claudeOnlyProj, homeDir: emptyHome, target: "local" }), ["claude"]);
+  assert.deepEqual(detectInstalledHarnesses({ projectRoot: claudeOnlyProj, homeDir: emptyHome, target: "global" }), []);
+
+  // Project CLAUDE.md, .codex, AGENTS.md, .cursor, .windsurf, .github/copilot-instructions.md, .agents/plugins
+  for (const [marker, expected] of [
+    ["CLAUDE.md", ["claude"]],
+    [".codex/config.toml", ["codex"]],
+    ["AGENTS.md", ["generic"]],
+    [".cursor/rules.md", ["generic"]],
+    [".windsurf/rules.md", ["generic"]],
+    [".github/copilot-instructions.md", ["generic"]],
+    [".agents/plugins/keep.txt", ["agy"]]
+  ]) {
+    const proj = realTempDir(t, "swarm-det-mk-");
+    writeTree(proj, { [marker]: "x" });
+    assert.deepEqual(detectInstalledHarnesses({ projectRoot: proj, homeDir: emptyHome, target: "local" }), expected, marker);
+  }
+
+  // Home markers (.gemini, .claude.json, .codex) and canonical ordering
+  const fullHome = realTempDir(t, "swarm-det-fhome-");
+  fs.mkdirSync(path.join(fullHome, ".gemini"), { recursive: true });
+  fs.writeFileSync(path.join(fullHome, ".claude.json"), "{}");
+  fs.mkdirSync(path.join(fullHome, ".codex"), { recursive: true });
+  const genericProj = realTempDir(t, "swarm-det-gproj-");
+  fs.writeFileSync(path.join(genericProj, "AGENTS.md"), "# Agents\n");
+
+  assert.deepEqual(
+    detectInstalledHarnesses({ projectRoot: genericProj, homeDir: fullHome, target: "local" }),
+    ["agy", "claude", "codex", "generic"]
+  );
+  assert.deepEqual(
+    detectInstalledHarnesses({ projectRoot: genericProj, homeDir: fullHome, target: "global" }),
+    ["agy", "claude", "codex"]
+  );
+});
+
+test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + max-frontier + cleanLoose) and clean cancel (aborted: true)", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const emptyHome = realTempDir(t, "swarm-wiz-home-");
+  const projDir = realTempDir(t, "swarm-wiz-proj-");
+  writeTree(projDir, {
+    ".claude/settings.local.json": "{}",
+    ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\n---\nloose",
+    ".agents/skills/custom-user/SKILL.md": "---\nname: custom-user\n---\nkeep"
+  });
+
+  // 1) Happy path with wizardRunner when CLI args omit scope & --harness
+  let wizardCalls = 0;
+  let seenInitial = null;
+  let seenOpts = null;
+  let preInstallDetected = null;
+  const happyRes = await captureInstallCli(["--source", srcRepo, "--project", projDir], {
+    isTTY: true,
+    homeDir: emptyHome,
+    wizardRunner: async (initial, opts) => {
+      wizardCalls++;
+      seenInitial = initial;
+      seenOpts = opts;
+      preInstallDetected = detectInstalledHarnesses({
+        projectRoot: opts.projectRoot,
+        homeDir: opts.homeDir,
+        target: "local"
+      });
+      return {
+        aborted: false,
+        target: "local",
+        harnesses: ["claude", "codex"],
+        profile: "max-frontier",
+        cleanLoose: true
+      };
+    }
+  });
+  assert.equal(happyRes.status, 0, happyRes.stderr);
+  assert.equal(wizardCalls, 1);
+  assert.equal(seenOpts.projectRoot, projDir);
+  assert.equal(seenOpts.homeDir, emptyHome);
+  assert.deepEqual(preInstallDetected, ["claude"]);
+  if (Array.isArray(seenInitial?.harnesses) && seenInitial.harnesses.length > 0) {
+    assert.deepEqual(seenInitial.harnesses, ["claude"], "wizard must not hardcode agy when only .claude exists");
+  }
+
+  const dest = path.join(projDir, ".agents", "plugins", "agent-swarm");
+  const meta = JSON.parse(fs.readFileSync(path.join(dest, ".installed-meta.json"), "utf8"));
+  assert.equal(meta.profile, "max-frontier");
+  assert.deepEqual(meta.harnesses, ["claude", "codex"]);
+
+  const codeMd = fs.readFileSync(path.join(projDir, ".claude", "agents", "code-agent.md"), "utf8");
+  const codeToml = fs.readFileSync(path.join(projDir, ".codex", "agents", "code_agent.toml"), "utf8");
+  assert.match(codeMd, /^model: opus$/m);
+  assert.match(codeToml, /^model_reasoning_effort = "high"$/m);
+
+  assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "agent-swarm")), false);
+  assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "custom-user", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "plan-intake", "SKILL.md")), true);
+  assert.match(fs.readFileSync(path.join(projDir, ".gitignore"), "utf8"), /^\.swarm\/$/m);
+  assert.equal(fs.existsSync(path.join(emptyHome, ".gemini")), false);
+
+  // 2) Cancel path (aborted: true) -> exits 0 with zero disk writes
+  const cancelProj = realTempDir(t, "swarm-wiz-cancel-");
+  fs.mkdirSync(path.join(cancelProj, ".claude"), { recursive: true });
+  const cancelRes = await captureInstallCli(["--source", srcRepo, "--project", cancelProj], {
+    isTTY: true,
+    homeDir: emptyHome,
+    wizardRunner: async () => ({ aborted: true })
+  });
+  assert.equal(cancelRes.status, 0, cancelRes.stderr);
+  assert.match(cancelRes.stdout + cancelRes.stderr, /cancel|abort/i);
+  assert.deepEqual(fs.readdirSync(cancelProj), [".claude"]);
+  assert.equal(fs.existsSync(path.join(cancelProj, ".agents")), false);
+  assert.equal(fs.existsSync(path.join(cancelProj, ".codex")), false);
+  assert.equal(fs.existsSync(path.join(cancelProj, ".gitignore")), false);
+
+  // 3) Interactive gate invokes wizard when either scope or --harness is missing, and skips wizard when both are given
+  let partialCalls = 0;
+  const partialRes = await captureInstallCli(["--local", "--source", srcRepo, "--project", cancelProj], {
+    isTTY: true,
+    homeDir: emptyHome,
+    wizardRunner: async () => {
+      partialCalls++;
+      return { aborted: true };
+    }
+  });
+  assert.equal(partialRes.status, 0);
+  assert.equal(partialCalls, 1);
+
+  let bothCalls = 0;
+  const skipWizProj = realTempDir(t, "swarm-wiz-skip-");
+  const bothRes = await captureInstallCli(
+    ["--local", "--harness", "claude", "--source", srcRepo, "--project", skipWizProj],
+    {
+      isTTY: true,
+      homeDir: emptyHome,
+      wizardRunner: async () => {
+        bothCalls++;
+        return { aborted: false, target: "local", harnesses: ["claude"], profile: "balanced", cleanLoose: false };
+      }
+    }
+  );
+  assert.equal(bothRes.status, 0, bothRes.stderr);
+  assert.equal(bothCalls, 0);
+
+  // 4) Direct runInteractiveWizard aborts cleanly on Ctrl+C (\x03) without disk writes
+  const fakeStdin = new PassThrough();
+  fakeStdin.isTTY = true;
+  fakeStdin.isRaw = false;
+  fakeStdin.setRawMode = () => fakeStdin;
+  let wizStdout = "";
+  const wizPromise = runInteractiveWizard(
+    { target: "local", harnesses: ["claude"], profile: "balanced", cleanLoose: false },
+    {
+      stdin: fakeStdin,
+      stdout: { write: (s) => { wizStdout += String(s); } },
+      projectRoot: cancelProj,
+      homeDir: emptyHome
+    }
+  );
+  setImmediate(() => {
+    fakeStdin.push("\x03");
+  });
+  const directAbort = await wizPromise;
+  assert.equal(directAbort.aborted, true);
+  assert.ok(wizStdout.length > 0);
+});
+
+test("TC-02: Non-interactive -y auto-detects claude without agy bias and rejects 0-harness projects with exit 1", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const emptyHome = realTempDir(t, "swarm-tc02-home-");
+  const projClaude = realTempDir(t, "swarm-tc02-claude-");
+  fs.mkdirSync(path.join(projClaude, ".claude"), { recursive: true });
+
+  const autoRes = await captureInstallCli(
+    ["-y", "--source", srcRepo, "--project", projClaude, "--json"],
+    { homeDir: emptyHome, isTTY: false }
+  );
+  assert.equal(autoRes.status, 0, autoRes.stderr);
+  const autoJson = JSON.parse(autoRes.stdout);
+  assert.equal(autoJson.ok, true);
+  assert.equal(autoJson.target, "local");
+  assert.deepEqual(autoJson.harnesses, ["claude"]);
+  assert.deepEqual(autoJson.adaptersExported, ["claude"]);
+  assert.equal(fs.existsSync(path.join(projClaude, ".claude", "settings.json")), true);
+  assert.equal(fs.existsSync(path.join(projClaude, ".codex")), false);
+  assert.equal(fs.existsSync(path.join(projClaude, "AGENTS.md")), false);
+  assert.equal(fs.existsSync(path.join(emptyHome, ".gemini")), false);
+
+  // Zero harness markers in both emptyProj and emptyHome -> exit 1 with actionable --harness error
+  const emptyProj = realTempDir(t, "swarm-tc02-empty-");
+  const zeroText = await captureInstallCli(["-y", "--source", srcRepo, "--project", emptyProj], {
+    homeDir: emptyHome,
+    isTTY: false
+  });
+  assert.equal(zeroText.status, 1);
+  assert.match(zeroText.stderr, /--harness/);
+
+  const zeroJson = await captureInstallCli(["-y", "--source", srcRepo, "--project", emptyProj, "--json"], {
+    homeDir: emptyHome,
+    isTTY: true
+  });
+  assert.equal(zeroJson.status, 1);
+  const parsedZero = JSON.parse(zeroJson.stdout);
+  assert.equal(parsedZero.ok, false);
+  assert.match(parsedZero.error, /--harness/);
+
+  const zeroNonTty = await captureInstallCli(["--source", srcRepo, "--project", emptyProj], {
+    homeDir: emptyHome,
+    isTTY: false
+  });
+  assert.equal(zeroNonTty.status, 1);
+  assert.match(zeroNonTty.stderr, /--harness/);
+
+  assert.deepEqual(fs.readdirSync(emptyProj), []);
+  assert.deepEqual(fs.readdirSync(emptyHome), []);
+});
+
+test("TC-03: Global (-g) Antigravity vs Vendor-Neutral Global (-g --harness claude,codex -y) with zero ~/.gemini and absolute POSIX paths", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const cwdProj = realTempDir(t, "swarm-tc03-cwd-");
+
+  // 1) Global Antigravity -> <homeDir>/.gemini/config/plugins/agent-swarm
+  const agyHome = realTempDir(t, "swarm-tc03-agyhome-");
+  const agyRes = await captureInstallCli(
+    ["-g", "--harness", "agy", "-y", "--source", srcRepo, "--json"],
+    { homeDir: agyHome, cwd: cwdProj }
+  );
+  assert.equal(agyRes.status, 0, agyRes.stderr);
+  const agyJson = JSON.parse(agyRes.stdout);
+  assert.equal(agyJson.ok, true);
+  assert.equal(agyJson.dest, path.join(agyHome, ".gemini", "config", "plugins", "agent-swarm"));
+  assert.deepEqual(agyJson.harnesses, ["agy"]);
+  assert.equal(fs.existsSync(path.join(agyJson.dest, "plugin.json")), true);
+  assert.equal(fs.existsSync(path.join(agyHome, ".claude")), false);
+  assert.equal(fs.existsSync(path.join(agyHome, ".codex")), false);
+  assert.equal(fs.existsSync(path.join(agyHome, ".agents")), false);
+  assert.deepEqual(fs.readdirSync(cwdProj), []);
+
+  // 2) Vendor-Neutral Global (-g --harness claude,codex) -> <homeDir>/.agents/plugins/agent-swarm, zero ~/.gemini, absolute POSIX paths
+  const neutralHome = realTempDir(t, "swarm-tc03-neutral-");
+  const neutralRes = await captureInstallCli(
+    ["-g", "--harness", "claude,codex", "-y", "--source", srcRepo, "--json"],
+    { homeDir: neutralHome, cwd: cwdProj }
+  );
+  assert.equal(neutralRes.status, 0, neutralRes.stderr);
+  const neutralJson = JSON.parse(neutralRes.stdout);
+  assert.equal(neutralJson.ok, true);
+  const expectedDest = path.join(neutralHome, ".agents", "plugins", "agent-swarm");
+  assert.equal(neutralJson.dest, expectedDest);
+  assert.deepEqual(neutralJson.harnesses, ["claude", "codex"]);
+  assert.equal(fs.existsSync(path.join(neutralHome, ".gemini")), false, "must create ZERO ~/.gemini directory");
+
+  const destPosix = toPosix(expectedDest);
+  const claudeSettings = JSON.parse(fs.readFileSync(path.join(neutralHome, ".claude", "settings.json"), "utf8"));
+  const claudeCmd = claudeSettings.hooks.PreToolUse[0].hooks[0].command;
+  assert.ok(claudeCmd.includes(`${destPosix}/scripts/hook-claude.mjs`), `expected absolute hook path in: ${claudeCmd}`);
+
+  const codexHooks = JSON.parse(fs.readFileSync(path.join(neutralHome, ".codex", "hooks.json"), "utf8"));
+  const codexCmd = codexHooks.hooks.PreToolUse[0].hooks[0].command;
+  assert.ok(codexCmd.includes(`${destPosix}/scripts/hook-codex.mjs`), `expected absolute hook path in: ${codexCmd}`);
+
+  const codexSkill = fs.readFileSync(path.join(neutralHome, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8");
+  assert.ok(codexSkill.includes(`${destPosix}/spec/PLAN.template.md`), "global codex skill must use absolute POSIX template path");
+  assert.ok(codexSkill.includes(`${destPosix}/scripts/check-plan.mjs`), "global codex skill must use absolute POSIX check-plan path");
+  assert.doesNotMatch(codexSkill, /(?<![/\w.-])\.agents\/plugins\/agent-swarm\//);
+
+  const claudeSkill = fs.readFileSync(path.join(neutralHome, ".claude", "skills", "plan-intake", "SKILL.md"), "utf8");
+  assert.ok(claudeSkill.includes(`${destPosix}/spec/PLAN.template.md`));
+  assert.ok(claudeSkill.includes(`${destPosix}/scripts/check-plan.mjs`));
+
+  assert.deepEqual(fs.readdirSync(cwdProj), []);
+});
+
+test("TC-04: applyModelProfile and --profile (balanced|quota-saver|max-frontier) update dest models, meta, and exported agents while keeping source untouched", async (t) => {
+  // 1) Pure transform + collision freedom
+  const inputSnapshot = JSON.stringify(canonicalModels);
+  const bal = applyModelProfile(canonicalModels, "balanced");
+  assert.deepEqual(bal, canonicalModels);
+  assert.notEqual(bal, canonicalModels);
+  assert.notEqual(bal.tiers, canonicalModels.tiers);
+
+  const qs = applyModelProfile(canonicalModels, "quota-saver");
+  assert.equal(qs.tiers.TIER_2_SPECIALIST.agy.subagentModel, "flash");
+  assert.equal(qs.tiers.TIER_2_SPECIALIST.claude, "haiku");
+  assert.equal(qs.tiers.TIER_2_SPECIALIST.codex.effort, "low");
+  assert.equal(qs.tiers.TIER_2_REVIEWER.agy.subagentModel, "inherit");
+  assert.equal(qs.tiers.TIER_2_REVIEWER.claude, "sonnet");
+  assert.equal(qs.tiers.TIER_2_REVIEWER.codex.effort, "medium");
+  assert.equal(qs.tiers.TIER_3_FAST_CHEAP.agy.subagentModel, "flash");
+  assert.equal(qs.tiers.TIER_3_FAST_CHEAP.claude, "haiku");
+  assert.equal(qs.tiers.TIER_3_FAST_CHEAP.codex.effort, "low");
+  assert.equal(describeReviewerSpecialistCollision(qs.tiers.TIER_2_REVIEWER.agy, qs.tiers.TIER_2_SPECIALIST.agy, "agy"), null);
+
+  const mf = applyModelProfile(canonicalModels, "max-frontier");
+  assert.equal(mf.tiers.TIER_1_FRONTIER.agy.subagentModel, "pro");
+  assert.equal(mf.tiers.TIER_1_FRONTIER.claude, "opus");
+  assert.equal(mf.tiers.TIER_1_FRONTIER.codex.effort, "high");
+  assert.equal(mf.tiers.TIER_2_SPECIALIST.agy.subagentModel, "pro");
+  assert.equal(mf.tiers.TIER_2_SPECIALIST.claude, "opus");
+  assert.equal(mf.tiers.TIER_2_SPECIALIST.codex.effort, "high");
+  assert.equal(mf.tiers.TIER_2_REVIEWER.agy.subagentModel, "inherit");
+  assert.equal(mf.tiers.TIER_2_REVIEWER.claude, "opus");
+  assert.equal(mf.tiers.TIER_2_REVIEWER.codex.effort, "high");
+  assert.equal(mf.tiers.TIER_3_FAST_CHEAP.agy.subagentModel, "flash");
+  assert.equal(mf.tiers.TIER_3_FAST_CHEAP.claude, "sonnet");
+  assert.equal(mf.tiers.TIER_3_FAST_CHEAP.codex.effort, "medium");
+  assert.equal(describeReviewerSpecialistCollision(mf.tiers.TIER_2_REVIEWER.agy, mf.tiers.TIER_2_SPECIALIST.agy, "agy"), null);
+
+  assert.equal(JSON.stringify(canonicalModels), inputSnapshot);
+  assert.throws(() => applyModelProfile(canonicalModels, "unknown-profile"), /profile/i);
+
+  // 2) End-to-end installer runs for all 3 profiles
+  const srcRepo = makeSourceRepo(t);
+  const srcModelsRaw = fs.readFileSync(path.join(srcRepo, "models.json"), "utf8");
+  const emptyHome = realTempDir(t, "swarm-tc04-home-");
+
+  const expectations = [
+    ["balanced", { codeMd: "sonnet", revMd: "opus", execMd: "haiku", codeToml: "medium", revToml: "high", execToml: "low" }],
+    ["quota-saver", { codeMd: "haiku", revMd: "sonnet", execMd: "haiku", codeToml: "low", revToml: "medium", execToml: "low" }],
+    ["max-frontier", { codeMd: "opus", revMd: "opus", execMd: "sonnet", codeToml: "high", revToml: "high", execToml: "medium" }]
+  ];
+
+  for (const [profile, exp] of expectations) {
+    const proj = realTempDir(t, `swarm-tc04-${profile}-`);
+    const res = await captureInstallCli(
+      ["--local", "--harness", "claude,codex", "--profile", profile, "-y", "--source", srcRepo, "--project", proj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(res.status, 0, `${profile}: ${res.stderr}`);
+    const out = JSON.parse(res.stdout);
+    assert.equal(out.profile, profile);
+
+    const installedModels = JSON.parse(fs.readFileSync(path.join(out.dest, "models.json"), "utf8"));
+    assert.deepEqual(installedModels, applyModelProfile(canonicalModels, profile));
+    assert.equal(
+      describeReviewerSpecialistCollision(installedModels.tiers.TIER_2_REVIEWER.agy, installedModels.tiers.TIER_2_SPECIALIST.agy, "agy"),
+      null
+    );
+
+    const meta = JSON.parse(fs.readFileSync(path.join(out.dest, ".installed-meta.json"), "utf8"));
+    assert.equal(meta.profile, profile);
+    assert.deepEqual(meta.harnesses, ["claude", "codex"]);
+
+    assert.match(fs.readFileSync(path.join(proj, ".claude", "agents", "code-agent.md"), "utf8"), new RegExp(`^model: ${exp.codeMd}$`, "m"));
+    assert.match(fs.readFileSync(path.join(proj, ".claude", "agents", "spec-reviewer.md"), "utf8"), new RegExp(`^model: ${exp.revMd}$`, "m"));
+    assert.match(fs.readFileSync(path.join(proj, ".claude", "agents", "fast-executor.md"), "utf8"), new RegExp(`^model: ${exp.execMd}$`, "m"));
+
+    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "code_agent.toml"), "utf8"), new RegExp(`^model_reasoning_effort = "${exp.codeToml}"$`, "m"));
+    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "spec_reviewer.toml"), "utf8"), new RegExp(`^model_reasoning_effort = "${exp.revToml}"$`, "m"));
+    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "fast_executor.toml"), "utf8"), new RegExp(`^model_reasoning_effort = "${exp.execToml}"$`, "m"));
+    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "security_agent.toml"), "utf8"), /^model_reasoning_effort = "high"$/m);
+  }
+
+  assert.equal(fs.readFileSync(path.join(srcRepo, "models.json"), "utf8"), srcModelsRaw);
+});
+
+test("TC-05: Local safety guards refuse projectRoot === homeDir and Status: ACTIVE in projectRoot or sourceRoot with exit 2", async (t) => {
+  const srcClean = makeSourceRepo(t, { status: "CLOSED" });
+  const fakeHome = realTempDir(t, "swarm-tc05-home-");
+
+  // 1) Local install directly into homeDir -> exit 2 mentioning "home directory" and "-g"
+  const homeJson = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcClean, "--project", fakeHome, "--json"],
+    { homeDir: fakeHome }
+  );
+  assert.equal(homeJson.status, 2);
+  const parsedHome = JSON.parse(homeJson.stdout);
+  assert.equal(parsedHome.ok, false);
+  assert.match(parsedHome.error, /home directory/i);
+  assert.match(parsedHome.error, /-g/);
+  assert.deepEqual(fs.readdirSync(fakeHome), []);
+
+  const homeText = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcClean, "--project", fakeHome],
+    { homeDir: fakeHome }
+  );
+  assert.equal(homeText.status, 2);
+  assert.match(homeText.stderr, /home directory/i);
+  assert.match(homeText.stderr, /-g/);
+
+  // 2) Active swarm in projectRoot -> exit 2 with zero mutations
+  const activeProj = realTempDir(t, "swarm-tc05-actproj-");
+  writeTree(activeProj, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".agents/plugins/agent-swarm/sentinel.txt": "keep",
+    ".gitignore": "dist/\n"
+  });
+  const actProjRes = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcClean, "--project", activeProj, "--json"],
+    { homeDir: fakeHome }
+  );
+  assert.equal(actProjRes.status, 2);
+  assert.equal(JSON.parse(actProjRes.stdout).ok, false);
+  assert.match(JSON.parse(actProjRes.stdout).error, /ACTIVE/);
+  assert.equal(fs.readFileSync(path.join(activeProj, ".agents", "plugins", "agent-swarm", "sentinel.txt"), "utf8"), "keep");
+  assert.equal(fs.readFileSync(path.join(activeProj, ".gitignore"), "utf8"), "dist/\n");
+  assert.equal(fs.existsSync(path.join(activeProj, ".claude")), false);
+
+  // 3) Active swarm in sourceRoot -> exit 2 with zero mutations (local & global)
+  const srcActive = makeSourceRepo(t, { status: "ACTIVE" });
+  const cleanProj = realTempDir(t, "swarm-tc05-cleanproj-");
+  writeTree(cleanProj, { ".agents/plugins/agent-swarm/sentinel.txt": "keep" });
+
+  const actSrcLocal = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcActive, "--project", cleanProj, "--json"],
+    { homeDir: fakeHome }
+  );
+  assert.equal(actSrcLocal.status, 2);
+  assert.match(JSON.parse(actSrcLocal.stdout).error, /ACTIVE/);
+  assert.equal(fs.readFileSync(path.join(cleanProj, ".agents", "plugins", "agent-swarm", "sentinel.txt"), "utf8"), "keep");
+  assert.equal(fs.existsSync(path.join(cleanProj, ".claude")), false);
+
+  const actSrcGlobal = await captureInstallCli(
+    ["-g", "--harness", "claude", "-y", "--source", srcActive, "--json"],
+    { homeDir: fakeHome }
+  );
+  assert.equal(actSrcGlobal.status, 2);
+  assert.match(JSON.parse(actSrcGlobal.stdout).error, /ACTIVE/);
+  assert.deepEqual(fs.readdirSync(fakeHome), []);
+});
+
+test("TC-06: --clean-loose-skills unlinks symlinks without deleting external targets, preserves siblings, runs before exportAdapters, and rejects escaping skills dir", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const emptyHome = realTempDir(t, "swarm-tc06-home-");
+  const projDir = realTempDir(t, "swarm-tc06-proj-");
+  const externalTarget = realTempDir(t, "swarm-tc06-ext-");
+  writeTree(externalTarget, { "keep.txt": "external-precious-data" });
+
+  const skillsRoot = path.join(projDir, ".agents", "skills");
+  writeTree(projDir, {
+    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\n---\nstale loose skill\n",
+    ".agents/skills/custom-user/SKILL.md": "---\nname: custom-user\n---\nuser sibling skill\n"
+  });
+  const linkedAgentSwarm = path.join(skillsRoot, "agent-swarm");
+  const hasJunc = tryCreateDirJunction(externalTarget, linkedAgentSwarm);
+  if (!hasJunc) {
+    writeTree(projDir, { ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\n---\nloose copy\n" });
+  }
+
+  // dryRun does not remove loose skills
+  cleanLooseSkills(projDir, { dryRun: true });
+  assert.equal(fs.existsSync(linkedAgentSwarm), true);
+  assert.equal(fs.readFileSync(path.join(skillsRoot, "plan-intake", "SKILL.md"), "utf8").includes("stale loose skill"), true);
+
+  // Run install with --harness codex --clean-loose-skills -> cleans before exportAdapters so plan-intake is freshly written
+  const res = await captureInstallCli(
+    ["--local", "--harness", "codex", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", projDir, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(res.status, 0, res.stderr);
+  const json = JSON.parse(res.stdout);
+  assert.equal(json.ok, true);
+  assert.equal(json.cleanedLooseSkills.length, 2);
+  assert.equal(fs.existsSync(linkedAgentSwarm), false, "agent-swarm loose skill/link must be removed");
+  assert.equal(fs.readFileSync(path.join(externalTarget, "keep.txt"), "utf8"), "external-precious-data");
+  assert.equal(
+    fs.readFileSync(path.join(skillsRoot, "custom-user", "SKILL.md"), "utf8"),
+    "---\nname: custom-user\n---\nuser sibling skill\n"
+  );
+
+  const freshPlanIntake = fs.readFileSync(path.join(skillsRoot, "plan-intake", "SKILL.md"), "utf8");
+  assert.doesNotMatch(freshPlanIntake, /stale loose skill/);
+  assert.ok(freshPlanIntake.includes(".agents/plugins/agent-swarm/spec/PLAN.template.md"));
+  assert.ok(freshPlanIntake.includes("node .agents/plugins/agent-swarm/scripts/check-plan.mjs"));
+
+  // File symlink inside .agents/skills -> unlinked without touching external file (when OS allows file symlinks)
+  const extFile = path.join(externalTarget, "loose-file.md");
+  fs.writeFileSync(extFile, "keep-file");
+  const symProj = realTempDir(t, "swarm-tc06-filesym-");
+  if (tryCreateFileSymlink(extFile, path.join(symProj, ".agents", "skills", "agent-swarm"))) {
+    cleanLooseSkills(symProj);
+    assert.equal(fs.existsSync(path.join(symProj, ".agents", "skills", "agent-swarm")), false);
+    assert.equal(fs.readFileSync(extFile, "utf8"), "keep-file");
+  }
+
+  // Escaping .agents/skills (junction or file) -> exit 2 atomically BEFORE bundle promotion
+  const escProj = realTempDir(t, "swarm-tc06-esc-");
+  const outsideSkills = realTempDir(t, "swarm-tc06-outskills-");
+  writeTree(outsideSkills, { "agent-swarm/SKILL.md": "outside", "keep.txt": "untouched" });
+  if (tryCreateDirJunction(outsideSkills, path.join(escProj, ".agents", "skills"))) {
+    const escRes = await captureInstallCli(
+      ["--local", "--harness", "claude", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", escProj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(escRes.status, 2);
+    assert.equal(JSON.parse(escRes.stdout).ok, false);
+    assert.equal(fs.existsSync(path.join(escProj, ".agents", "plugins")), false, "bundle must not be promoted on escaping skills");
+    assert.equal(fs.existsSync(path.join(outsideSkills, "agent-swarm", "SKILL.md")), true);
+  }
+
+  const fileSkillsProj = realTempDir(t, "swarm-tc06-fileskills-");
+  writeTree(fileSkillsProj, { ".agents/skills": "not a directory" });
+  const fileSkillsRes = await captureInstallCli(
+    ["--local", "--harness", "claude", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", fileSkillsProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(fileSkillsRes.status, 2);
+  assert.equal(fs.existsSync(path.join(fileSkillsProj, ".agents", "plugins")), false);
+
+  // Escaping .agents/plugins junction/symlink -> exit 2 with zero writes outside projectRoot
+  const escPluginsProj = realTempDir(t, "swarm-tc06-escplug-");
+  const outsidePlugins = realTempDir(t, "swarm-tc06-outplug-");
+  writeTree(outsidePlugins, { "sentinel.txt": "untouched" });
+  if (tryCreateDirJunction(outsidePlugins, path.join(escPluginsProj, ".agents", "plugins"))) {
+    const escPlugRes = await captureInstallCli(
+      ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", escPluginsProj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(escPlugRes.status, 2);
+    assert.equal(JSON.parse(escPlugRes.stdout).ok, false);
+    assert.deepEqual(fs.readdirSync(outsidePlugins), ["sentinel.txt"]);
+    assert.equal(fs.readFileSync(path.join(outsidePlugins, "sentinel.txt"), "utf8"), "untouched");
+    assert.equal(fs.existsSync(path.join(escPluginsProj, ".claude")), false);
+  }
+
+  // .agents/skills symlinked/junctioned to "." (self-root) -> exit 2 with zero writes
+  const selfSkillsProj = realTempDir(t, "swarm-tc06-selfskills-");
+  if (tryCreateDirJunction(selfSkillsProj, path.join(selfSkillsProj, ".agents", "skills"))) {
+    const selfSkillsRes = await captureInstallCli(
+      ["--local", "--harness", "claude", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", selfSkillsProj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(selfSkillsRes.status, 2);
+    assert.equal(JSON.parse(selfSkillsRes.stdout).ok, false);
+    assert.equal(fs.existsSync(path.join(selfSkillsProj, ".agents", "plugins")), false);
+  }
+  const dotSkillsProj = realTempDir(t, "swarm-tc06-dotskills-");
+  let hasDotDirSymlink = false;
+  try {
+    fs.mkdirSync(path.join(dotSkillsProj, ".agents"), { recursive: true });
+    fs.symlinkSync(dotSkillsProj, path.join(dotSkillsProj, ".agents", "skills"), "dir");
+    hasDotDirSymlink = true;
+  } catch (err) {
+    if (!["EPERM", "ENOSYS", "EACCES"].includes(err?.code)) throw err;
+  }
+  if (hasDotDirSymlink) {
+    const dotSkillsRes = await captureInstallCli(
+      ["--local", "--harness", "claude", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", dotSkillsProj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(dotSkillsRes.status, 2);
+    assert.equal(JSON.parse(dotSkillsRes.stdout).ok, false);
+    assert.equal(fs.existsSync(path.join(dotSkillsProj, ".agents", "plugins")), false);
+  }
+
+  // Global -g --harness codex --clean-loose-skills cleans <homeDir>/.agents/skills/agent-swarm and refreshes plan-intake
+  const globalHome = realTempDir(t, "swarm-tc06-ghome-");
+  writeTree(globalHome, {
+    ".agents/skills/agent-swarm/SKILL.md": "loose global",
+    ".agents/skills/plan-intake/SKILL.md": "stale global",
+    ".agents/skills/user-global/SKILL.md": "keep global"
+  });
+  const gRes = await captureInstallCli(
+    ["-g", "--harness", "codex", "--clean-loose-skills", "-y", "--source", srcRepo, "--json"],
+    { homeDir: globalHome }
+  );
+  assert.equal(gRes.status, 0, gRes.stderr);
+  assert.equal(fs.existsSync(path.join(globalHome, ".agents", "skills", "agent-swarm")), false);
+  assert.equal(fs.readFileSync(path.join(globalHome, ".agents", "skills", "user-global", "SKILL.md"), "utf8"), "keep global");
+  const globalDestPosix = toPosix(path.join(globalHome, ".agents", "plugins", "agent-swarm"));
+  assert.ok(fs.readFileSync(path.join(globalHome, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8").includes(globalDestPosix));
+});
+
+test("TC-07: .gitignore idempotency, CRLF/LF preservation, --no-gitignore, --dry-run, and escaping-symlink refusal", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const emptyHome = realTempDir(t, "swarm-tc07-home-");
+
+  // 1) Missing .gitignore -> creates .swarm/\n; re-run is idempotent (gitignoreUpdated: false)
+  const freshProj = realTempDir(t, "swarm-tc07-fresh-");
+  const r1 = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", freshProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.equal(JSON.parse(r1.stdout).gitignoreUpdated, true);
+  assert.equal(fs.readFileSync(path.join(freshProj, ".gitignore"), "utf8"), ".swarm/\n");
+
+  const r2 = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", freshProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(JSON.parse(r2.stdout).gitignoreUpdated, false);
+  assert.equal(fs.readFileSync(path.join(freshProj, ".gitignore"), "utf8"), ".swarm/\n");
+
+  // 2) CRLF preservation (with and without trailing newline) and LF preservation
+  const crlfProj = realTempDir(t, "swarm-tc07-crlf-");
+  fs.writeFileSync(path.join(crlfProj, ".gitignore"), "node_modules/\r\ndist");
+  ensureGitignoreSwarmEntry(crlfProj);
+  assert.equal(fs.readFileSync(path.join(crlfProj, ".gitignore"), "utf8"), "node_modules/\r\ndist\r\n.swarm/\r\n");
+
+  const lfProj = realTempDir(t, "swarm-tc07-lf-");
+  fs.writeFileSync(path.join(lfProj, ".gitignore"), "node_modules/\ndist");
+  ensureGitignoreSwarmEntry(lfProj);
+  assert.equal(fs.readFileSync(path.join(lfProj, ".gitignore"), "utf8"), "node_modules/\ndist\n.swarm/\n");
+
+  // Existing .swarm/ with CRLF stays byte-identical
+  const existingCrlfProj = realTempDir(t, "swarm-tc07-existcrlf-");
+  const origCrlf = "dist/\r\n.swarm/\r\n";
+  fs.writeFileSync(path.join(existingCrlfProj, ".gitignore"), origCrlf);
+  const rExist = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", existingCrlfProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(rExist.status, 0, rExist.stderr);
+  assert.equal(JSON.parse(rExist.stdout).gitignoreUpdated, false);
+  assert.equal(fs.readFileSync(path.join(existingCrlfProj, ".gitignore"), "utf8"), origCrlf);
+
+  // 3) --no-gitignore and --dry-run do not create/modify .gitignore
+  const noGiProj = realTempDir(t, "swarm-tc07-nogi-");
+  const rNoGi = await captureInstallCli(
+    ["--local", "--harness", "claude", "--no-gitignore", "-y", "--source", srcRepo, "--project", noGiProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(rNoGi.status, 0, rNoGi.stderr);
+  assert.equal(JSON.parse(rNoGi.stdout).gitignoreUpdated, false);
+  assert.equal(fs.existsSync(path.join(noGiProj, ".gitignore")), false);
+
+  const dryProj = realTempDir(t, "swarm-tc07-dry-");
+  const rDry = await captureInstallCli(
+    ["--local", "--harness", "claude", "--dry-run", "-y", "--source", srcRepo, "--project", dryProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(rDry.status, 0, rDry.stderr);
+  assert.equal(JSON.parse(rDry.stdout).dryRun, true);
+  assert.deepEqual(fs.readdirSync(dryProj), []);
+
+  // 4) Escaping symlink / directory junction / directory .gitignore -> exit 2 atomically before bundle promotion
+  const outsideDir = realTempDir(t, "swarm-tc07-out-");
+  const outsideFile = path.join(outsideDir, "outside-gitignore");
+  fs.writeFileSync(outsideFile, "untouched\n");
+
+  const symGiProj = realTempDir(t, "swarm-tc07-symgi-");
+  if (tryCreateFileSymlink(outsideFile, path.join(symGiProj, ".gitignore"))) {
+    const symGiRes = await captureInstallCli(
+      ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", symGiProj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(symGiRes.status, 2);
+    assert.equal(JSON.parse(symGiRes.stdout).ok, false);
+    assert.equal(fs.existsSync(path.join(symGiProj, ".agents")), false);
+    assert.equal(fs.readFileSync(outsideFile, "utf8"), "untouched\n");
+  }
+
+  const juncGiProj = realTempDir(t, "swarm-tc07-juncgi-");
+  if (tryCreateDirJunction(outsideDir, path.join(juncGiProj, ".gitignore"))) {
+    const juncGiRes = await captureInstallCli(
+      ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", juncGiProj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(juncGiRes.status, 2);
+    assert.equal(JSON.parse(juncGiRes.stdout).ok, false);
+    assert.equal(fs.existsSync(path.join(juncGiProj, ".agents")), false);
+  }
+
+  const dirGiProj = realTempDir(t, "swarm-tc07-dirgi-");
+  fs.mkdirSync(path.join(dirGiProj, ".gitignore"), { recursive: true });
+  const dirGiRes = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", dirGiProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(dirGiRes.status, 2);
+  assert.equal(fs.existsSync(path.join(dirGiProj, ".agents")), false);
+});
+
+test("TC-08: parseHarnessList, CLI flag validation (exit 1), --help (exit 0), and symlinked .bin/agent-swarm execution", async (t) => {
+  // 1) parseHarnessList
+  assert.deepEqual(parseHarnessList("codex,claude,codex", { target: "local" }), ["claude", "codex"]);
+  assert.deepEqual(parseHarnessList("all", { target: "local" }), ["agy", "claude", "codex", "generic"]);
+  assert.deepEqual(parseHarnessList("all", { target: "global" }), ["agy", "claude", "codex"]);
+  for (const [raw, target] of [
+    ["", "local"],
+    ["   ", "local"],
+    ["bad", "local"],
+    ["claude,,codex", "local"],
+    ["generic", "global"],
+    ["claude,generic", "global"]
+  ]) {
+    assert.throws(() => parseHarnessList(raw, { target }), Error, `parseHarnessList("${raw}", "${target}")`);
+  }
+
+  // 2) CLI flag validation -> exit 1 (text & --json)
+  const srcRepo = makeSourceRepo(t);
+  const projDir = realTempDir(t, "swarm-tc08-proj-");
+  const emptyHome = realTempDir(t, "swarm-tc08-home-");
+
+  for (const badArgs of [
+    ["-g", "--local", "-y"],
+    ["-g", "--harness", "generic", "-y"],
+    ["--local", "--harness", "claude", "--profile", "unknown", "-y"],
+    ["--local", "--harness", "bad", "-y"],
+    ["--unknown-flag", "-y"],
+    ["--harness"],
+    ["--profile"],
+    ["--project"],
+    ["--source"],
+    ["--dest"],
+    ["unexpected-positional"]
+  ]) {
+    const textRes = await captureInstallCli(badArgs, { cwd: projDir, homeDir: emptyHome, isTTY: false });
+    assert.equal(textRes.status, 1, `text exit 1 for ${badArgs.join(" ")}`);
+    assert.ok(textRes.stderr.length > 0, `stderr for ${badArgs.join(" ")}`);
+
+    const jsonRes = await captureInstallCli([...badArgs, "--json"], { cwd: projDir, homeDir: emptyHome, isTTY: false });
+    assert.equal(jsonRes.status, 1, `json exit 1 for ${badArgs.join(" ")}`);
+    const parsed = JSON.parse(jsonRes.stdout);
+    assert.equal(parsed.ok, false);
+    assert.ok(typeof parsed.error === "string" && parsed.error.length > 0);
+  }
+
+  // 3) --help -> exit 0
+  for (const helpFlag of ["--help", "-h"]) {
+    const helpRes = await captureInstallCli([helpFlag], { cwd: projDir, homeDir: emptyHome });
+    assert.equal(helpRes.status, 0);
+    assert.match(helpRes.stdout, /--global/);
+    assert.match(helpRes.stdout, /--harness/);
+    assert.match(helpRes.stdout, /--profile/);
+    assert.match(helpRes.stdout, /--clean-loose-skills/);
+  }
+
+  // 4) Symlinked / junctioned .bin/agent-swarm subprocess execution -> exit 0
+  const binRoot = realTempDir(t, "swarm-tc08-bin-");
+  const juncScripts = path.join(binRoot, "linked-scripts");
+  if (tryCreateDirJunction(path.join(repoRoot, "scripts"), juncScripts)) {
+    const subHelp = spawnSync(process.execPath, [path.join(juncScripts, "install.mjs"), "--help"], {
+      encoding: "utf8",
+      windowsHide: true
+    });
+    assert.equal(subHelp.status, 0, subHelp.stderr);
+    assert.match(subHelp.stdout, /--harness/);
+
+    const juncProj = realTempDir(t, "swarm-tc08-juncproj-");
+    const juncInstall = spawnSync(
+      process.execPath,
+      [path.join(juncScripts, "install.mjs"), "--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", juncProj, "--json"],
+      { encoding: "utf8", windowsHide: true, env: { ...process.env, HOME: emptyHome, USERPROFILE: emptyHome } }
+    );
+    assert.equal(juncInstall.status, 0, juncInstall.stderr);
+    assert.equal(JSON.parse(juncInstall.stdout).ok, true);
+  }
+
+  const binLink = path.join(binRoot, "node_modules", ".bin", "agent-swarm");
+  if (tryCreateFileSymlink(installCliPath, binLink)) {
+    const linkHelp = spawnSync(process.execPath, [binLink, "--help"], { encoding: "utf8", windowsHide: true });
+    assert.equal(linkHelp.status, 0, linkHelp.stderr);
+    assert.match(linkHelp.stdout, /--harness/);
+
+    const linkInstallProj = realTempDir(t, "swarm-tc08-linkproj-");
+    const linkInstall = spawnSync(
+      process.execPath,
+      [binLink, "--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", linkInstallProj, "--json"],
+      { encoding: "utf8", windowsHide: true, env: { ...process.env, HOME: emptyHome, USERPROFILE: emptyHome } }
+    );
+    assert.equal(linkInstall.status, 0, linkInstall.stderr);
+    assert.equal(JSON.parse(linkInstall.stdout).ok, true);
+  }
+
+  // Also test installBundle direct validation rejection returns/throws cleanly without writes
+  const untouchedProj = realTempDir(t, "swarm-tc08-untouched-");
+  let rejected = false;
+  try {
+    const r = installBundle({
+      sourceRoot: srcRepo,
+      projectRoot: untouchedProj,
+      target: "global",
+      harnesses: ["generic"],
+      homeDir: emptyHome
+    });
+    if (r && r.ok === false) rejected = true;
+  } catch {
+    rejected = true;
+  }
+  assert.equal(rejected, true);
+  assert.deepEqual(fs.readdirSync(untouchedProj), []);
+});
+
+test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.md upgrade bridge invariants", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  assert.equal(pkg.bin?.["agent-swarm"], "./scripts/install.mjs");
+  assert.equal(pkg.private, true);
+  const expectedFiles = [...BUNDLE_ITEMS, "README.md", "CHANGELOG.md"].sort();
+  assert.equal(Array.isArray(pkg.files), true);
+  assert.deepEqual([...pkg.files].sort(), expectedFiles);
+  const repoUrl = typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url;
+  assert.equal(repoUrl, "https://github.com/d3nhatv0lam/agent-swarm.git");
+
+  for (const rel of ["skills/agent-swarm/SKILL.md", "skills/plan-intake/SKILL.md"]) {
+    const raw = fs.readFileSync(path.join(repoRoot, rel), "utf8");
+    assert.match(raw, /npx github:d3nhatv0lam\/agent-swarm/, `${rel} must document npx github:d3nhatv0lam/agent-swarm`);
+    assert.match(raw, /--harness <current-harness> --clean-loose-skills -y/, `${rel} must document loose-skill upgrade flags`);
+    assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${rel} must contain zero banned model names`);
+  }
+
+  // Snapshot invariant: skills/plan-intake/SKILL.md must not add <bundle> literals outside node <bundle>/scripts/check-plan.mjs
+  const intakeRaw = fs.readFileSync(path.join(repoRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
+  const stripped = intakeRaw.replace(/node <bundle>\/scripts\/check-plan\.mjs/g, "");
+  assert.doesNotMatch(stripped, /<bundle>/, "plan-intake SKILL.md must not introduce new <bundle> literals");
+});

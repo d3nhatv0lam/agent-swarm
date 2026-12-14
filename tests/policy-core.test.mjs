@@ -1574,3 +1574,139 @@ test("TC-09: policy-core denies self-update.mjs execution while ACTIVE across ag
     "deny"
   );
 });
+
+test("TC-09: policy-core denies install.mjs and package-runner agent-swarm commands while ACTIVE across harnesses, allowing --check, git diff, and --test", (t) => {
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        orch: { role: "orchestrator" },
+        code: { role: "code-agent", owns: ["scripts/**"] },
+        tester: { role: "test-agent" }
+      }
+    })
+  });
+  const extBundle = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-tc09-inst-")));
+  t.after(() => fs.rmSync(extBundle, { recursive: true, force: true }));
+
+  const activeSt = {
+    ...loadState(root, { env: {}, bundleRoot: extBundle }),
+    roleDefaults: realDefaults
+  };
+  const closedRepo = tempRepo(t, { ".swarm/SHARED_MEMORY.md": "- **Status:** `CLOSED`\n" });
+  const closedSt = {
+    ...loadState(closedRepo, { env: {}, bundleRoot: extBundle }),
+    roleDefaults: realDefaults
+  };
+
+  const runAsHarness = (harness, cmd, st, { sessionId = null } = {}) => {
+    if (harness === "agy") {
+      return evaluate(
+        normalize("agy", {
+          cwd: st.repoRoot,
+          workspacePaths: [st.repoRoot],
+          ...(sessionId ? { conversationId: sessionId } : {}),
+          toolCall: { name: "run_command", args: { CommandLine: cmd } }
+        }),
+        st
+      );
+    }
+    if (harness === "claude") {
+      return evaluate(
+        normalize(
+          "claude",
+          {
+            cwd: st.repoRoot,
+            ...(sessionId ? { session_id: sessionId } : {}),
+            tool_name: "Bash",
+            tool_input: { command: cmd }
+          },
+          { CLAUDE_PROJECT_DIR: st.repoRoot }
+        ),
+        st
+      );
+    }
+    return evaluate(
+      normalize("codex", {
+        cwd: st.repoRoot,
+        ...(sessionId ? { session_id: sessionId } : {}),
+        tool_name: "shell",
+        tool_input: { command: ["bash", "-lc", cmd] }
+      }),
+      st
+    );
+  };
+
+  const blockedCmds = [
+    "node scripts/install.mjs",
+    "node scripts/install.mjs -g --harness claude -y",
+    "node.exe ./scripts/install.mjs --dry-run",
+    'pwsh -c "node scripts/install.mjs -g -y"',
+    `pwsh -EncodedCommand ${Buffer.from("node scripts/install.mjs -g -y", "utf16le").toString("base64")}`,
+    'pwsh -ExecutionPolicy Bypass -c "npx github:d3nhatv0lam/agent-swarm -g -y"',
+    'sh -c "node scripts/install.mjs -y"',
+    "node scripts/run-locked.mjs -- node scripts/install.mjs",
+    'node -e "import(\'./scripts/install.mjs\')"',
+    "node -r ./scripts/install.mjs -e \"process.exit(0)\"",
+    "node --import=./scripts/install.mjs --version",
+    'NODE_OPTIONS="--import=./scripts/install.mjs" node -v',
+    "npx github:d3nhatv0lam/agent-swarm",
+    "npx -y @d3nhatv0lam/agent-swarm",
+    "npx --yes agent-swarm --global",
+    'npx -yc "node scripts/install.mjs -g"',
+    "npm exec -- github:d3nhatv0lam/agent-swarm",
+    "npm --loglevel silent exec -- github:d3nhatv0lam/agent-swarm",
+    "pnpm dlx agent-swarm",
+    "pnpx github:d3nhatv0lam/agent-swarm",
+    "bunx github:d3nhatv0lam/agent-swarm",
+    "node ./node_modules/.bin/agent-swarm",
+    'pwsh -c "npx github:d3nhatv0lam/agent-swarm -g -y"',
+    "node scripts/run-locked.mjs -- npx github:d3nhatv0lam/agent-swarm"
+  ];
+
+  for (const harness of ["agy", "claude", "codex"]) {
+    for (const cmd of blockedCmds) {
+      for (const sid of [null, "orch", "code"]) {
+        const res = runAsHarness(harness, cmd, activeSt, { sessionId: sid });
+        assert.equal(res.verdict, "deny", `${harness} (${sid ?? "unregistered"}) active: ${cmd}`);
+        assert.match(res.reason, /Law #2/i, `${harness} reason Law #2: ${cmd}`);
+        assert.match(res.reason, /ACTIVE/i, `${harness} reason ACTIVE: ${cmd}`);
+      }
+      const closedRes = runAsHarness(harness, cmd, closedSt);
+      assert.equal(closedRes.verdict, "pass", `${harness} closed: ${cmd}`);
+    }
+
+    for (const allowedActiveCmd of [
+      "node --check scripts/install.mjs",
+      "node -c scripts/install.mjs",
+      "git diff scripts/install.mjs",
+      "node --test tests/install.test.mjs",
+      "node scripts/run-locked.mjs -- node --test tests/install.test.mjs",
+      "npx vitest --version"
+    ]) {
+      assert.equal(
+        runAsHarness(harness, allowedActiveCmd, activeSt).verdict,
+        "pass",
+        `${harness} active allowed: ${allowedActiveCmd}`
+      );
+    }
+  }
+
+  assert.equal(
+    evaluate(
+      normalize("agy", {
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "orch",
+        toolCall: {
+          name: "mcp_agy-fast_fast_run_checks",
+          args: { commands: [{ command: "npx github:d3nhatv0lam/agent-swarm -g -y" }] }
+        }
+      }),
+      activeSt
+    ).verdict,
+    "deny"
+  );
+  assert.equal(runAsHarness("agy", "node --check scripts/install.mjs", activeSt, { sessionId: "code" }).verdict, "pass");
+  assert.equal(runAsHarness("agy", "node --test tests/install.test.mjs", activeSt, { sessionId: "tester" }).verdict, "pass");
+});
