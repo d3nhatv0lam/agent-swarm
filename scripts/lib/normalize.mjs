@@ -12,8 +12,23 @@ const AGY_FILE_TOOLS = new Set(["edit_file", "write_file"]);
 const CLAUDE_FILE_KEYS = { Edit: "file_path", Write: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
 const CODEX_SHELL_TOOLS = new Set(["Bash", "shell", "local_shell", "exec_command", "container.exec"]);
 const PATCH_PATH = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
+const SUBAGENT_TRANSCRIPT_RE = /(?:^|[\\/])subagents[\\/](agent-[A-Za-z0-9_-]+)\.jsonl$/i;
 
 const str = (v) => (typeof v === "string" && v.length > 0 ? v : null);
+
+export function normalizeRoleName(raw) {
+  const s = str(raw)?.trim();
+  if (!s) return null;
+  const cleaned = s.replace(/^@/, "").replace(/^agent-swarm:/i, "").toLowerCase();
+  return cleaned || null;
+}
+
+export function matchSubagentTranscript(transcriptPath) {
+  const s = str(transcriptPath);
+  if (!s) return null;
+  const m = s.match(SUBAGENT_TRANSCRIPT_RE);
+  return m ? m[1] : null;
+}
 
 function resolveAll(paths, base) {
   return paths.filter(Boolean).map((p) => path.resolve(base, p));
@@ -170,11 +185,19 @@ function fromAgy(p) {
     }
   }
 
+  const conversationId = str(p?.conversationId);
+  const rootConversationId = str(p?.rootConversationId) ?? conversationId;
+  const isSubagent = Boolean(conversationId && rootConversationId && conversationId !== rootConversationId);
+  const agentId = isSubagent ? conversationId : null;
+
   return {
     harness: "agy",
     event: str(p?.hookEventName) ?? "PreToolUse",
-    sessionId: str(p?.conversationId),
-    rootSessionId: str(p?.rootConversationId) ?? str(p?.conversationId),
+    sessionId: conversationId,
+    rootSessionId: rootConversationId,
+    agentId,
+    agentType: null,
+    isSubagent,
     toolName: name,
     commands,
     commandEntries,
@@ -219,11 +242,19 @@ function fromClaude(p, env) {
     }
   }
   const commands = name === "Bash" && str(input.command) ? [input.command] : [];
+  const rootSessionId = str(p?.session_id);
+  const agentId = str(p?.agent_id) ?? str(p?.subagent_id) ?? matchSubagentTranscript(p?.transcript_path);
+  const agentType = normalizeRoleName(p?.agent_type ?? p?.subagent_type);
+  const isSubagent = Boolean(agentId || (agentType && agentType !== "orchestrator"));
+  const sessionId = agentId ?? (isSubagent && rootSessionId ? `${rootSessionId}#role:${agentType}` : rootSessionId);
   return {
     harness: "claude",
     event: str(p?.hook_event_name) ?? "PreToolUse",
-    sessionId: str(p?.agent_id) ?? str(p?.session_id),
-    rootSessionId: str(p?.session_id),
+    sessionId,
+    rootSessionId,
+    agentId,
+    agentType,
+    isSubagent,
     toolName: name,
     commands,
     commandEntries: commands.map((command) => ({ command, cwd })),
@@ -252,11 +283,19 @@ function fromCodex(p) {
       : isDirectPatchArgv
         ? input.command[1]
         : raw;
+  const rootSessionId = str(p?.session_id);
+  const agentId = str(p?.agent_id) ?? str(p?.subagent_id) ?? matchSubagentTranscript(p?.transcript_path);
+  const agentType = normalizeRoleName(p?.agent_type ?? p?.subagent_type);
+  const isSubagent = Boolean(agentId || (agentType && agentType !== "orchestrator"));
+  const sessionId = agentId ?? (isSubagent && rootSessionId ? `${rootSessionId}#role:${agentType}` : rootSessionId);
   return {
     harness: "codex",
     event: str(p?.hook_event_name) ?? "PreToolUse",
-    sessionId: str(p?.agent_id) ?? str(p?.session_id),
-    rootSessionId: str(p?.session_id),
+    sessionId,
+    rootSessionId,
+    agentId,
+    agentType,
+    isSubagent,
     toolName: name,
     commands,
     commandEntries: commands.map((command) => ({ command, cwd })),

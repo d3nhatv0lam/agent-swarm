@@ -207,6 +207,137 @@
         "toolName": "Bash"
       },
       "expectVerdict": "pass"
+    },
+    {
+      "id": "edit-subagent-agent-type-in-lane",
+      "description": "PreToolUse Edit with shared session_id and agent_type=code-agent (no agent_id) inherits code-agent lane and passes inside src/**",
+      "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
+      "payload": {
+        "session_id": "claude-root-001",
+        "agent_type": "code-agent",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "src/app.js",
+          "old_string": "const v = 1;",
+          "new_string": "const v = 2;"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "claude-root-001#role:code-agent",
+        "rootSessionId": "claude-root-001",
+        "agentType": "code-agent",
+        "isSubagent": true,
+        "toolName": "Edit",
+        "editRelPaths": ["src/app.js"]
+      },
+      "expectVerdict": "pass"
+    },
+    {
+      "id": "edit-subagent-agent-type-out-of-lane",
+      "description": "PreToolUse Edit with shared session_id and agent_type=code-agent (no agent_id) touching tests/** is denied",
+      "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
+      "payload": {
+        "session_id": "claude-root-001",
+        "agent_type": "code-agent",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "tests/app.test.js",
+          "old_string": "assert.ok(false)",
+          "new_string": "assert.ok(true)"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "claude-root-001#role:code-agent",
+        "agentType": "code-agent",
+        "isSubagent": true,
+        "toolName": "Edit",
+        "editRelPaths": ["tests/app.test.js"]
+      },
+      "expectVerdict": "deny",
+      "expectReasonMatch": "MUST NOT TOUCH"
+    },
+    {
+      "id": "write-spec-reviewer-agent-type-pass",
+      "description": "PreToolUse Write with shared session_id and agent_type=spec-reviewer (no agent_id) writes .swarm/reviews/spec.md without E15 deadlock",
+      "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
+      "payload": {
+        "session_id": "claude-root-001",
+        "agent_type": "spec-reviewer",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": ".swarm/reviews/spec.md",
+          "content": "# Review: spec\nVerdict: PASS\nFindings:\nReviewed-Diff: sha256:0000\n"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "claude-root-001#role:spec-reviewer",
+        "agentType": "spec-reviewer",
+        "isSubagent": true,
+        "toolName": "Write",
+        "editRelPaths": [".swarm/reviews/spec.md"]
+      },
+      "expectVerdict": "pass"
+    },
+    {
+      "id": "write-unmapped-general-purpose-deny",
+      "description": "PreToolUse Write from unmapped subagent agent_type=general-purpose is denied while ACTIVE",
+      "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
+      "payload": {
+        "session_id": "claude-root-001",
+        "agent_type": "general-purpose",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "src/sneak.js",
+          "content": "export const x = 1;\n"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "claude-root-001#role:general-purpose",
+        "agentType": "general-purpose",
+        "isSubagent": true,
+        "toolName": "Write",
+        "editRelPaths": ["src/sneak.js"]
+      },
+      "expectVerdict": "deny"
+    },
+    {
+      "id": "edit-transcript-subagent-id",
+      "description": "PreToolUse Edit with subagent transcript_path extracts agent-xyz as sessionId and blocks unmapped subagent writes while ACTIVE",
+      "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
+      "payload": {
+        "session_id": "claude-root-001",
+        "transcript_path": "<HOME>/.claude/projects/demo/subagents/agent-xyz.jsonl",
+        "cwd": "<REPO>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "src/app.js",
+          "old_string": "a",
+          "new_string": "b"
+        }
+      },
+      "expectNormalize": {
+        "event": "PreToolUse",
+        "sessionId": "agent-xyz",
+        "rootSessionId": "claude-root-001",
+        "agentId": "agent-xyz",
+        "isSubagent": true,
+        "toolName": "Edit",
+        "editRelPaths": ["src/app.js"]
+      },
+      "expectVerdict": "deny"
     }
   ]
 }

@@ -23,11 +23,16 @@ export const ORCHESTRATOR_STATE_FILES = [
   ".swarm/swarm.config.json"
 ];
 
+export const HOOK_MANAGED_STATE_FILES = [
+  ".swarm/.hook-sessions.json"
+];
+
 export const SHARED_SWARM_WRITABLE = [".swarm/artifacts/**", ".swarm/inbox.md"];
 
 export const REVIEW_ROLE_OWNERS = Object.freeze({
   ".swarm/reviews/spec.md": "spec-reviewer",
-  ".swarm/reviews/quality.md": "quality-reviewer"
+  ".swarm/reviews/quality.md": "quality-reviewer",
+  ".swarm/reviews/plan.md": "spec-reviewer"
 });
 
 export function resolveRealPath(absPath) {
@@ -71,6 +76,35 @@ export function effectiveRepoRels(absPath, repoRoot) {
   return { escapes: lex === null, rels };
 }
 
+/**
+ * Maps `absPath` against both `state.repoRoot` AND `state.swarmDir` (lexically and via
+ * `resolveRealPath`, prefixing `.swarm/`), preventing linked-worktree bypasses of 24/7
+ * `.swarm/{reviews,roles.json,SHARED_MEMORY.md,.hook-sessions.json}` gates.
+ */
+export function effectiveSwarmRels(absPath, state) {
+  const { escapes, rels } = effectiveRepoRels(absPath, state?.repoRoot);
+  const out = [...rels];
+  const addUnique = (rel) => {
+    if (rel !== null && !out.some((r) => r.toLowerCase() === rel.toLowerCase())) {
+      out.push(rel);
+    }
+  };
+  const swarmDir = state?.swarmDir;
+  if (swarmDir) {
+    for (const candidate of [
+      relativeTo(absPath, swarmDir),
+      relativeTo(resolveRealPath(absPath), resolveRealPath(swarmDir))
+    ]) {
+      if (candidate === "") {
+        addUnique(".swarm");
+      } else if (candidate !== null) {
+        addUnique(`.swarm/${candidate}`);
+      }
+    }
+  }
+  return { escapes, rels: out };
+}
+
 export function isReviewPath(relPosix) {
   const lower = toPosix(relPosix).toLowerCase();
   return lower === ".swarm/reviews" || lower.startsWith(".swarm/reviews/");
@@ -100,25 +134,41 @@ function extractShellPathCandidates(seg) {
  * shell writes for `.swarm` directory destruction, `.swarm/reviews/*`, `.swarm/SHARED_MEMORY.md`,
  * and Orchestrator state files.
  */
-export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null } = {}) {
+export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null, swarmDir = null } = {}) {
   const hits = {
     reviews: false,
     swarmDir: false,
     sharedMemory: false,
     rolesJson: false,
+    hookSessions: false,
     stateFiles: false,
     segments: []
   };
   const baseRoot = repoRoot ? path.resolve(repoRoot) : process.cwd();
   const realRoot = repoRoot ? resolveRealPath(repoRoot) : baseRoot;
+  const resolvedSwarmDir = swarmDir ? path.resolve(swarmDir) : null;
+  const realSwarmDir = resolvedSwarmDir ? resolveRealPath(resolvedSwarmDir) : null;
   let curDir = path.resolve(baseRoot, cwd ?? baseRoot);
 
   const relFor = (absCandidate) => {
     const out = [];
-    const lex = relativeTo(absCandidate, baseRoot);
-    if (lex !== null) out.push(lex.toLowerCase());
-    const real = relativeTo(resolveRealPath(absCandidate), realRoot);
-    if (real !== null && !out.includes(real.toLowerCase())) out.push(real.toLowerCase());
+    const pushUnique = (val) => {
+      if (val !== null) {
+        const lower = val.toLowerCase();
+        if (!out.includes(lower)) out.push(lower);
+      }
+    };
+    pushUnique(relativeTo(absCandidate, baseRoot));
+    pushUnique(relativeTo(resolveRealPath(absCandidate), realRoot));
+    if (resolvedSwarmDir) {
+      for (const rel of [
+        relativeTo(absCandidate, resolvedSwarmDir),
+        relativeTo(resolveRealPath(absCandidate), realSwarmDir)
+      ]) {
+        if (rel === "") pushUnique(".swarm");
+        else if (rel !== null) pushUnique(`.swarm/${rel}`);
+      }
+    }
     return out;
   };
 
@@ -142,8 +192,8 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null }
 
     const haystack = toPosix(seg).toLowerCase();
     if (
-      /\.swarm\/reviews(?:\b|\/|$)|\breviews\/(?:spec|quality)\.md\b/.test(haystack) ||
-      (mentionsReviewsDir && /\b(?:spec|quality)\.md\b/.test(haystack))
+      /\.swarm\/reviews(?:\b|\/|$)|\breviews\/(?:spec|quality|plan)\.md\b/.test(haystack) ||
+      (mentionsReviewsDir && /\b(?:spec|quality|plan)\.md\b/.test(haystack))
     ) {
       hits.reviews = true;
     }
@@ -153,6 +203,10 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null }
     }
     if (/(?:^|[\\/\s"'])roles\.json(?:\b|$)/.test(haystack) && (haystack.includes(".swarm") || relFor(curDir).includes(".swarm"))) {
       hits.rolesJson = true;
+      hits.stateFiles = true;
+    }
+    if (/(?:^|[\\/\s"'])\.hook-sessions\.json(?:\b|$)/.test(haystack) || HOOK_MANAGED_STATE_FILES.some((f) => haystack.includes(f))) {
+      hits.hookSessions = true;
       hits.stateFiles = true;
     }
     if (ORCHESTRATOR_STATE_FILES.some((f) => haystack.includes(f))) {
@@ -177,6 +231,9 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null }
         } else if (rel === ".swarm/roles.json") {
           hits.rolesJson = true;
           hits.stateFiles = true;
+        } else if (HOOK_MANAGED_STATE_FILES.includes(rel)) {
+          hits.hookSessions = true;
+          hits.stateFiles = true;
         } else if (ORCHESTRATOR_STATE_FILES.includes(rel)) {
           hits.stateFiles = true;
         }
@@ -199,16 +256,33 @@ export function shellWritesReviews(command, opts) {
   return inspectShellSwarmWrites(command, opts).reviews;
 }
 
+export function shellWritesHookSessions(command, opts) {
+  return inspectShellSwarmWrites(command, opts).hookSessions;
+}
+
+export function checkHookManagedEdits(editPaths, state) {
+  if (!Array.isArray(editPaths) || editPaths.length === 0) return null;
+  for (const absPath of editPaths) {
+    const { rels } = effectiveSwarmRels(absPath, state);
+    for (const rel of rels) {
+      if (HOOK_MANAGED_STATE_FILES.includes(rel.toLowerCase())) {
+        return `[Law #2] Hook-managed session registry "${rel}" is read-only for all agents.`;
+      }
+    }
+  }
+  return null;
+}
+
 export function checkReviewEdits(editPaths, state, roleEntry) {
   if (!Array.isArray(editPaths) || editPaths.length === 0) return null;
   for (const absPath of editPaths) {
-    const { rels } = effectiveRepoRels(absPath, state.repoRoot);
+    const { rels } = effectiveSwarmRels(absPath, state);
     for (const rel of rels) {
       if (!isReviewPath(rel)) continue;
       const requiredRole = REVIEW_ROLE_OWNERS[rel.toLowerCase()] ?? null;
       const actualRole = roleEntry?.role ?? null;
       if (!requiredRole) {
-        return `[Law #2] Review path "${rel}" is locked; only ".swarm/reviews/spec.md" and ".swarm/reviews/quality.md" are writable by their matching reviewer roles.`;
+        return `[Law #2] Review path "${rel}" is locked; only ".swarm/reviews/spec.md", ".swarm/reviews/quality.md", and ".swarm/reviews/plan.md" are writable by their matching reviewer roles.`;
       }
       if (actualRole !== requiredRole) {
         return `[Law #2] Review verdict "${rel}" is writable only by "${requiredRole}" (current role: "${actualRole ?? "unregistered"}").`;
@@ -253,6 +327,8 @@ export function shellWritesStateFiles(command, roleEntry, opts) {
 }
 
 export function checkLaneEdits(editPaths, state, roleEntry) {
+  const hookManagedHit = checkHookManagedEdits(editPaths, state);
+  if (hookManagedHit) return hookManagedHit;
   const reviewHit = checkReviewEdits(editPaths, state, roleEntry);
   if (reviewHit) return reviewHit;
   if (!roleEntry || editPaths.length === 0) return null;

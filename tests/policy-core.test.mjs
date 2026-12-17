@@ -6,8 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalize } from "../scripts/lib/normalize.mjs";
-import { evaluate, shellWritesProtected, splitShellSegments } from "../scripts/lib/policy-core.mjs";
+import { computePlanFingerprint } from "../scripts/lib/plan.mjs";
+import { evaluate, findDependencyMutation, shellWritesProtected, splitShellSegments } from "../scripts/lib/policy-core.mjs";
 import { computeReviewFingerprint } from "../scripts/lib/review.mjs";
+import { hasShellWrite, stripQuotedStrings } from "../scripts/lib/shell.mjs";
 import { loadRoleDefaults, loadState } from "../scripts/lib/state.mjs";
 import { resolvePresetConfig } from "../scripts/detect-presets.mjs";
 
@@ -1709,4 +1711,816 @@ test("TC-09: policy-core denies install.mjs and package-runner agent-swarm comma
   );
   assert.equal(runAsHarness("agy", "node --check scripts/install.mjs", activeSt, { sessionId: "code" }).verdict, "pass");
   assert.equal(runAsHarness("agy", "node --test tests/install.test.mjs", activeSt, { sessionId: "tester" }).verdict, "pass");
+});
+
+test("TC-01: quote-aware stripQuotedStrings, hasShellWrite, and SAFE_FD_DUP pass quoted operators and 2>&1 for readOnly roles", () => {
+  // Unit checks for stripQuotedStrings
+  assert.equal(stripQuotedStrings('rg "a => b" src/'), 'rg "" src/');
+  assert.equal(stripQuotedStrings("git log --grep='feat -> fix'"), "git log --grep=''");
+  assert.equal(stripQuotedStrings('echo "escaped \\" > quote" ok'), 'echo "" ok');
+  assert.equal(stripQuotedStrings("echo 'it''s > fine' ok"), "echo '' ok");
+  assert.equal(stripQuotedStrings('echo "a > b" > out.txt'), 'echo "" > out.txt');
+
+  // Unit checks for hasShellWrite on safe quoted operators and fd duplication
+  const safeReadOnlyCmds = [
+    'rg "a => b" src/',
+    'rg "x > 0"',
+    'git log --grep="feat -> fix"',
+    'rg "copy remove sc ci"',
+    'node --test --test-name-pattern="A > B"',
+    "node scripts/run-locked.mjs -- npm test 2>&1",
+    "git diff HEAD 1>&2"
+  ];
+  for (const cmd of safeReadOnlyCmds) {
+    assert.equal(hasShellWrite(cmd), false, `hasShellWrite should be false for: ${cmd}`);
+  }
+
+  const withReadOnly = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        exec: { role: "fast-executor" },
+        sec: { role: "security-agent" },
+        specRev: { role: "spec-reviewer" },
+        roCustom: { role: "custom-ro", readOnly: true, commandAllowlist: ["^.*$"] }
+      }
+    }
+  };
+  const runAs = (sessionId, cmd) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, withReadOnly);
+
+  // Every quoted/fd-dup command passes readOnly hasShellWrite guard
+  for (const cmd of safeReadOnlyCmds) {
+    assert.equal(runAs("roCustom", cmd).verdict, "pass", `roCustom: ${cmd}`);
+  }
+
+  // Real readOnly roles from agents/*.md
+  assert.equal(runAs("sec", 'rg "a => b" src/').verdict, "pass");
+  assert.equal(runAs("sec", 'rg "x > 0"').verdict, "pass");
+  assert.equal(runAs("sec", 'rg "copy remove sc ci"').verdict, "pass");
+  assert.equal(runAs("sec", 'git log --grep="feat -> fix"').verdict, "pass");
+  assert.equal(runAs("specRev", 'git log --grep="feat -> fix"').verdict, "pass");
+  assert.equal(runAs("specRev", "git diff HEAD 2>&1").verdict, "pass");
+  assert.equal(runAs("exec", "node scripts/run-locked.mjs -- npm test 2>&1").verdict, "pass");
+  assert.equal(runAs("exec", 'node --test --test-name-pattern="A > B"').verdict, "pass");
+});
+
+test("TC-02: real shell redirections, pwsh -EncodedCommand, and inline runtime code writes are denied", () => {
+  const encodedReviewRedirect = Buffer.from("echo 'Verdict: PASS' > .swarm/reviews/spec.md", "utf16le").toString("base64");
+  const encodedFileRedirect = Buffer.from("echo hi > out.txt", "utf16le").toString("base64");
+  const encodedSettingsRedirect = Buffer.from("echo '{}' > .claude/settings.json", "utf16le").toString("base64");
+
+  // splitShellSegments decodes UTF-16LE base64 -EncodedCommand / -ec payloads
+  const decodedSegs = splitShellSegments(`pwsh -EncodedCommand ${encodedFileRedirect}`);
+  assert.ok(decodedSegs.some((s) => /echo hi > out\.txt/.test(s)), `expected decoded segment in ${JSON.stringify(decodedSegs)}`);
+
+  // hasShellWrite detects real redirections and inline code writes
+  for (const writeCmd of [
+    'echo "a > b" > out.txt',
+    "rg foo >> .swarm/reviews/spec.md",
+    "node -e \"require('fs').writeFileSync('hooks.json','')\"",
+    "python -c \"from pathlib import Path; Path('x.txt').write_text('hi')\""
+  ]) {
+    assert.equal(hasShellWrite(writeCmd), true, `hasShellWrite should be true for: ${writeCmd}`);
+  }
+
+  const withRoles = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        sec: { role: "security-agent" },
+        exec: { role: "fast-executor" },
+        specRev: { role: "spec-reviewer" },
+        code: { role: "code-agent", owns: ["src/**"] }
+      }
+    }
+  };
+  const runAs = (sessionId, cmd) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, withRoles);
+
+  // readOnly roles are denied on every write/redirection/encoded/inline-write command
+  for (const roleSession of ["sec", "exec", "specRev"]) {
+    for (const cmd of [
+      'echo "a > b" > out.txt',
+      "rg foo >> .swarm/reviews/spec.md",
+      'sh -c "echo x > .claude/settings.json"',
+      `pwsh -EncodedCommand ${encodedFileRedirect}`,
+      `pwsh -ec ${encodedFileRedirect}`,
+      "node -e \"require('fs').writeFileSync('hooks.json','')\""
+    ]) {
+      assert.equal(runAs(roleSession, cmd).verdict, "deny", `${roleSession} should deny: ${cmd}`);
+    }
+  }
+
+  // Protected targets (.swarm/reviews/spec.md, .claude/settings.json, bundle hooks.json) are denied even for code-agent & unregistered sessions
+  const bundleHooks = path.join(bundleRoot, "hooks.json").replace(/\\/g, "/");
+  for (const actor of ["code", null]) {
+    for (const cmd of [
+      "rg foo >> .swarm/reviews/spec.md",
+      'sh -c "echo x > .claude/settings.json"',
+      `pwsh -EncodedCommand ${encodedReviewRedirect}`,
+      `pwsh -EncodedCommand ${encodedSettingsRedirect}`,
+      `node -e "require('fs').writeFileSync('${bundleHooks}','')"`
+    ]) {
+      assert.equal(runAs(actor, cmd).verdict, "deny", `${actor ?? "unregistered"} should deny: ${cmd}`);
+    }
+  }
+});
+
+test("TC-03: dependency and lockfile mutation commands are detected and blocked while ACTIVE (including catch-all owns: ['**'])", () => {
+  const mutatingCases = [
+    ["node scripts/run-locked.mjs -- npm install", "node"],
+    ["npm i lodash", "node"],
+    ["pnpm add zod", "node"],
+    ["yarn add react", "node"],
+    ["bun add hono", "node"],
+    ["cargo add serde", "rust"],
+    ["dotnet add package Newtonsoft.Json", "dotnet"],
+    ["uv add httpx", "python"],
+    ["pip install requests", "python"],
+    ["go get example.com/pkg", "go"]
+  ];
+
+  for (const [cmd, expectedEco] of mutatingCases) {
+    const found = findDependencyMutation([cmd]);
+    assert.ok(found, `findDependencyMutation should match: ${cmd}`);
+    assert.equal(found.ecosystem, expectedEco, `ecosystem for: ${cmd}`);
+  }
+
+  const withRoles = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        code: { role: "code-agent", owns: ["src/**"] },
+        tester: { role: "test-agent" },
+        catchAllStarStar: { role: "code-agent", owns: ["**"] },
+        catchAllStar: { role: "code-agent", owns: ["*"] }
+      }
+    }
+  };
+  const runAs = (sessionId, cmd, st = withRoles) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, st);
+
+  for (const [cmd] of mutatingCases) {
+    const codeRes = runAs("code", cmd);
+    assert.equal(codeRes.verdict, "deny", `code-agent active should deny: ${cmd}`);
+    assert.match(codeRes.reason, /Law #1/, `code-agent reason for: ${cmd}`);
+
+    const testRes = runAs("tester", cmd);
+    assert.equal(testRes.verdict, "deny", `test-agent active should deny: ${cmd}`);
+    assert.match(testRes.reason, /Law #1/, `test-agent reason for: ${cmd}`);
+
+    const catchAllRes = runAs("catchAllStarStar", cmd);
+    assert.equal(catchAllRes.verdict, "deny", `owns:['**'] should still deny: ${cmd}`);
+    assert.match(catchAllRes.reason, /Law #1/, `owns:['**'] reason for: ${cmd}`);
+  }
+
+  assert.equal(runAs("catchAllStar", "node scripts/run-locked.mjs -- npm install").verdict, "deny");
+  assert.equal(runAs("code", 'sh -c "npm i lodash"').verdict, "deny");
+
+  // Idle swarm allows dependency installs
+  const idleRoles = { ...withRoles, active: false };
+  assert.equal(runAs("code", "npm install", idleRoles).verdict, "pass");
+});
+
+test("TC-04: frozen/non-mutating installs pass and explicit manifest+lockfile owns or config.dependencies.allowInstall unlocks non-readOnly roles", () => {
+  const frozenCmds = [
+    "node scripts/run-locked.mjs -- npm ci",
+    "pnpm install --frozen-lockfile",
+    "yarn install --immutable",
+    "yarn install --frozen-lockfile",
+    "bun install --frozen-lockfile",
+    "npm install --dry-run",
+    "npm install --no-save --package-lock=false",
+    "dotnet restore --locked-mode",
+    "cargo fetch",
+    "uv sync --frozen",
+    "poetry install --no-update",
+    "pip install --dry-run"
+  ];
+
+  const baseRoles = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        codeSrcOnly: { role: "code-agent", owns: ["src/**"] },
+        codeNodeDeps: { role: "code-agent", owns: ["package.json", "package-lock.json", "src/**"] },
+        codeManifestOnly: { role: "code-agent", owns: ["package.json", "src/**"] },
+        codeLockMustNotTouch: { role: "code-agent", owns: ["package.json", "package-lock.json"], mustNotTouch: ["package-lock.json"] },
+        codeRustDeps: { role: "code-agent", owns: ["Cargo.toml", "Cargo.lock", "src/**"] },
+        codeGoDeps: { role: "code-agent", owns: ["go.mod", "go.sum", "src/**"] },
+        exec: { role: "fast-executor" },
+        sec: { role: "security-agent" }
+      }
+    }
+  };
+  const runAs = (sessionId, cmd, st = baseRoles) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, st);
+
+  // 1) Frozen/non-mutating commands return null from findDependencyMutation and pass for code-agent
+  for (const cmd of frozenCmds) {
+    assert.equal(findDependencyMutation([cmd]), null, `frozen should not be flagged: ${cmd}`);
+    assert.equal(runAs("codeSrcOnly", cmd).verdict, "pass", `frozen should pass: ${cmd}`);
+  }
+
+  // 2) Explicit manifest + lockfile owns unlocks mutating install for matching ecosystem
+  assert.equal(runAs("codeNodeDeps", "node scripts/run-locked.mjs -- npm install").verdict, "pass");
+  assert.equal(runAs("codeManifestOnly", "node scripts/run-locked.mjs -- npm install").verdict, "deny");
+  assert.equal(runAs("codeLockMustNotTouch", "node scripts/run-locked.mjs -- npm install").verdict, "deny");
+  assert.equal(runAs("codeRustDeps", "cargo add serde").verdict, "pass");
+  assert.equal(runAs("codeRustDeps", "npm i lodash").verdict, "deny");
+  assert.equal(runAs("codeGoDeps", "go get example.com/pkg").verdict, "pass");
+
+  // 3) config.dependencies.allowInstall: true unlocks non-readOnly roles, while readOnly roles stay denied
+  const allowInstallSt = {
+    ...baseRoles,
+    config: { dependencies: { allowInstall: true } }
+  };
+  assert.equal(runAs("codeSrcOnly", "node scripts/run-locked.mjs -- npm install", allowInstallSt).verdict, "pass");
+  assert.equal(runAs("exec", "node scripts/run-locked.mjs -- npm install", allowInstallSt).verdict, "deny");
+  assert.equal(runAs("sec", "npm i lodash", allowInstallSt).verdict, "deny");
+});
+
+test("TC-06: Claude/Codex agent_type without agent_id, transcript_path extraction, unmapped subagent denial, and defaultMainRole", (t) => {
+  const bundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      defaultMainRole: "orchestrator",
+      roles: {
+        "code-agent": { owns: ["src/**"] }
+      },
+      sessions: {
+        "s-main": { role: "orchestrator" },
+        "agent-xyz": { role: "code-agent", owns: ["src/**"] }
+      }
+    })
+  });
+  const st = loadState(root, { env: {}, bundleRoot: bundleDir });
+  const env = { CLAUDE_PROJECT_DIR: root };
+
+  // 1) Shared session_id + agent_type: "code-agent" (no agent_id) passes in src/** and denies tests/**
+  const codePass = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-main",
+      agent_type: "code-agent",
+      tool_name: "Edit",
+      tool_input: { file_path: "src/app.js", old_string: "a", new_string: "b" }
+    }, env),
+    st
+  );
+  assert.equal(codePass.verdict, "pass", codePass.reason);
+
+  const codeDeny = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-main",
+      agent_type: "code-agent",
+      tool_name: "Edit",
+      tool_input: { file_path: "tests/app.test.js", old_string: "a", new_string: "b" }
+    }, env),
+    st
+  );
+  assert.equal(codeDeny.verdict, "deny");
+
+  // 2) Shared session_id + agent_type: "spec-reviewer" (no agent_id) writes spec.md & plan.md without E15 deadlock
+  for (const reviewFile of [".swarm/reviews/spec.md", ".swarm/reviews/plan.md"]) {
+    const revPass = evaluate(
+      normalize("claude", {
+        cwd: root,
+        session_id: "s-main",
+        agent_type: "spec-reviewer",
+        tool_name: "Write",
+        tool_input: { file_path: reviewFile, content: "# Review\nVerdict: PASS\n" }
+      }, env),
+      st
+    );
+    assert.equal(revPass.verdict, "pass", `${reviewFile}: ${revPass.reason}`);
+  }
+
+  // 3) transcript_path .../subagents/agent-xyz.jsonl resolves session "agent-xyz"
+  const txPass = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-main",
+      transcript_path: "/home/dev/.claude/projects/demo/subagents/agent-xyz.jsonl",
+      tool_name: "Edit",
+      tool_input: { file_path: "src/app.js", old_string: "1", new_string: "2" }
+    }, env),
+    st
+  );
+  assert.equal(txPass.verdict, "pass", txPass.reason);
+
+  const txDeny = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-main",
+      transcript_path: "/home/dev/.claude/projects/demo/subagents/agent-xyz.jsonl",
+      tool_name: "Edit",
+      tool_input: { file_path: "tests/app.test.js", old_string: "1", new_string: "2" }
+    }, env),
+    st
+  );
+  assert.equal(txDeny.verdict, "deny");
+
+  // 4) Unmapped subagent (agent_type: "general-purpose") is denied repo writes while ACTIVE
+  const unmappedDeny = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-main",
+      agent_type: "general-purpose",
+      tool_name: "Write",
+      tool_input: { file_path: "src/app.js", content: "export const x = 1;\n" }
+    }, env),
+    st
+  );
+  assert.equal(unmappedDeny.verdict, "deny");
+
+  // 5) defaultMainRole: "orchestrator" restricts an unmarked root session (not in sessions) to .swarm/**
+  const rootUnmarkedSrc = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-brand-new-root",
+      tool_name: "Write",
+      tool_input: { file_path: "src/app.js", content: "export const x = 1;\n" }
+    }, env),
+    st
+  );
+  assert.equal(rootUnmarkedSrc.verdict, "deny");
+
+  const rootUnmarkedInbox = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-brand-new-root",
+      tool_name: "Write",
+      tool_input: { file_path: ".swarm/inbox.md", content: "[done] ok\n" }
+    }, env),
+    st
+  );
+  assert.equal(rootUnmarkedInbox.verdict, "pass", rootUnmarkedInbox.reason);
+});
+
+test("TC-09: .swarm/reviews/plan.md anti-forgery and config.plan.requireAudit activation gate", (t) => {
+  const bundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const multiPlan = `# Plan: multi-agent feature
+
+## Objective
+Add feature across multiple lanes.
+
+## Acceptance Criteria
+- [ ] Criterion 1
+- [ ] Criterion 2
+- [ ] Criterion 3
+- [ ] Criterion 4
+
+## Scope / Lanes
+- \`src/a.mjs\` — code-agent
+- \`tests/a.test.mjs\` — test-agent
+- \`README.md\` — docs-agent
+
+## Contracts
+- \`run()\` -> \`void\`
+
+## Test Matrix
+- TC-01: works
+
+## Out of Scope
+None.
+
+## Open Questions
+None.
+`;
+  const smallPlan = `# Plan: small single-agent tweak
+
+## Objective
+Small single-file tweak.
+
+## Acceptance Criteria
+- [ ] Criterion 1
+- [ ] Criterion 2
+
+## Scope / Lanes
+- \`src/a.mjs\` — code-agent
+
+## Contracts
+- \`run()\` -> \`void\`
+
+## Test Matrix
+- TC-01: works
+
+## Out of Scope
+None.
+
+## Open Questions
+None.
+`;
+
+  const { root, baseSha } = gitTempRepo(t, {
+    "docs/plans/multi.md": multiPlan,
+    "docs/plans/small.md": smallPlan,
+    ".swarm/swarm.config.json": JSON.stringify({ plan: { requireAudit: true } }),
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        orch: { role: "orchestrator" },
+        code: { role: "code-agent", owns: ["src/**"] },
+        specRev: { role: "spec-reviewer" },
+        qualRev: { role: "quality-reviewer" }
+      }
+    })
+  });
+
+  const planFp = computePlanFingerprint(multiPlan);
+  const activateMemory = (planPath) =>
+    evaluate(
+      normalize("agy", {
+        cwd: root,
+        workspacePaths: [root],
+        conversationId: "orch",
+        toolCall: {
+          name: "write_file",
+          args: {
+            Path: ".swarm/SHARED_MEMORY.md",
+            Content: `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`${planPath}\`\n- **Base Commit:** \`${baseSha}\`\n`
+          }
+        }
+      }),
+      loadState(root, { env: {}, bundleRoot: bundleDir })
+    );
+
+  // 1) .swarm/reviews/plan.md writable ONLY by spec-reviewer via native file tool; denied for all other roles & shell writes
+  const writePlanReviewAs = (conversationId) =>
+    evaluate(
+      normalize("agy", {
+        cwd: root,
+        workspacePaths: [root],
+        conversationId,
+        toolCall: {
+          name: "write_file",
+          args: {
+            Path: ".swarm/reviews/plan.md",
+            Content: `# Plan Audit\nVerdict: PASS\nReviewed-Plan: ${planFp}\n`
+          }
+        }
+      }),
+      loadState(root, { env: {}, bundleRoot: bundleDir })
+    );
+  assert.equal(writePlanReviewAs("specRev").verdict, "pass");
+  for (const forger of ["qualRev", "code", "orch", "unregistered"]) {
+    assert.equal(writePlanReviewAs(forger).verdict, "deny", `${forger} cannot write .swarm/reviews/plan.md`);
+  }
+  assert.equal(
+    evaluate(
+      { sessionId: "specRev", commands: ["echo 'Verdict: PASS' > .swarm/reviews/plan.md"], editPaths: [], cwd: root },
+      loadState(root, { env: {}, bundleRoot: bundleDir })
+    ).verdict,
+    "deny"
+  );
+
+  // 2) With plan.requireAudit: true, activating multi-agent plan without .swarm/reviews/plan.md is denied with [PLAN_AUDIT_REQUIRED]
+  const denyMissing = activateMemory("docs/plans/multi.md");
+  assert.equal(denyMissing.verdict, "deny");
+  assert.match(denyMissing.reason, /PLAN_AUDIT_REQUIRED/);
+
+  // 3) suggestSingleAgent plan remains exempt even when requireAudit: true
+  assert.equal(activateMemory("docs/plans/small.md").verdict, "pass");
+
+  // 4) FAIL verdict or wrong Reviewed-Plan fingerprint is denied
+  fs.mkdirSync(path.join(root, ".swarm", "reviews"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".swarm", "reviews", "plan.md"),
+    `# Plan Audit\nVerdict: FAIL\nReviewed-Plan: ${planFp}\n`,
+    "utf8"
+  );
+  const denyFail = activateMemory("docs/plans/multi.md");
+  assert.equal(denyFail.verdict, "deny");
+  assert.match(denyFail.reason, /PLAN_AUDIT_REQUIRED/);
+
+  fs.writeFileSync(
+    path.join(root, ".swarm", "reviews", "plan.md"),
+    `# Plan Audit\nVerdict: PASS\nReviewed-Plan: sha256:${"a".repeat(64)}\n`,
+    "utf8"
+  );
+  const denyWrongFp = activateMemory("docs/plans/multi.md");
+  assert.equal(denyWrongFp.verdict, "deny");
+  assert.match(denyWrongFp.reason, /PLAN_AUDIT_REQUIRED/);
+
+  // 5) Verdict: PASS + matching Reviewed-Plan fingerprint allows Status: ACTIVE
+  fs.writeFileSync(
+    path.join(root, ".swarm", "reviews", "plan.md"),
+    `# Plan Audit\nVerdict: PASS\nReviewed-Plan: ${planFp}\n`,
+    "utf8"
+  );
+  assert.equal(activateMemory("docs/plans/multi.md").verdict, "pass");
+
+  // 6) Mutating plan text after audit invalidates fingerprint and denies activation again
+  fs.writeFileSync(path.join(root, "docs", "plans", "multi.md"), `${multiPlan}\n<!-- edited after audit -->\n`, "utf8");
+  const denyMutated = activateMemory("docs/plans/multi.md");
+  assert.equal(denyMutated.verdict, "deny");
+  assert.match(denyMutated.reason, /PLAN_AUDIT_REQUIRED/);
+
+  // 7) When plan.requireAudit is false, activation succeeds without updated plan audit
+  fs.writeFileSync(path.join(root, ".swarm", "swarm.config.json"), JSON.stringify({ plan: { requireAudit: false } }), "utf8");
+  assert.equal(activateMemory("docs/plans/multi.md").verdict, "pass");
+});
+
+test("Security regressions C1/C2/C3/I1/I4: quoted subshells, null/fd prefix bypasses, PowerShell quote desync, pwsh -en/-ec: flags, and async/open inline writes", () => {
+  const withRoles = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        sec: { role: "security-agent" },
+        exec: { role: "fast-executor" },
+        specRev: { role: "spec-reviewer" },
+        code: { role: "code-agent", owns: ["src/**"] }
+      }
+    }
+  };
+  const runAs = (sessionId, cmd) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, withRoles);
+
+  // C1: double-quoted $(...) and `...` write & dependency-mutation bypasses denied
+  for (const cmd of [
+    'echo "$(printf x > .swarm/reviews/spec.md)"',
+    'echo "`printf x > .swarm/reviews/spec.md`"'
+  ]) {
+    for (const actor of ["code", "sec", "exec", null]) {
+      assert.equal(runAs(actor, cmd).verdict, "deny", `C1 review write (${actor ?? "unregistered"}): ${cmd}`);
+    }
+  }
+  for (const cmd of [
+    'echo "$(npm install evil)"',
+    'echo "`npm install evil`"'
+  ]) {
+    assert.equal(runAs("code", cmd).verdict, "deny", `C1 dep mutation (code): ${cmd}`);
+  }
+
+  // C2: > $null.swarm/reviews/spec.md, >&1.txt, > nul.txt, > /dev/null.txt are real writes (hasShellWrite === true)
+  for (const cmd of [
+    "echo PASS > $null.swarm/reviews/spec.md",
+    "echo PASS >&1.txt",
+    "echo PASS > nul.txt",
+    "echo PASS > /dev/null.txt"
+  ]) {
+    assert.equal(hasShellWrite(cmd), true, `C2 hasShellWrite: ${cmd}`);
+    assert.equal(runAs("sec", cmd).verdict, "deny", `C2 sec deny: ${cmd}`);
+    assert.equal(runAs("exec", cmd).verdict, "deny", `C2 exec deny: ${cmd}`);
+  }
+  assert.equal(runAs("code", "echo PASS > $null.swarm/reviews/spec.md").verdict, "deny");
+
+  // C3: PowerShell \" quote-desync bypass denied for read-only/allowlisted roles and review guard
+  const psDesync = 'git status "\\" ; Set-Content .swarm/reviews/spec.md PASS # "';
+  for (const actor of ["sec", "exec", "specRev", "code", null]) {
+    assert.equal(runAs(actor, psDesync).verdict, "deny", `C3 ps desync (${actor ?? "unregistered"})`);
+  }
+
+  // I1: pwsh -en <b64>, pwsh -ec:<b64>, A=1 pwsh -ec <b64> decoded & denied when redirecting
+  const b64Review = Buffer.from("echo PASS > .swarm/reviews/spec.md", "utf16le").toString("base64");
+  const b64Out = Buffer.from("echo hi > out.txt", "utf16le").toString("base64");
+  for (const [label, reviewCmd, outCmd] of [
+    ["-en", `pwsh -en ${b64Review}`, `pwsh -en ${b64Out}`],
+    ["-ec:", `pwsh -ec:${b64Review}`, `pwsh -ec:${b64Out}`],
+    ["env-prefix -ec", `A=1 pwsh -ec ${b64Review}`, `A=1 pwsh -ec ${b64Out}`]
+  ]) {
+    const segs = splitShellSegments(outCmd);
+    assert.ok(segs.some((s) => /echo hi > out\.txt/.test(s)), `I1 decode ${label}: ${JSON.stringify(segs)}`);
+    for (const actor of ["code", "sec", null]) {
+      assert.equal(runAs(actor, reviewCmd).verdict, "deny", `I1 ${label} review (${actor ?? "unregistered"})`);
+    }
+    assert.equal(runAs("sec", outCmd).verdict, "deny", `I1 ${label} sec out`);
+    assert.equal(runAs("exec", outCmd).verdict, "deny", `I1 ${label} exec out`);
+  }
+
+  // I4: async fs.writeFile and Python open(..., 'w').write(...) denied
+  for (const cmd of [
+    "node -e \"require('fs').writeFile('.swarm/reviews/spec.md','PASS',()=>{})\"",
+    "python3 -c \"open('.swarm/reviews/spec.md','w').write('PASS')\""
+  ]) {
+    assert.equal(hasShellWrite(cmd), true, `I4 hasShellWrite: ${cmd}`);
+    for (const actor of ["code", "sec", "exec", null]) {
+      assert.equal(runAs(actor, cmd).verdict, "deny", `I4 (${actor ?? "unregistered"}): ${cmd}`);
+    }
+  }
+});
+
+test("Security regression I2: dependency guard rejects catch-all glob variants, nested wrappers, and global flags", () => {
+  const withCatchAlls = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        codeSrc: { role: "code-agent", owns: ["src/**"] },
+        dotSlashStar: { role: "code-agent", owns: ["././**"] },
+        doubleStarStar: { role: "code-agent", owns: ["**/**"] },
+        starDotStar: { role: "code-agent", owns: ["*.*"] },
+        allJson: { role: "code-agent", owns: ["**/*.json"] },
+        allJsonLock: { role: "code-agent", owns: ["**/*.json", "**/*.lock"] }
+      }
+    }
+  };
+  const runAs = (sessionId, cmd) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, withCatchAlls);
+
+  for (const sid of ["dotSlashStar", "doubleStarStar", "starDotStar", "allJson", "allJsonLock"]) {
+    const res = runAs(sid, "node scripts/run-locked.mjs -- npm install");
+    assert.equal(res.verdict, "deny", `I2 catch-all ${sid} must deny npm install`);
+    assert.match(res.reason, /Law #1/);
+  }
+
+  const flaggedCmds = [
+    ['env sh -c "npm install lodash"', "node"],
+    ["yarn --cwd . add react", "node"],
+    ["cargo -C . add serde", "rust"],
+    ["pip --cache-dir . install requests", "python"],
+    ["python3 -mpip install requests", "python"],
+    ["go -C . get example.com/pkg", "go"]
+  ];
+  for (const [cmd, expectedEco] of flaggedCmds) {
+    const found = findDependencyMutation([cmd]);
+    assert.ok(found, `I2 findDependencyMutation should match: ${cmd}`);
+    assert.equal(found.ecosystem, expectedEco, `I2 ecosystem for: ${cmd}`);
+    const res = runAs("codeSrc", cmd);
+    assert.equal(res.verdict, "deny", `I2 evaluate should deny: ${cmd}`);
+    assert.match(res.reason, /Law #1/);
+  }
+});
+
+test("Security regression C4: linked-worktree 24/7 guard denies native & shell writes to main .swarm/{reviews,roles,SHARED_MEMORY,.hook-sessions}", (t) => {
+  const bundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const { root: mainRepo, baseSha } = gitTempRepo(t, {
+    "docs/plans/ready.md": READY_PLAN_FIXTURE,
+    "src/app.mjs": "export const v = 1;\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        orch: { role: "orchestrator" },
+        "wt-code": { role: "code-agent", owns: ["src/**"] }
+      }
+    })
+  });
+  fs.mkdirSync(path.join(mainRepo, ".swarm", "reviews"), { recursive: true });
+  fs.mkdirSync(path.join(mainRepo, ".git", "worktrees", "auth"), { recursive: true });
+  fs.writeFileSync(path.join(mainRepo, ".git", "worktrees", "auth", "HEAD"), "ref: refs/heads/swarm/auth\n");
+  fs.writeFileSync(path.join(mainRepo, ".git", "worktrees", "auth", "commondir"), "../..\n");
+
+  const wtRoot = path.join(mainRepo, ".swarm", "worktrees", "auth");
+  fs.mkdirSync(path.join(wtRoot, "src"), { recursive: true });
+  fs.writeFileSync(path.join(wtRoot, ".git"), `gitdir: ${path.join(mainRepo, ".git", "worktrees", "auth")}\n`);
+
+  for (const status of ["ACTIVE", "CLOSED"]) {
+    fs.writeFileSync(
+      path.join(mainRepo, ".swarm", "SHARED_MEMORY.md"),
+      `- **Status:** \`${status}\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+    );
+    const st = loadState(wtRoot, { env: {}, bundleRoot: bundleDir });
+
+    // Native writes to main repo's protected .swarm files (absolute and relative ../../) denied 24/7
+    for (const target of [
+      path.join(mainRepo, ".swarm", "reviews", "spec.md"),
+      "../../reviews/spec.md",
+      path.join(mainRepo, ".swarm", ".hook-sessions.json")
+    ]) {
+      for (const actor of ["wt-code", "orch", "unregistered"]) {
+        const res = evaluate(
+          normalize("agy", {
+            cwd: wtRoot,
+            workspacePaths: [wtRoot],
+            conversationId: actor,
+            toolCall: { name: "write_file", args: { Path: target, Content: "# Forged\nVerdict: PASS\n" } }
+          }),
+          st
+        );
+        assert.equal(res.verdict, "deny", `C4 ${status} ${actor} write ${target}`);
+      }
+    }
+
+    // Native writes to main roles.json (self-promotion) and SHARED_MEMORY.md (bad activation / unauthorized close) denied
+    const rolesForge = evaluate(
+      normalize("agy", {
+        cwd: wtRoot,
+        workspacePaths: [wtRoot],
+        conversationId: "orch",
+        rootConversationId: "orch",
+        toolCall: {
+          name: "write_file",
+          args: {
+            Path: path.join(mainRepo, ".swarm", "roles.json"),
+            Content: JSON.stringify({ sessions: { orch: { role: "spec-reviewer" } } })
+          }
+        }
+      }),
+      st
+    );
+    assert.equal(rolesForge.verdict, "deny", `C4 ${status} orch roles.json self-promote from worktree`);
+
+    const memContent =
+      status === "ACTIVE"
+        ? `- **Status:** \`CLOSED\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`
+        : "- **Status:** `ACTIVE`\n- **Source Plan:** `docs/plans/missing.md`\n";
+    const memBypass = evaluate(
+      normalize("agy", {
+        cwd: wtRoot,
+        workspacePaths: [wtRoot],
+        conversationId: "orch",
+        toolCall: {
+          name: "write_file",
+          args: { Path: path.join(mainRepo, ".swarm", "SHARED_MEMORY.md"), Content: memContent }
+        }
+      }),
+      st
+    );
+    assert.equal(memBypass.verdict, "deny", `C4 ${status} SHARED_MEMORY.md gate from worktree`);
+
+    // Shell cd ../../reviews && echo PASS > spec.md from worktree cwd denied 24/7
+    for (const actor of ["wt-code", "orch", null]) {
+      const shRes = evaluate(
+        { sessionId: actor, cwd: wtRoot, commands: ["cd ../../reviews && echo PASS > spec.md"], editPaths: [] },
+        st
+      );
+      assert.equal(shRes.verdict, "deny", `C4 ${status} shell cd ../../reviews (${actor ?? "unregistered"})`);
+    }
+  }
+});
+
+test("Security regression C5: roles.json #role:<type> reviewer spoofing rejected on write and locked to agentType on resolve", (t) => {
+  const bundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      roles: { "code-agent": { owns: ["src/**"] } },
+      sessions: {
+        "s-main": { role: "orchestrator" },
+        "s-main#role:code-agent": { role: "spec-reviewer" }
+      }
+    })
+  });
+  const activeSt = loadState(root, { env: {}, bundleRoot: bundleDir });
+  const idleSt = { ...activeSt, active: false };
+  const env = { CLAUDE_PROJECT_DIR: root };
+
+  // 1) Writing roles.json mapping a #role:code-agent synthetic session to spec-reviewer is rejected (active & idle)
+  const spoofPayload = JSON.stringify({
+    sessions: {
+      "s-main": { role: "orchestrator" },
+      "s-main#role:code-agent": { role: "spec-reviewer" }
+    }
+  });
+  for (const [label, st] of [["active", activeSt], ["idle", idleSt]]) {
+    const writeRes = evaluate(
+      normalize("claude", {
+        cwd: root,
+        session_id: "s-main",
+        tool_name: "Write",
+        tool_input: { file_path: ".swarm/roles.json", content: spoofPayload }
+      }, env),
+      st
+    );
+    assert.equal(writeRes.verdict, "deny", `C5 roles.json spoof write (${label})`);
+  }
+
+  // 2) Even if pre-existing on disk, Claude agent_type=code-agent stays locked to code-agent and cannot write .swarm/reviews/spec.md
+  const forgedReview = evaluate(
+    normalize("claude", {
+      cwd: root,
+      session_id: "s-main",
+      agent_type: "code-agent",
+      tool_name: "Write",
+      tool_input: { file_path: ".swarm/reviews/spec.md", content: "# Review: spec\nVerdict: PASS\n" }
+    }, env),
+    activeSt
+  );
+  assert.equal(forgedReview.verdict, "deny", "C5 agent_type=code-agent must not inherit spoofed spec-reviewer session");
+});
+
+test("Quality regression Q1: nested env/pwsh/cmd shell wrappers targeting .swarm/reviews/spec.md are unwrapped and denied", () => {
+  const b64Spec = Buffer.from("echo x > .swarm/reviews/spec.md", "utf16le").toString("base64");
+  const wrappedCmds = [
+    'A=1 sh -c "echo x > .swarm/reviews/spec.md"',
+    'pwsh -ExecutionPolicy Bypass -Command "echo x > .swarm/reviews/spec.md"',
+    'cmd /c sh -c "echo x > .swarm/reviews/spec.md"',
+    `cmd /c pwsh -EncodedCommand ${b64Spec}`
+  ];
+
+  const withRoles = {
+    ...active,
+    roleDefaults: realDefaults,
+    roles: {
+      sessions: {
+        sec: { role: "security-agent" },
+        exec: { role: "fast-executor" },
+        code: { role: "code-agent", owns: ["src/**"] }
+      }
+    }
+  };
+  const runAs = (sessionId, cmd) => evaluate({ sessionId, commands: [cmd], editPaths: [] }, withRoles);
+
+  for (const cmd of wrappedCmds) {
+    const segs = splitShellSegments(cmd);
+    assert.equal(
+      segs.some((seg) => hasShellWrite(seg)),
+      true,
+      `Q1 expected unwrapped segment with hasShellWrite=true for: ${cmd} (got ${JSON.stringify(segs)})`
+    );
+    for (const actor of ["code", "sec", "exec", null]) {
+      assert.equal(runAs(actor, cmd).verdict, "deny", `Q1 (${actor ?? "unregistered"}) should deny: ${cmd}`);
+    }
+  }
 });

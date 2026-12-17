@@ -24,6 +24,7 @@ export const SUPPORTED_HARNESSES = Object.freeze(["claude", "codex"]);
 const PROBE_EVENTS = Object.freeze(["SessionStart", "PreToolUse", "PostToolUse", "Stop"]);
 const ENV_WHITELIST = new Set(["SWARM_ROLE", "PLUGIN_ROOT", "PLUGIN_DATA", "CLAUDE_PROJECT_DIR", "CODEX_HOME"]);
 const SENSITIVE_KEY_RE = /^(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|secret|client[_-]?secret|password|passwd|authorization|cookie|set-cookie|private[_-]?key)$/i;
+const PRESERVED_SUBAGENT_KEYS = new Set(["agent_type", "subagent_type"]);
 
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
@@ -221,7 +222,9 @@ export function sanitizeValue(value, opts = {}) {
   if (value && typeof value === "object") {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      if (SENSITIVE_KEY_RE.test(k) && typeof v === "string" && v.length > 0) {
+      if (PRESERVED_SUBAGENT_KEYS.has(k) && typeof v === "string") {
+        out[k] = sanitizeString(v, opts);
+      } else if (SENSITIVE_KEY_RE.test(k) && typeof v === "string" && v.length > 0) {
         out[k] = "<REDACTED>";
       } else {
         out[k] = sanitizeValue(v, opts);

@@ -52,6 +52,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/hook-agy.mjs",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   },
   "swarm-probe": {

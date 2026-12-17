@@ -6,21 +6,21 @@ All concrete model IDs live exclusively in [`models.json`](../models.json) (over
 
 | Layer & Role | Spawn Policy (`D11` · `E5` · `E6`) | Capability Tier | Write Scope |
 | :--- | :--- | :--- | :--- |
-| **L1: Orchestrator** (`orchestrator`) | **Always (`1`)** | `TIER_1_FRONTIER` | `.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json,inbox.md,artifacts/**}` *(read-only on `.swarm/reviews/**`)* |
-| **L2.1: Code** (`code-agent`) | **Always (`>=1`)** | `TIER_2_SPECIALIST` | Assigned production/UI `owns` globs |
+| **L1: Orchestrator** (`orchestrator`) | **Always (`1`)** | `TIER_1_FRONTIER` | `.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json,inbox.md,artifacts/**}` *(read-only on `.swarm/reviews/**` and `.swarm/.hook-sessions.json`)* |
+| **L2.1: Code** (`code-agent`) | **Always (`>=1`)** | `TIER_2_SPECIALIST` | Assigned production/UI `owns` globs *(supports parallel sub-lanes `code-agent#id` / `(lane: id)` and optional `(worktree)` escape hatch)* |
 | **L2.2: Test** (`test-agent`) | **Always (`1`)** | `TIER_2_SPECIALIST` | `tests/**`, `**/*.test.*`, `**/*.spec.*` |
 | **L2.3: Security** (`security-agent`) | **Conditional:** input boundaries, auth, I/O, or deps | `TIER_2_SPECIALIST` | `READ_ONLY` (`.swarm/{artifacts/**,inbox.md}`) |
-| **L2.4: Docs** (`docs-agent`) | **Conditional:** docs scope, CLI flags, or public API changes *(runs before Phase 2.5 reviews, `E14`)* | `TIER_2_SPECIALIST` | `README.md`, `CHANGELOG.md`, `docs/**` (No shell) |
+| **L2.4: Docs** (`docs-agent`) | **Conditional:** docs scope, CLI flags, or public API changes *(runs before Phase 2.5 reviews, `E14`)* | `TIER_2_SPECIALIST` | `README.md`, `CHANGELOG.md`, `docs/**` (No shell; extra doc/spec paths via `.swarm/roles.json` `owns`) |
 | **L2.5: UI/UX** (`ui-agent`) | **Conditional:** diff/plan matches active preset `uiGlobs` | `TIER_2_SPECIALIST` | `READ_ONLY` (`.swarm/{artifacts/**,inbox.md}`) |
-| **L2.6: Spec Reviewer** (`spec-reviewer`) | **Always (`1`, Phase 2.5 Stage 1 — never skipped)** | `TIER_2_REVIEWER` | `.swarm/reviews/spec.md` only (+ `.swarm/{artifacts/**,inbox.md}`; `readOnly: true` on repo) |
+| **L2.6: Spec Reviewer** (`spec-reviewer`) | **Always (`1`, Phase-0 `[plan-audit]` on multi-agent plans + Phase 2.5 Stage 1 — never skipped)** | `TIER_2_REVIEWER` | `.swarm/reviews/spec.md` (Phase 2.5) & `.swarm/reviews/plan.md` (Phase 0) only (+ `.swarm/{artifacts/**,inbox.md}`; `readOnly: true` on repo) |
 | **L2.7: Quality Reviewer** (`quality-reviewer`) | **Phase 2.5 Stage 2 after `spec = PASS`** *(skipped below `E6` diff threshold)* | `TIER_2_REVIEWER` | `.swarm/reviews/quality.md` only (+ `.swarm/{artifacts/**,inbox.md}`; `readOnly: true` on repo) |
 | **L3: Executor** (`fast-executor`) | **Always (`1–2`)** | `TIER_3_FAST_CHEAP` | `READ_ONLY` (`--check` / `run-locked` lint & build) |
 
 ### Spawning Modes (`D1` · `D9` · `E1` · `E11` · `E15`)
 1. **Enforced Mode (Default — Tier 1 Hooked Harnesses, Mode A):**
-   - **Antigravity:** Orchestrator invokes workers and reviewers via `invoke_subagent(TypeName="<role>")` using the tier's `agy.subagentModel` from `models.json`, records `sessions[conversationId] = { role, owns, mustNotTouch }` in `.swarm/roles.json`, and coordinates via subagent returns + `.swarm/inbox.md`.
-   - **Claude Code / Codex CLI:** Export native agents, `plan-intake` skill, and `PreToolUse` hooks with `scripts/sync-adapters.mjs --target claude|codex`; spawn via `Task` (Claude) or native Codex subagents.
-   - **Role-Registry Integrity (`E15`):** `.swarm/roles.json` cannot map the writing session (`sessionId` or `rootSessionId`) to `spec-reviewer` or `quality-reviewer`, cannot grant a single session both a reviewer role and any write role, and while `Status: ACTIVE` registered sessions are non-removable and role-immutable.
+   - **Antigravity:** Orchestrator invokes workers and reviewers via `invoke_subagent(TypeName="<role>")` using the tier's `agy.subagentModel` from `models.json`. `PostToolUse(invoke_subagent)` automatically binds `<childConversationId> -> { role: TypeName, parentId, ts }` into hook-managed read-only `.swarm/.hook-sessions.json` (eliminating async registration races), while `conversationId !== rootConversationId` locks unmapped subagents (`research`, `self`, `browser`) to `readOnly` while `ACTIVE`. Orchestrator pre-configures `roles.<role>` (+ optional `"defaultMainRole": "orchestrator"` and per-session `sessions` `owns` overrides) in `.swarm/roles.json` and coordinates via subagent returns + `.swarm/inbox.md`.
+   - **Claude Code / Codex CLI:** Export native agents, `plan-intake` skill, and `PreToolUse` hooks with `scripts/sync-adapters.mjs --target claude|codex`; spawn via `Task` (Claude) or native Codex subagents. `normalize` extracts `agentId` (`agent_id` / `subagent_id` / `subagents/agent-*.jsonl` transcript ID) and `agentType` (`agent_type` / `subagent_type`), synthesizing `${rootSessionId}#role:${agentType}` when `agentId` is absent so subagents never collide with `rootSessionId` or deadlock `E15`, while locking host-supplied `agentType` and unknown `isSubagent` turns (`readOnly: true` while `ACTIVE`).
+   - **Role-Registry Integrity (`E15`):** `.swarm/roles.json` cannot map the writing session (`sessionId` or `rootSessionId`) to `spec-reviewer` or `quality-reviewer`, cannot set `defaultMainRole` to a reviewer role, cannot map a `#role:<tag>` key to a mismatched `role`, cannot grant a single session both a reviewer role and any write role, and while `Status: ACTIVE` registered sessions are non-removable and role-immutable. `.swarm/.hook-sessions.json` is read-only for all agents 24/7.
 2. **Trusted Mode (`/swarm`, Optional on Antigravity):**
    - Activated when the user explicitly requests `/swarm`. Orchestrator validates `agy.swarmPin` entries from `models.json` via `swarm(action="models")` (substituting a same-tier model with a warning if unavailable). Because Antigravity does not run plugin hooks inside `/swarm` worker turns, worker lane compliance is verified by Orchestrator `git diff <baseCommit>` audit while Coordinator `SHARED_MEMORY.md` writes (`ACTIVE`/`CLOSED`), `run-locked.mjs`, `check-plan.mjs`, and `check-close.mjs` remain active.
 3. **Generic `AGENTS.md` Mode (Tier 2 Unhooked Harnesses — `E1`, `E11`):**
@@ -32,22 +32,24 @@ All concrete model IDs live exclusively in [`models.json`](../models.json) (over
 
 ## 2. Phase-Barrier Execution Protocol (`0-Worktree` Default)
 
-### Phase 0 — Plan Intake Gate, Pre-Flight, Presets & Spec-First Test Matrix (`Orchestrator`)
-1. **Plan Intake & Hard Readiness Gate (`E3`, `E4`, `E10`):**
+### Phase 0 — Two-Stage Plan Gate, Pre-Flight, Presets & Spec-First Test Matrix (`Orchestrator`)
+1. **Two-Stage Plan Gate (`E3`, `E4`, `E10`):**
    - If no conforming plan exists yet, run the portable `plan-intake` skill (when proposing repo improvements, run **Expansion Discovery** over `README.md`, `CHANGELOG.md`, `docs/plans/`, `spec/`, and `tests/` first; on Antigravity, delegate the requirements interview to `/grill-me` when available, then normalize output into `spec/PLAN.template.md`; otherwise interview one question at a time with a recommended answer).
-   - Run `node <bundle>/scripts/check-plan.mjs --plan <repo-relative-plan> --json`. Required sections: `Objective`, `Acceptance Criteria` (markdown checkboxes), `Scope / Lanes`, `Contracts`, `Test Matrix`, `Out of Scope`, and `Open Questions` (must be empty/`None`). `validateScopeLanes` also validates `## Scope / Lanes` against canonical roles (`agents/*.md`), rejecting unknown `-agent`/`-reviewer`/`orchestrator` roles, duplicate lane owners, non-Orchestrator claims on `.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json,state.json}`, non-matching claims on `.swarm/reviews/{spec,quality}.md`, `readOnly` ownership outside `owns`, `mustNotTouch` collisions, and outside-default-`owns` assignments lacking `(roles.json owns)` / `owns override`.
+   - **Stage 1 — Structural Gate (`check-plan.mjs`):** Run `node <bundle>/scripts/check-plan.mjs --plan <repo-relative-plan> --json` (exact 7-key schema: `criteria`, `missing`, `openQuestions`, `plan`, `ready`, `scopeFiles`, `suggestSingleAgent`; default human stdout prints `STRUCTURAL_GATE_PASSED` on multi-agent plans; `--fingerprint` prints LF-normalized `sha256:<64-hex>` and is mutually exclusive with `--json`). Required sections: `Objective`, `Acceptance Criteria` (markdown checkboxes), `Scope / Lanes`, `Contracts`, `Test Matrix`, `Out of Scope`, and `Open Questions` (must be empty/`None`). `validateScopeLanes` validates `## Scope / Lanes` against canonical roles (`agents/*.md`), enforcing bidirectional glob overlap detection (`globsOverlap`) across roles and parallel sub-lanes (`code-agent#id`, `code-agent (lane: id)` / `(lane id)`), permitting overlapping `code-agent` sub-lanes **only** when annotated with `(worktree)`, `(isolated worktree)`, or `(workspace: branch)`, while always rejecting unknown `-agent`/`-reviewer`/`orchestrator` roles, `.swarm/.hook-sessions.json` claims, non-Orchestrator claims on `.swarm/{SHARED_MEMORY.md,roles.json,swarm.config.json,state.json}`, non-matching claims on `.swarm/reviews/{spec,quality,plan}.md`, `readOnly` ownership outside `owns`, `mustNotTouch` collisions, and outside-default-`owns` assignments lacking `(roles.json owns)` / `owns override`.
    - Exit `2` (`PLAN_NOT_READY`) → **refuse to activate** (`Status: ACTIVE` is also blocked mechanically by `PreToolUse` hooks when `Source Plan` is missing, escapes the repo via path or symlink, or fails `check-plan` / `validateScopeLanes`).
-   - **Optional Phase-0 `[plan-audit]` (Read-Only):** For complex, security-sensitive, or self-hosting plans, optionally dispatch `spec-reviewer` (`TIER_2_REVIEWER`) in Phase 0 to audit the draft plan against actual repo files and return `[plan-audit] PLAN: <path> | VERDICT: PASS | NEEDS_REVISION`. `spec-reviewer` **never** writes `.swarm/reviews/spec.md` during Phase 0 (that file is reserved for Phase 2.5).
+   - **Stage 2 — Default Phase-0 Semantic `[plan-audit]` & Optional Mechanical Hook Gate:** For multi-agent plans (`!suggestSingleAgent`), dispatch `spec-reviewer` (`TIER_2_REVIEWER`, read-only on repo) by default in Phase 0 to audit the draft plan against actual repo files and return `[plan-audit] PLAN: <path> | VERDICT: PASS | NEEDS_REVISION` (`spec-reviewer` **never** writes `.swarm/reviews/spec.md` during Phase 0). When `.swarm/swarm.config.json` enables `plan.requireAudit: true`, `PreToolUse` mechanically blocks `Status: ACTIVE` (`[PLAN_AUDIT_REQUIRED]`) on multi-agent plans until `spec-reviewer` writes `.swarm/reviews/plan.md` with `Verdict: PASS` and `Reviewed-Plan: sha256:<64-hex>` matching `node <bundle>/scripts/check-plan.mjs --plan <path> --fingerprint` (`suggestSingleAgent` plans remain exempt).
    - **Soft Size Gate (`E10`):** If `check-plan.mjs` reports `SUGGEST_SINGLE_AGENT` (`suggestSingleAgent: true`, default `<= 2` scope files and `<= 3` acceptance criteria; configurable in `.swarm/swarm.config.json` → `plan.singleAgent.{maxScopeFiles,maxCriteria}`), **ask the user** whether to complete the task with a single agent or proceed with a swarm.
 2. **Git Check & `Base Commit` (`E14`):** Run `git status --short`, verify a non-`main`/`master` working branch (ask the user if uncommitted changes exist), and capture the immutable hex commit SHA from `git rev-parse HEAD`.
 3. **Self-Host Isolation & Preset Detection (`D5`):** When orchestrating on the `agent-swarm` repository itself, ensure the active hook/plugin `bundleRoot` is isolated outside `repoRoot` (e.g. `~/.gemini/config/plugins/agent-swarm`) or at `<repoRoot>/.agents/plugins/agent-swarm` via `scripts/self-update.mjs` before activation (`PreToolUse` hooks deny `Status: ACTIVE` with `[SELF_HOST_ISOLATION_REQUIRED]` if `bundleRoot` equals or contains `repoRoot`). During the run, the installed `bundleRoot` stays read-only while `repoRoot` files remain editable within assigned `owns` lanes. Run `node <bundle>/scripts/detect-presets.mjs --repo <repoRoot> --write` to detect ecosystem presets (`dotnet`, `node`, `python`, `rust`, `go`, `jvm`) and write `.swarm/swarm.config.json`.
-4. **State & Role Registry Init (`D3`, `D6`, `E14`, `E15`):** Create `.swarm/SHARED_MEMORY.md` with `- **Status:** \`ACTIVE\``, `- **Source Plan:** \`<repo-relative-plan>\``, and `- **Base Commit:** \`<sha>\`` (hooks deny `ACTIVE` without a resolvable hex `Base Commit` and keep `Base Commit` immutable throughout the run), record the **Dynamic Roster Rationale**, create `.swarm/inbox.md` and `.swarm/artifacts/`, and write `.swarm/roles.json`.
+4. **State & Role Registry Init (`D3`, `D6`, `E14`, `E15`):** Create `.swarm/SHARED_MEMORY.md` with `- **Status:** \`ACTIVE\``, `- **Source Plan:** \`<repo-relative-plan>\``, and `- **Base Commit:** \`<sha>\`` (hooks deny `ACTIVE` without a resolvable hex `Base Commit` and keep `Base Commit` immutable throughout the run), record the **Dynamic Roster Rationale**, create `.swarm/inbox.md` and `.swarm/artifacts/`, and write `.swarm/roles.json` (prefer `roles.<role>` + optional `"defaultMainRole": "orchestrator"` + per-session `sessions` entries).
 5. **Spine-First & Spec-First Test Matrix:** Freeze shared interfaces/DTOs first if `>= 2` coders are needed, and author the mandatory `Spec-First Test Matrix` (`null`, empty, boundary, duplicate, malformed/untrusted inputs) in `.swarm/SHARED_MEMORY.md`. *Orchestrator never edits production, test, doc, or review verdict files.*
 
-### Phase 1 — Disjoint Write Phase (`workspace: "inherit"` · `Phase Barrier`)
-- `code-agent` edits only its `owns` globs.
-- `test-agent` authors tests strictly from the `Spec-First Test Matrix` and contracts without reading `code-agent`'s draft implementation.
-- **Phase Barrier:** Heavy preset commands are withheld until both write lanes report completion.
+### Phase 1 — Spine-First Disjoint Write Phase (`workspace: "inherit"` · Optional `(worktree)` · `Phase Barrier`)
+- **Default — Spine-First (`Phase 1A -> Phase 1B`):**
+  - **Phase 1A (Sequential Spine):** When `>= 2` coders share contracts/interfaces/DTOs/DI/manifests, land those shared spine files sequentially first.
+  - **Phase 1B (Disjoint Leaves):** `code-agent` (single or parallel disjoint sub-lanes `code-agent#id`) edits only its `owns` globs, while `test-agent` authors tests strictly from the `Spec-First Test Matrix` and contracts without reading `code-agent`'s draft implementation. If a leaf worker requires an edit to a shared spine file outside its `owns`, it stops and sends `[escalate] NEED_SPINE_EDIT` (file, reason, proposed delta) to Orchestrator instead of editing out-of-lane.
+- **Optional `(worktree)` Escape Hatch (`scripts/worktree.mjs`):** When parallel `code-agent` sub-lanes must touch overlapping files concurrently (explicitly annotated `(worktree)` / `(isolated worktree)` / `(workspace: branch)` in `## Scope / Lanes`), Orchestrator creates isolated worktrees under `<mainRepoRoot>/.swarm/worktrees/<lane>` on branch `swarm/<lane>` via `node <bundle>/scripts/worktree.mjs create --lane <id> [--base <sha>]`. Hooks inside linked worktrees resolve `<mainRepoRoot>/.swarm` in pure `fs` (`resolveSwarmDir`) and enforce 24/7 `.swarm` gates plus worktree-relative `owns`/`mustNotTouch`. Orchestrator merges all worktree branches back and runs `node <bundle>/scripts/worktree.mjs cleanup --lane <id>` **before Phase 2**.
+- **Dependency/Lockfile Guard & Phase Barrier:** Dependency/lockfile-mutating package installs are blocked while `ACTIVE` unless frozen (`npm ci`, `--frozen-lockfile`, `--immutable`) or explicitly granted (`config.dependencies.allowInstall: true` or explicit non-catch-all manifest+lockfile `owns`). Heavy preset commands are withheld until Phase-1 writes (and any worktree merges) complete across lanes.
 
 ### Phase 2 — Single-Flight Verification, Conditional Audits & Pre-Review Docs Sync (`D4` · `E14`)
 1. `fast-executor` runs lint/compile via `node <bundle>/scripts/run-locked.mjs --wait 120 -- <buildCmd>`, followed sequentially by `test-agent` running `node <bundle>/scripts/run-locked.mjs --wait 120 -- <testCmd>` with preset `safeFlags`.
@@ -98,6 +100,16 @@ Findings:
 Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 ```
 
+### Phase-0 Plan Audit File (`.swarm/reviews/plan.md`, required when `plan.requireAudit: true`)
+```text
+# Review: plan
+Verdict: PASS | FAIL
+Reason: <one line; required for FAIL>
+Findings:
+- [Critical|Important|Minor] <path:line> — <fact>
+Reviewed-Plan: sha256:<hex from `check-plan.mjs --plan <path> --fingerprint`>
+```
+
 ### `[done]` Entry
 ```text
 [done] TASK: <id> | ROLE: <role> | TOUCHED: <paths or NONE>
@@ -105,9 +117,10 @@ CHANGES/FINDINGS: <path:line> — <concise fact>
 PROOF: `<cmd>` -> exit <code> | <3–8 line snippet>
 ```
 
-### `[escalate]` Entry (`Attempts: 2/2`)
+### `[escalate]` Entry (`Attempts: 2/2` or `NEED_SPINE_EDIT`)
 ```text
 [escalate] TASK: <id> | ROLE: <role> | FAIL: `<cmd>` (exit <code>) at <path:line>
 TRIED: (1) <attempt 1>; (2) <attempt 2>
 ERROR: <raw snippet> | SUSPECT: <contract/spec/logic issue>
 ```
+*(For Spine-First shared-file requests in Phase 1B, send `[escalate] NEED_SPINE_EDIT` with target file, reason, and proposed contract delta.)*

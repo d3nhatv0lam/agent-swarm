@@ -12,7 +12,8 @@ import {
   extractSourcePlan,
   loadRoleDefaults,
   loadState,
-  resolveRole
+  resolveRole,
+  resolveSwarmDir
 } from "../scripts/lib/state.mjs";
 
 const realBundle = fileURLToPath(new URL("..", import.meta.url));
@@ -139,4 +140,195 @@ test("extractBaseCommit parses Base Commit header and resolveRole locks canonica
   assert.equal(locked.readOnly, true);
   assert.deepEqual(locked.owns, [".swarm/reviews/spec.md"]);
   assert.ok(Array.isArray(locked.commandAllowlist) && locked.commandAllowlist.length === 3);
+});
+
+test("TC-05/TC-06: resolveRole precedence (.hook-sessions.json > sessions > agentType > unmapped isSubagent > SWARM_ROLE > defaultMainRole > null)", (t) => {
+  const root = repoWith({
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/.hook-sessions.json": JSON.stringify({
+      sessions: {
+        "agy-code-1": { role: "code-agent", parentId: "agy-root", ts: "2026-12-14T00:00:00Z" },
+        "agy-spec-1": { role: "spec-reviewer", parentId: "agy-root", ts: "2026-12-14T00:00:00Z" }
+      }
+    }),
+    ".swarm/roles.json": JSON.stringify({
+      defaultMainRole: "orchestrator",
+      roles: {
+        "code-agent": { owns: ["src/**"] }
+      },
+      sessions: {
+        // Attempt to forge host-bound code-agent into spec-reviewer must be ignored; role stays code-agent.
+        "agy-code-1": { role: "spec-reviewer", owns: ["src/**", "public/**"] },
+        "explicit-tester": { role: "test-agent", owns: ["tests/**"] }
+      }
+    })
+  });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const st = loadState(root, { env: {}, bundleRoot: realBundle });
+
+  // 1) Host-verified .hook-sessions.json locks role to host-bound TypeName & merges roles.roles / session owns
+  const hostCode = resolveRole(st, "agy-code-1", { isSubagent: true });
+  assert.equal(hostCode.role, "code-agent");
+  assert.ok(Array.isArray(hostCode.owns) && hostCode.owns.includes("src/**"));
+
+  const hostSpec = resolveRole(st, "agy-spec-1", { isSubagent: true });
+  assert.equal(hostSpec.role, "spec-reviewer");
+  assert.equal(hostSpec.readOnly, true);
+  assert.ok(hostSpec.owns.includes(".swarm/reviews/spec.md"));
+
+  // 2) roles.sessions[sessionId]
+  const explicit = resolveRole(st, "explicit-tester");
+  assert.equal(explicit.role, "test-agent");
+  assert.deepEqual(explicit.owns, ["tests/**"]);
+
+  // 3) Canonical agentType falls back to roleDefaults + roles.roles[agentType]
+  const byType = resolveRole(st, "claude-root#role:code-agent", { agentType: "code-agent", isSubagent: true });
+  assert.equal(byType.role, "code-agent");
+  assert.deepEqual(byType.owns, ["src/**"]);
+
+  const bySpecType = resolveRole(st, "claude-root#role:spec-reviewer", { agentType: "spec-reviewer", isSubagent: true });
+  assert.equal(bySpecType.role, "spec-reviewer");
+  assert.equal(bySpecType.readOnly, true);
+
+  // 3b) Canonical agentType inherits single-instance owns from roles.sessions when roles.roles[agentType] is absent
+  const inheritRoot = repoWith({
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        "claude-code-001": { role: "code-agent", owns: ["lib/**"] }
+      }
+    })
+  });
+  t.after(() => fs.rmSync(inheritRoot, { recursive: true, force: true }));
+  const inheritSt = loadState(inheritRoot, { env: {}, bundleRoot: realBundle });
+  const inherited = resolveRole(inheritSt, "claude-root#role:code-agent", { agentType: "code-agent", isSubagent: true });
+  assert.equal(inherited.role, "code-agent");
+  assert.deepEqual(inherited.owns, ["lib/**"]);
+
+  // 4) Unmapped subagent while ACTIVE -> readOnly: true, owns: []
+  const unmappedNamed = resolveRole(st, "claude-root#role:general-purpose", { agentType: "general-purpose", isSubagent: true });
+  assert.equal(unmappedNamed.role, "general-purpose");
+  assert.equal(unmappedNamed.readOnly, true);
+  assert.deepEqual(unmappedNamed.owns, []);
+
+  const unmappedAnon = resolveRole(st, "agy-research-99", { isSubagent: true });
+  assert.equal(unmappedAnon.role, "unregistered-subagent");
+  assert.equal(unmappedAnon.readOnly, true);
+  assert.deepEqual(unmappedAnon.owns, []);
+
+  // Unmapped subagent while IDLE does not lock (falls through)
+  const idleSt = { ...st, active: false, roles: { ...st.roles, defaultMainRole: undefined } };
+  assert.equal(resolveRole(idleSt, "agy-research-99", { isSubagent: true }), null);
+
+  // 5) SWARM_ROLE env takes precedence over defaultMainRole
+  const envSt = loadState(root, { env: { SWARM_ROLE: "test-agent" }, bundleRoot: realBundle });
+  assert.equal(resolveRole(envSt, "unregistered-main").role, "test-agent");
+
+  // 6) defaultMainRole locks unmarked root session
+  const mainOrch = resolveRole(st, "unregistered-main", { isSubagent: false });
+  assert.equal(mainOrch.role, "orchestrator");
+
+  // 7) null when defaultMainRole is not set
+  assert.equal(resolveRole(inheritSt, "unregistered-main", { isSubagent: false }), null);
+});
+
+test("TC-08: resolveSwarmDir and loadState resolve linked git worktree .git pointer to main .swarm/ while keeping repoRoot on worktree", (t) => {
+  const mainRepo = repoWith({
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n- **Base Commit:** `a1b2c3d4`\n",
+    ".swarm/roles.json": JSON.stringify({
+      roles: { "code-agent": { owns: ["src/**"] } },
+      sessions: { "wt-code": { role: "code-agent", owns: ["src/auth/**"] } }
+    }),
+    ".swarm/swarm.config.json": JSON.stringify({ presets: ["node"] }),
+    ".git/worktrees/auth/HEAD": "ref: refs/heads/swarm/auth\n",
+    ".git/worktrees/auth/commondir": "../..\n"
+  });
+  const wtRoot = path.join(mainRepo, ".swarm", "worktrees", "auth");
+  fs.mkdirSync(wtRoot, { recursive: true });
+  fs.writeFileSync(
+    path.join(wtRoot, ".git"),
+    `gitdir: ${path.join(mainRepo, ".git", "worktrees", "auth")}\n`,
+    "utf8"
+  );
+  t.after(() => fs.rmSync(mainRepo, { recursive: true, force: true }));
+
+  // Main repo resolves its own .swarm
+  assert.equal(fs.realpathSync.native(resolveSwarmDir(mainRepo)), fs.realpathSync.native(path.join(mainRepo, ".swarm")));
+
+  // Linked worktree resolves main repo's .swarm via .git pointer without spawning git
+  assert.equal(fs.realpathSync.native(resolveSwarmDir(wtRoot)), fs.realpathSync.native(path.join(mainRepo, ".swarm")));
+
+  const st = loadState(wtRoot, { env: {}, bundleRoot: realBundle });
+  assert.equal(st.active, true);
+  assert.equal(st.repoRoot, wtRoot);
+  assert.equal(st.roles.sessions["wt-code"].role, "code-agent");
+  assert.deepEqual(st.config.presets, ["node"]);
+
+  // If a repo has its own local .swarm/SHARED_MEMORY.md, local wins over pointer
+  fs.mkdirSync(path.join(wtRoot, ".swarm"), { recursive: true });
+  fs.writeFileSync(path.join(wtRoot, ".swarm", "SHARED_MEMORY.md"), "- **Status:** `CLOSED`\n");
+  assert.equal(fs.realpathSync.native(resolveSwarmDir(wtRoot)), fs.realpathSync.native(path.join(wtRoot, ".swarm")));
+  assert.equal(loadState(wtRoot, { env: {}, bundleRoot: realBundle }).active, false);
+});
+
+test("Security regressions C5 & I3: resolveRole locks #role:<type> to agentType, guards defaultMainRole, and loadState ignores symlinked .hook-sessions.json", (t) => {
+  // C5: roles.sessions["s-main#role:code-agent"] attempting to spoof spec-reviewer is locked back to code-agent
+  const c5Root = repoWith({
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      roles: { "code-agent": { owns: ["src/**"] } },
+      sessions: {
+        "s-main#role:code-agent": { role: "spec-reviewer" }
+      }
+    })
+  });
+  t.after(() => fs.rmSync(c5Root, { recursive: true, force: true }));
+  const c5St = loadState(c5Root, { env: {}, bundleRoot: realBundle });
+  const c5Resolved = resolveRole(c5St, "s-main#role:code-agent", { agentType: "code-agent", isSubagent: true });
+  assert.equal(c5Resolved.role, "code-agent");
+
+  // I3a: defaultMainRole is ignored when isSubagent === true (both active and idle)
+  const subDefaultRoot = repoWith({
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `CLOSED`\n",
+    ".swarm/roles.json": JSON.stringify({ defaultMainRole: "orchestrator" })
+  });
+  t.after(() => fs.rmSync(subDefaultRoot, { recursive: true, force: true }));
+  const subIdleSt = loadState(subDefaultRoot, { env: {}, bundleRoot: realBundle });
+  assert.equal(resolveRole(subIdleSt, "unknown-sub", { isSubagent: true }), null);
+  const subActiveSt = { ...subIdleSt, active: true };
+  const subActiveResolved = resolveRole(subActiveSt, "unknown-sub", { isSubagent: true });
+  assert.notEqual(subActiveResolved?.role, "orchestrator");
+  assert.equal(subActiveResolved?.readOnly, true);
+
+  // I3b: defaultMainRole set to a reviewer role (spec-reviewer / quality-reviewer) is ignored
+  for (const revRole of ["spec-reviewer", "quality-reviewer"]) {
+    const revDefaultRoot = repoWith({
+      ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+      ".swarm/roles.json": JSON.stringify({ defaultMainRole: revRole })
+    });
+    t.after(() => fs.rmSync(revDefaultRoot, { recursive: true, force: true }));
+    const revSt = loadState(revDefaultRoot, { env: {}, bundleRoot: realBundle });
+    assert.equal(resolveRole(revSt, "unregistered-main", { isSubagent: false }), null, `defaultMainRole=${revRole} must be ignored`);
+  }
+
+  // I3c: loadState ignores symlinked .swarm/.hook-sessions.json
+  const symRoot = repoWith({
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    "forged-hook-sessions.json": JSON.stringify({
+      sessions: { "forged-sub": { role: "spec-reviewer", parentId: "orch-root" } }
+    })
+  });
+  t.after(() => fs.rmSync(symRoot, { recursive: true, force: true }));
+  let hasSymlink = false;
+  try {
+    fs.symlinkSync(path.join(symRoot, "forged-hook-sessions.json"), path.join(symRoot, ".swarm", ".hook-sessions.json"));
+    hasSymlink = true;
+  } catch {
+    // Windows without Developer Mode / SeCreateSymbolicLinkPrivilege skips file symlink creation.
+  }
+  if (hasSymlink) {
+    const symSt = loadState(symRoot, { env: {}, bundleRoot: realBundle });
+    assert.equal(symSt.hookSessions?.["forged-sub"], undefined, "loadState must ignore symlinked .hook-sessions.json");
+  }
 });

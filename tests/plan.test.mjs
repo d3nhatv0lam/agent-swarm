@@ -6,7 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAgents } from "../scripts/lib/agents.mjs";
-import { analyzePlan, resolvePlanPath, SECTIONS, splitSections, validateScopeLanes } from "../scripts/lib/plan.mjs";
+import {
+  analyzePlan,
+  computePlanFingerprint,
+  globsOverlap,
+  resolvePlanPath,
+  SECTIONS,
+  splitSections,
+  validateScopeLanes
+} from "../scripts/lib/plan.mjs";
 import { runCli as runCheckPlanCli } from "../scripts/check-plan.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -382,4 +390,143 @@ test("TC-10b: check-plan.mjs reports READY on docs/plans/2026-12-14-npx-installe
   const direct = captureCli(args);
   assert.equal(direct.status, 0, direct.stderr);
   assert.equal(JSON.parse(direct.stdout).ready, true);
+});
+
+test("TC-07: globsOverlap and validateScopeLanes reject bidirectional overlaps and parallel sub-lane conflicts, allow (worktree) code-agent sub-lanes, and preserve mustNotTouch/state locks", () => {
+  const roles = loadAgents(path.join(repoRoot, "agents"));
+
+  // Bidirectional globsOverlap unit checks
+  assert.equal(globsOverlap("src/**", "src/guide.md"), true);
+  assert.equal(globsOverlap("src/guide.md", "src/**"), true);
+  assert.equal(globsOverlap("src/**/*.mjs", "src/lib/a.mjs"), true);
+  assert.equal(globsOverlap("src/lib/a.mjs", "src/**/*.mjs"), true);
+  assert.equal(globsOverlap("src/**", "tests/**"), false);
+  assert.equal(globsOverlap("src/a.mjs", "src/b.mjs"), false);
+
+  // Bidirectional cross-role overlap rejected in both orders
+  const crossForward = validateScopeLanes(["- `src/**` — code-agent", "- `src/guide.md` — docs-agent (roles.json owns)"], roles);
+  assert.ok(crossForward.length >= 1, "src/** (code-agent) + src/guide.md (docs-agent) must conflict");
+
+  const crossReverse = validateScopeLanes(["- `src/guide.md` — docs-agent (roles.json owns)", "- `src/**` — code-agent"], roles);
+  assert.ok(crossReverse.length >= 1, "src/guide.md (docs-agent) + src/** (code-agent) must conflict");
+
+  // Parallel code-agent sub-lanes claiming same or overlapping path without (worktree) rejected
+  const parallelSame = validateScopeLanes(
+    ["- `src/shared.mjs` — code-agent (lane: auth)", "- `src/shared.mjs` — code-agent (lane: billing)"],
+    roles
+  );
+  assert.ok(parallelSame.length >= 1, "parallel code-agent sub-lanes on src/shared.mjs without worktree must conflict");
+
+  const parallelHash = validateScopeLanes(
+    ["- `src/**` — code-agent#auth", "- `src/shared.mjs` — code-agent#billing"],
+    roles
+  );
+  assert.ok(parallelHash.length >= 1, "code-agent#auth and code-agent#billing overlapping without worktree must conflict");
+
+  // Disjoint code-agent sub-lanes pass without (worktree)
+  const parallelDisjoint = validateScopeLanes(
+    ["- `src/auth/**` — code-agent (lane: auth)", "- `src/billing/**` — code-agent (lane: billing)"],
+    roles
+  );
+  assert.deepEqual(parallelDisjoint, []);
+
+  // Overlapping code-agent sub-lanes WITH (worktree) / (isolated worktree) / (workspace: branch) accepted
+  for (const lanes of [
+    ["- `src/shared.mjs` — code-agent (lane: auth, worktree)", "- `src/shared.mjs` — code-agent (lane: billing, worktree)"],
+    ["- `src/**` — code-agent#auth (isolated worktree)", "- `src/shared.mjs` — code-agent#billing (isolated worktree)"],
+    ["- `src/shared.mjs` — code-agent (lane auth, workspace: branch)", "- `src/shared.mjs` — code-agent (lane billing)"]
+  ]) {
+    assert.deepEqual(validateScopeLanes(lanes, roles), [], lanes.join(" | "));
+    const analyzed = analyzePlan(planWithLanes(lanes.join("\n")), { roles });
+    assert.equal(analyzed.ready, true, lanes.join(" | "));
+  }
+
+  // (worktree) NEVER relaxes mustNotTouch, cross-role exclusivity, state locks, or review verdict locks
+  const wtTestDeny = validateScopeLanes(["- `tests/a.test.mjs` — code-agent (worktree)"], roles);
+  assert.ok(wtTestDeny.length >= 1, "tests/a.test.mjs — code-agent (worktree) must still be rejected");
+  assert.match(wtTestDeny.join("; "), /mustNotTouch/);
+
+  const wtCrossRoleDeny = validateScopeLanes(
+    ["- `src/shared.mjs` — code-agent (worktree)", "- `src/shared.mjs` — docs-agent (roles.json owns, worktree)"],
+    roles
+  );
+  assert.ok(wtCrossRoleDeny.length >= 1, "(worktree) must not permit cross-role overlap");
+
+  const wtReviewDeny = validateScopeLanes(["- `.swarm/reviews/spec.md` — code-agent (worktree)"], roles);
+  assert.ok(wtReviewDeny.length >= 1, "(worktree) must not relax review verdict lock");
+
+  const wtStateDeny = validateScopeLanes(["- `.swarm/roles.json` — code-agent (worktree)"], roles);
+  assert.ok(wtStateDeny.length >= 1, "(worktree) must not relax Orchestrator state file lock");
+});
+
+test("TC-09: check-plan --json preserves 7 keys, human stdout prints STRUCTURAL_GATE_PASSED, and --fingerprint outputs LF-normalized sha256", (t) => {
+  const lfPlan = READY_PLAN.replace(/\r\n/g, "\n");
+  const crlfPlan = lfPlan.replace(/\n/g, "\r\n");
+
+  const fpLf = computePlanFingerprint(lfPlan);
+  const fpCrlf = computePlanFingerprint(crlfPlan);
+  assert.match(fpLf, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(fpLf, fpCrlf, "computePlanFingerprint must normalize CRLF/CR to LF");
+  assert.notEqual(fpLf, computePlanFingerprint(`${lfPlan}\n- extra\n`));
+
+  const root = makeRepo(t, {
+    "docs/plans/lf.md": lfPlan,
+    "docs/plans/crlf.md": crlfPlan
+  });
+
+  // 1) --json preserves exact 7 keys
+  const jsonRes = run(["--repo", root, "--plan", "docs/plans/lf.md", "--json"]);
+  assert.equal(jsonRes.status, 0, jsonRes.stderr);
+  const parsed = JSON.parse(jsonRes.stdout);
+  assert.deepEqual(
+    Object.keys(parsed).sort(),
+    ["criteria", "missing", "openQuestions", "plan", "ready", "scopeFiles", "suggestSingleAgent"]
+  );
+  assert.equal(parsed.ready, true);
+  assert.equal(parsed.suggestSingleAgent, false);
+
+  // 2) Human text stdout for multi-agent ready plan prints STRUCTURAL_GATE_PASSED guidance
+  const humanRes = run(["--repo", root, "--plan", "docs/plans/lf.md"]);
+  assert.equal(humanRes.status, 0, humanRes.stderr);
+  assert.match(humanRes.stdout, /STRUCTURAL_GATE_PASSED/);
+  assert.match(humanRes.stdout, /spec-reviewer/);
+
+  // 3) --fingerprint outputs deterministic LF-normalized sha256:<64-hex>\n
+  const cliFpLf = run(["--repo", root, "--plan", "docs/plans/lf.md", "--fingerprint"]);
+  const cliFpCrlf = run(["--repo", root, "--plan", "docs/plans/crlf.md", "--fingerprint"]);
+  assert.equal(cliFpLf.status, 0, cliFpLf.stderr);
+  assert.equal(cliFpCrlf.status, 0, cliFpCrlf.stderr);
+  assert.equal(cliFpLf.stdout, `${fpLf}\n`);
+  assert.equal(cliFpCrlf.stdout, `${fpLf}\n`);
+
+  // 4) --fingerprint combined with --json is mutually exclusive and exits 1
+  const conflictRes = run(["--repo", root, "--plan", "docs/plans/lf.md", "--fingerprint", "--json"]);
+  assert.equal(conflictRes.status, 1);
+  const directConflict = captureCli(["--repo", root, "--plan", "docs/plans/lf.md", "--fingerprint", "--json"]);
+  assert.equal(directConflict.status, 1);
+});
+
+test("TC-10: all v2.1+ docs/plans/*.md pass check-plan.mjs and skills/*/SKILL.md contain zero hardcoded model names", () => {
+  const v21Plans = [
+    "docs/plans/2026-12-12-agent-swarm-v2.1.md",
+    "docs/plans/2026-12-13-self-host-evolve.md",
+    "docs/plans/2026-12-14-npx-installer-skills-bridge.md",
+    "docs/plans/2026-12-14-feedback-hardening-and-docs.md"
+  ];
+
+  for (const rel of v21Plans) {
+    const res = run(["--repo", repoRoot, "--plan", rel, "--json"]);
+    assert.equal(res.status, 0, `${rel} failed check-plan: ${res.stdout} ${res.stderr}`);
+    const js = JSON.parse(res.stdout);
+    assert.equal(js.ready, true, `${rel} ready`);
+    assert.deepEqual(js.missing, [], `${rel} missing`);
+    assert.equal(js.openQuestions, 0, `${rel} openQuestions`);
+  }
+
+  const hardcodedModelRe =
+    /\b(gemini-\d[\w-]*|claude-(?:opus|sonnet|haiku)[\w-]*|opus|sonnet|haiku|gpt-\d[\w.-]*|o[134]-mini|deepseek-[\w-]+|kimi-[\w-]+)\b/i;
+  for (const skillName of ["plan-intake", "agent-swarm"]) {
+    const raw = fs.readFileSync(path.join(repoRoot, "skills", skillName, "SKILL.md"), "utf8");
+    assert.doesNotMatch(raw, hardcodedModelRe, `skills/${skillName}/SKILL.md must not hardcode model names`);
+  }
 });
