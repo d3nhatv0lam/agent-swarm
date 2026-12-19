@@ -82,9 +82,14 @@ All concrete model IDs live exclusively in [`models.json`](../models.json) (over
 
 ## 3. Compact Brief, Verdict & `.swarm/inbox.md` Templates
 
-### Worker Brief
+### Input Handover Brief
 ```text
 ROLE: <role> | TASK: <id> | TIER: <tier> | WS: inherit
+CONTEXT: <what earlier phases/lanes already did, 1–3 lines>
+READ FIRST: <context files outside OWNS>
+INVARIANTS (MUST NOT BREAK): <INV-xx / contract ids + one-line meaning>
+PITFALLS: <known edge cases + relevant docs/LESSONS.md rules>
+PERF BUDGET: <C-04 values + required evidence> | N/A
 OWNS: <globs or READ_ONLY> | MUST NOT TOUCH: <globs>
 SAFE_FLAGS / LOCK: node <bundle>/scripts/run-locked.mjs --wait 120 -- <cmd>
 DONE MEANS: <verifiable criteria> | REPORT TO: Orchestrator + .swarm/inbox.md
@@ -110,12 +115,16 @@ Findings:
 Reviewed-Plan: sha256:<hex from `check-plan.mjs --plan <path> --fingerprint`>
 ```
 
-### `[done]` Entry
+### Output Exit Record
 ```text
 [done] TASK: <id> | ROLE: <role> | TOUCHED: <paths or NONE>
 CHANGES/FINDINGS: <path:line> — <concise fact>
 PROOF: `<cmd>` -> exit <code> | <3–8 line snippet>
+GAPS: <known gaps / trade-offs / deferred items> | NONE
+LESSONS: <Symptom → Root Cause → Prevention Rule>, max 3 | NONE
+DOWNSTREAM: <what the next lane/phase/reviewer must know> | NONE
 ```
+*(First 3 lines stay byte-compatible with v2.1 `[done]`. `LESSONS` is mandatory — not `NONE` — after any `FAIL`, `BLOCKER`, or `[escalate]` in Phase 2/2.5/3.)*
 
 ### `[escalate]` Entry (`Attempts: 2/2` or `NEED_SPINE_EDIT`)
 ```text
@@ -124,3 +133,22 @@ TRIED: (1) <attempt 1>; (2) <attempt 2>
 ERROR: <raw snippet> | SUSPECT: <contract/spec/logic issue>
 ```
 *(For Spine-First shared-file requests in Phase 1B, send `[escalate] NEED_SPINE_EDIT` with target file, reason, and proposed contract delta.)*
+
+### Decision-Change Entry ([pivot])
+```text
+[pivot] TASK: <id> | TRIGGER: escalate-N2 | NEED_SPINE_EDIT | change-request | phase-transition
+IMPACT: <which assumption/decision is no longer valid and why>
+CONFLICTS: <design.md ADR / contracts.md INV-C / plan AC|Scope|TC / lanes affected> | NONE
+RESOLUTION: <chosen option; Supersedes: ADR-xx | INV-xx | none; check-plan re-run: yes|no>
+```
+Required at **4 pivot points**: (1) Phase 3 `N = 2` escalation (`escalate-N2`), (2) Phase 1B `NEED_SPINE_EDIT`, (3) mid-run user change request (`change-request`), and (4) `Phase N -> Phase N+1` invariant/contract change (`phase-transition`). Before changing direction (**No Blind Pivot**), state the impact brief, check conflicts against `design.md`, `contracts.md`, `plans/*.md`, and completed/active lanes, resolve any conflict with the user, record `Supersedes:` (re-running `check-plan.mjs` if Scope/AC changed), and send updated Input Handover Briefs to affected lanes.
+
+### Checkpoint, Pause & Boundary Protocol
+- **Active Run State (Orchestrator-only while `ACTIVE`):** Maintain `.swarm/CHECKPOINT.md` (matching [`spec/CHECKPOINT.template.md`](CHECKPOINT.template.md), `Run-State: RUNNING | IN_REVIEW | PAUSED_HANDOFF | BLOCKED_ESCALATED_TO_HUMAN`) at every phase transition, keeping runtime continuity outside the review diff fingerprint.
+- **Mid-Run Pause & Resume:** Before `/compact` or around ~150k tokens, Orchestrator writes `.swarm/handovers/<plan-id>-pause.md` (from [`spec/HANDOVER.template.md`](HANDOVER.template.md)) and sets `Run-State: PAUSED_HANDOFF` in `.swarm/CHECKPOINT.md`. A resuming Orchestrator reads `.swarm/CHECKPOINT.md` and the latest handover file and continues directly from `Next Exact Action`.
+- **Plan Boundaries:** `docs/tasks/<task-id>/TASK.md` `Lifecycle` (`DRAFT | READY | IN_PROGRESS | COMPLETED | ARCHIVED | CANCELLED`) changes **only at plan boundaries** (before `Status: ACTIVE` or after `Status: CLOSED`, when hooks are inactive). After `Status: CLOSED`, Orchestrator updates `TASK.md`, writes `docs/tasks/<task-id>/handovers/<plan-id>-close.md`, distils `docs/LESSONS.md`, and creates a **Boundary Commit** before capturing `Base Commit` for the next plan.
+
+### Lessons Loop
+- **Capture during run:** Workers record reusable `Symptom → Root Cause → Prevention Rule` bullets under `LESSONS:` in their Output Exit Record (mandatory after any `FAIL`, `BLOCKER`, or `[escalate]` in Phase 2/2.5/3). Orchestrator collects candidates into `.swarm/lessons.draft.md` while `ACTIVE`.
+- **Post-close distillation:** After `Status: CLOSED`, Orchestrator distils high-reuse prevention rules into `docs/LESSONS.md` using [`spec/LESSONS.template.md`](LESSONS.template.md) (`[UI]`, `[NFR]`, `[Infra]`, `[Test]`, `[Plan]`; **≤ 80 lines total**, **≤ 8 bullets per tag**, duplicates merged; when full, replace the least reusable rule).
+- **Pre-run injection:** At Phase 0 (`brainstorm`, `plan-intake`, `[plan-audit]`) and when composing Input Handover Briefs, Orchestrator reads `docs/LESSONS.md` and embeds relevant prevention rules under `PITFALLS:`.

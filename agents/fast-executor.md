@@ -31,6 +31,15 @@ High-speed mechanical worker (`TIER_3_FAST_CHEAP`, mapped to non-thinking fast m
    - Log filtering / structured metric extraction (max 15 key error lines with `file:line`).
 2. **Single-Flight Compliance:** Always wrap preset heavy commands in `scripts/run-locked.mjs --wait 120 -- <cmd>` instead of launching parallel unwrapped builds.
 
-## 2. Token Hygiene & Prohibitions
+## 2. Token Hygiene, Exit Record & Prohibitions
 - Never invent architecture, edit repo files, or invoke subagents.
-- Return only `Command`, `Exit Code`, and a compact `Summary` (`PASS` or `file:line` errors) to Orchestrator (and `.swarm/inbox.md` when active), then stop immediately.
+- Return a concise **C-06 Output Exit Record** (and append to `.swarm/inbox.md` when active), then stop immediately:
+  ```text
+  [done] TASK: <id> | ROLE: fast-executor | TOUCHED: NONE
+  CHANGES/FINDINGS: <PASS or file:line errors, max 15 lines>
+  PROOF: `<cmd>` -> exit <code> | <3–8 line snippet>
+  GAPS: <unrun checks / truncated output> | NONE
+  LESSONS: <Symptom → Root Cause → Prevention Rule>, max 3 | NONE
+  DOWNSTREAM: <what the next lane/phase must know> | NONE
+  ```
+  (`LESSONS:` is mandatory — not `NONE` — after any `FAIL`, `BLOCKER`, or `[escalate]`.)

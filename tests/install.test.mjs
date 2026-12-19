@@ -111,7 +111,7 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
   assert.deepEqual(LOCAL_HARNESSES, ["agy", "claude", "codex", "generic"]);
   assert.deepEqual(GLOBAL_HARNESSES, ["agy", "claude", "codex"]);
   assert.deepEqual(MODEL_PROFILES, ["balanced", "quota-saver", "max-frontier"]);
-  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "plan-intake"]);
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, MODEL_PROFILES, LOOSE_SKILL_NAMES]) {
     assert.equal(Object.isFrozen(c), true);
   }
@@ -918,4 +918,75 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.m
   const intakeRaw = fs.readFileSync(path.join(repoRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
   const stripped = intakeRaw.replace(/node <bundle>\/scripts\/check-plan\.mjs/g, "");
   assert.doesNotMatch(stripped, /<bundle>/, "plan-intake SKILL.md must not introduce new <bundle> literals");
+});
+
+test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escaping .claude/skills/brainstorm symlink, and --clean-loose-skills removes all 5 while preserving unrelated siblings", async (t) => {
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.equal(Object.isFrozen(LOOSE_SKILL_NAMES), true);
+
+  const srcRepo = makeSourceRepo(t);
+  const emptyHome = realTempDir(t, "swarm-tc09v22-home-");
+
+  // 1) Local install rejects symlinked .claude/skills/brainstorm escaping the project root
+  const outsideDir = realTempDir(t, "swarm-tc09v22-outside-");
+  writeTree(outsideDir, { "sentinel.txt": "untouched-outside" });
+  const escProj = realTempDir(t, "swarm-tc09v22-esc-");
+  const escLink = path.join(escProj, ".claude", "skills", "brainstorm");
+  if (tryCreateDirJunction(outsideDir, escLink)) {
+    let rejected = false;
+    try {
+      const r = installBundle({
+        sourceRoot: srcRepo,
+        projectRoot: escProj,
+        target: "local",
+        harnesses: ["claude"],
+        homeDir: emptyHome
+      });
+      if (r && r.ok === false) rejected = true;
+    } catch {
+      rejected = true;
+    }
+    assert.equal(rejected, true, "installBundle must reject escaping .claude/skills/brainstorm symlink");
+    assert.equal(fs.existsSync(path.join(escProj, ".agents", "plugins")), false, "bundle must not be promoted on escaping skill symlink");
+    assert.equal(fs.existsSync(path.join(outsideDir, "SKILL.md")), false, "must not write SKILL.md outside project root");
+    assert.equal(fs.readFileSync(path.join(outsideDir, "sentinel.txt"), "utf8"), "untouched-outside");
+
+    const cliRes = await captureInstallCli(
+      ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", escProj, "--json"],
+      { homeDir: emptyHome }
+    );
+    assert.equal(cliRes.status, 2, `CLI should exit 2 on escaping brainstorm symlink: ${cliRes.stdout} ${cliRes.stderr}`);
+    assert.equal(JSON.parse(cliRes.stdout).ok, false);
+  }
+
+  // 2) --clean-loose-skills removes stale loose copies of all 5 skills while preserving an unrelated sibling
+  const cleanProj = realTempDir(t, "swarm-tc09v22-clean-");
+  writeTree(cleanProj, {
+    ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\n---\nstale\n",
+    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\n---\nstale\n",
+    ".agents/skills/brainstorm/SKILL.md": "---\nname: brainstorm\n---\nstale\n",
+    ".agents/skills/nfr-audit/SKILL.md": "---\nname: nfr-audit\n---\nstale\n",
+    ".agents/skills/ui-audit/SKILL.md": "---\nname: ui-audit\n---\nstale\n",
+    ".agents/skills/custom-helper/SKILL.md": "---\nname: custom-helper\n---\nkeep sibling\n"
+  });
+
+  const cleanRes = await captureInstallCli(
+    ["--local", "--harness", "claude", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", cleanProj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(cleanRes.status, 0, cleanRes.stderr);
+  const cleanJson = JSON.parse(cleanRes.stdout);
+  assert.equal(cleanJson.ok, true);
+  assert.equal(cleanJson.cleanedLooseSkills.length, 5);
+  for (const name of LOOSE_SKILL_NAMES) {
+    assert.equal(
+      fs.existsSync(path.join(cleanProj, ".agents", "skills", name)),
+      false,
+      `.agents/skills/${name} stale loose copy must be removed`
+    );
+  }
+  assert.equal(
+    fs.readFileSync(path.join(cleanProj, ".agents", "skills", "custom-helper", "SKILL.md"), "utf8"),
+    "---\nname: custom-helper\n---\nkeep sibling\n"
+  );
 });

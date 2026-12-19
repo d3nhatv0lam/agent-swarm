@@ -3,9 +3,11 @@
 // `scripts/hook-selftest.mjs --harness claude|codex` land in tests/fixtures/<harness>/.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { normalize } from "../scripts/lib/normalize.mjs";
 import { decide, render } from "../scripts/lib/run-hook.mjs";
 import { relativeTo } from "../scripts/lib/glob.mjs";
@@ -146,4 +148,48 @@ test("TC-10: README.md documents Spine-First / worktree lanes, Two-Stage Plan Ga
   assert.match(readme, /claude/i, "README.md should mention Claude harness mapping");
   assert.match(readme, /codex/i, "README.md should mention Codex harness mapping");
   assert.match(readme, /agy|antigravity/i, "README.md should mention Antigravity harness mapping");
+});
+
+test("TC-10 (v2.2): README.md documents task folders, composable skills, Companion Skills, Exit Record, LESSONS.md, and check-plan is READY for legacy + v2.2 plans", () => {
+  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+  const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+
+  for (const [label, re] of [
+    ["docs/tasks/", /docs\/tasks\//],
+    ["brainstorm", /brainstorm/],
+    ["nfr-audit", /nfr-audit/],
+    ["ui-audit", /ui-audit/],
+    ["Companion Skills", /Companion Skills/i],
+    ["Exit Record", /Exit Record/],
+    ["LESSONS.md", /LESSONS\.md/]
+  ]) {
+    assert.match(readme, re, `README.md must document ${label}`);
+  }
+
+  const checkPlanCli = path.join(repoRoot, "scripts", "check-plan.mjs");
+  const plansToVerify = [
+    "docs/plans/2026-12-12-agent-swarm-v2.1.md",
+    "docs/plans/2026-12-13-self-host-evolve.md",
+    "docs/plans/2026-12-14-feedback-hardening-and-docs.md",
+    "docs/plans/2026-12-14-npx-installer-skills-bridge.md",
+    "docs/tasks/2026-12-18-agent-swarm-v2.2/plans/01-prompts-docs-skills.md",
+    "docs/tasks/2026-12-18-agent-swarm-v2.2/plans/02-code-gates.md",
+    "docs/tasks/2026-12-18-agent-swarm-v2.2/plans/03-runtime-continuity.md"
+  ];
+
+  for (const rel of plansToVerify) {
+    const res = spawnSync(process.execPath, ["--throw-deprecation", checkPlanCli, "--repo", repoRoot, "--plan", rel, "--json"], {
+      encoding: "utf8"
+    });
+    assert.equal(res.status, 0, `${rel} check-plan exit ${res.status}: ${res.stdout} ${res.stderr}`);
+    const js = JSON.parse(res.stdout);
+    assert.deepEqual(
+      Object.keys(js).sort(),
+      ["criteria", "missing", "openQuestions", "plan", "ready", "scopeFiles", "suggestSingleAgent"],
+      `${rel} must preserve 7-key JSON shape (INV-02)`
+    );
+    assert.equal(js.ready, true, `${rel} must be READY`);
+    assert.deepEqual(js.missing, [], `${rel} must have no missing items`);
+    assert.equal(js.openQuestions, 0, `${rel} must have 0 open questions`);
+  }
 });

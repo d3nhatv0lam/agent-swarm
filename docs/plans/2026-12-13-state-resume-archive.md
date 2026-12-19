@@ -1,6 +1,6 @@
 # Plan: Checkpoint/Resume (`.swarm/state.json`), Post-Close Auto-Archive (`archive-run.mjs`) & Phase 3 Root-Cause Guard
 
-> Status: READY. Validated via `node scripts/check-plan.mjs --plan docs/plans/2026-12-13-state-resume-archive.md --json`.
+> Status: SUPERSEDED (never implemented) by `docs/tasks/2026-12-18-agent-swarm-v2.2/plans/03-runtime-continuity.md` (ADR-02: no `.swarm/state.json`; archive + read-only resume kept; Root-Cause-First moved to Plan 01). Do not execute this plan.
 
 ## Objective
 

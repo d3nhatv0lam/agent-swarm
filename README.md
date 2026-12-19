@@ -10,8 +10,8 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
 
 ## 2. End-to-End v2.1 Swarm Flow
 
-1. **Two-Stage Plan Gate (`plan-intake` → `check-plan.mjs` → Phase-0 `[plan-audit]`):**
-   - Run the portable `plan-intake` skill (`skills/plan-intake/SKILL.md`; delegates the interview to `/grill-me` on Antigravity when available, otherwise interviews one question at a time with a recommended answer) to produce a plan conforming to [`spec/PLAN.template.md`](spec/PLAN.template.md).
+1. **Two-Stage Plan Gate (`brainstorm` / `plan-intake` → `check-plan.mjs` → Phase-0 `[plan-audit]`):**
+   - For Epic/MVP work, run `skills/brainstorm/SKILL.md` to produce `docs/tasks/<YYYY-MM-DD>-<slug>/design.md` and `TASK.md` (`Lifecycle: DRAFT`). Then run `skills/plan-intake/SKILL.md` to turn `design.md` (or an already-clear request) into `contracts.md` + `plans/NN-<slug>.md` (or a standalone `docs/plans/<task>.md` for small 1-plan tasks) conforming to [`spec/PLAN.template.md`](spec/PLAN.template.md).
    - **Stage 1 — Deterministic Structural Gate (`check-plan.mjs`):**
      ```bash
      node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md --json        # 7-key JSON readiness contract
@@ -41,6 +41,32 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
      ```
    - `PreToolUse` hooks deny writing `Status: CLOSED` until `checkClose` exits `0` (`CLOSE_OK`: `Source Plan` is `READY`, `spec = PASS`, `quality` is `PASS` or valid `SKIPPED`, and both `Reviewed-Diff` hashes match the current workspace fingerprint). Flipping `Status: CLOSED` returns the repo to normal single-agent mode while keeping `Deployment: LOCKED — PENDING_USER_APPROVAL` (**Law #5**).
 
+### Task-Folder Workflow, Composable Skills, Handover & `docs/LESSONS.md`
+
+- **Task-Folder Layout (`docs/tasks/<YYYY-MM-DD>-<slug>/`):** Multi-plan features and Epics live in self-contained task folders (standalone 1-plan `docs/plans/<task>.md` plans remain fully supported):
+  ```text
+  docs/tasks/<YYYY-MM-DD>-<slug>/
+    TASK.md            # required
+    design.md          # optional (required for Epic/MVP)
+    contracts.md       # required when >= 2 plans
+    plans/NN-<slug>.md # >= 1; NN = 2 digits; plan id = file name without ".md"
+    handovers/         # boundary handovers (git-tracked)
+  ```
+- **5 Composable Core Skills (`skills/*/SKILL.md`):**
+  1. `brainstorm` — One-question-at-a-time decision-tree interview with recommended answers, 2–3 option trade-offs, 6 review dimensions, and short ADRs → `design.md` + `TASK.md` (`Lifecycle: DRAFT`; skipped for small bugfixes).
+  2. `plan-intake` — Turns `design.md` (or a clear request) into `contracts.md` + `plans/NN-*.md` with mandatory `Expected Data Scale` / `Performance Budget` questions on UI/data-list work and a **Plan Size Guard** splitting oversized scope into sequential or disjoint parallel plans.
+  3. `nfr-audit` — Lazy-loaded NFR & scale checklist (Anti-False-Green rule, pagination/virtualization, full-reload avoidance, latency budget, reference metric menu), usable standalone or activated by `spec-reviewer` / `quality-reviewer`.
+  4. `ui-audit` — Lazy-loaded UI edge-case & runtime latency checklist (latency overrun `BLOCKER`, large-list UX, long text, duplicate submit, modal focus trap, form preservation, responsive states, `0 console errors`), usable standalone or activated by `ui-agent`.
+  5. `agent-swarm` — End-to-end orchestrator skill routing plan paths, task folders (`TASK.md`), or raw goals, plus Checkpoint/Resume, Boundary commits, and the `docs/LESSONS.md` loop.
+- **Input Handover Brief, Output `Exit Record` & `[pivot]` Protocol:**
+  - Orchestrator dispatches every worker with a structured **Input Handover Brief** (`CONTEXT`, `READ FIRST`, `INVARIANTS (MUST NOT BREAK)`, `PITFALLS`, `PERF BUDGET`, `OWNS`, `SAFE_FLAGS / LOCK`, `DONE MEANS`).
+  - Workers report back using a structured **Output `Exit Record`** (`[done]` + `CHANGES/FINDINGS`, `PROOF`, `GAPS`, `LESSONS`, `DOWNSTREAM`).
+  - At the **4 pivot points** (Phase 3 `N = 2` escalation, Phase 1B `NEED_SPINE_EDIT`, mid-run user change request, `Phase N -> Phase N+1` contract/invariant change), Orchestrator records a `[pivot]` Decision-Change entry and verifies zero conflicts against `design.md`, `contracts.md`, and active plans (**No Blind Pivot**).
+- **Checkpoint, Mid-Run Pause, Resume & `docs/LESSONS.md`:**
+  - While `Status: ACTIVE`, Orchestrator updates `.swarm/CHECKPOINT.md` at every phase transition. Before `/compact` or around ~150k tokens, Orchestrator writes `.swarm/handovers/<plan-id>-pause.md` and sets `Run-State: PAUSED_HANDOFF`; a fresh session resumes by reading `.swarm/CHECKPOINT.md` + the latest handover and continuing from `Next Exact Action`.
+  - After `Status: CLOSED`, Orchestrator updates `docs/tasks/<task-id>/TASK.md` (at plan boundaries only), writes `docs/tasks/<task-id>/handovers/<plan-id>-close.md`, distils reusable rules from `.swarm/lessons.draft.md` into `docs/LESSONS.md` (`[UI]`, `[NFR]`, `[Infra]`, `[Test]`, `[Plan]`; ≤ 80 lines, ≤ 8 bullets per tag), and creates a **Boundary Commit** before starting the next plan.
+  - Future Phase 0 runs and Input Handover Briefs read `docs/LESSONS.md` and inject relevant rules under `PITFALLS:`.
+
 ---
 
 ## 3. Installation & Usage by Harness
@@ -65,7 +91,7 @@ When invoked in an interactive terminal (`stdin.isTTY && stdout.isTTY`) without 
    - `quota-saver` — lighter/faster `TIER_2_SPECIALIST` and `TIER_3_FAST_CHEAP` (`agy.subagentModel: "flash"`, Codex `effort: "low"`) with mid-tier `TIER_2_REVIEWER` (`agy.subagentModel: "inherit"`, Codex `effort: "medium"`, preserving `swarmPin` diversity).
    - `max-frontier` — top-tier capability across `TIER_1_FRONTIER`, `TIER_2_SPECIALIST`, and `TIER_2_REVIEWER` (`agy.subagentModel: "pro"` / `"inherit"`, Codex `effort: "high"`, preserving `swarmPin` diversity) with mid-tier `TIER_3_FAST_CHEAP` (`agy.subagentModel: "flash"`, Codex `effort: "medium"`).
    - Rewrites `<dest>/models.json` and records `"profile"` + `"harnesses"` in `<dest>/.installed-meta.json` **before** exporting adapters so `.claude/agents/*.md` and `.codex/agents/*.toml` inherit the profile while source `models.json` stays untouched and `agy` reports `0` reviewer/specialist collisions.
-4. **Loose-Skills Cleanup & Summary Confirm:** If loose `.agents/skills/{agent-swarm,plan-intake}` exist in scope, offers `--clean-loose-skills` cleanup before export, prints the scope/destination/harness/profile summary, and asks confirmation (`Esc`, `Ctrl+C`, `q`, or declining aborts cleanly with exit `0` and zero writes).
+4. **Loose-Skills Cleanup & Summary Confirm:** If loose `.agents/skills/{agent-swarm,plan-intake,brainstorm,nfr-audit,ui-audit}` exist in scope, offers `--clean-loose-skills` cleanup before export, prints the scope/destination/harness/profile summary, and asks confirmation (`Esc`, `Ctrl+C`, `q`, or declining aborts cleanly with exit `0` and zero writes).
 
 #### Scriptable Non-Interactive Usage (`-y` / `--yes`)
 ```bash
@@ -79,7 +105,7 @@ npx github:d3nhatv0lam/agent-swarm --local --harness claude,codex --profile quot
 npx github:d3nhatv0lam/agent-swarm -g --harness agy -y
 
 # Vendor-neutral Global install -> ~/.agents/plugins/agent-swarm (creates ZERO ~/.gemini/ folders)
-# Exports ~/.claude/ and ~/.codex/ + ~/.agents/skills/plan-intake/SKILL.md with absolute POSIX paths (preferAbsolute: true)
+# Exports ~/.claude/ and ~/.codex/ + ~/.agents/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md with absolute POSIX paths (preferAbsolute: true)
 npx github:d3nhatv0lam/agent-swarm -g --harness claude,codex -y
 ```
 
@@ -92,7 +118,7 @@ both `skills/agent-swarm/SKILL.md` and `skills/plan-intake/SKILL.md` recognize l
 ```bash
 npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y
 ```
-`--clean-loose-skills` removes only stale `agent-swarm` and `plan-intake` directories under `<scopeRoot>/.agents/skills/` (unlinking symlinks without traversing external targets and keeping sibling user skills intact) **before** exporting adapters, so `--harness codex` writes a fresh bundle-linked `.agents/skills/plan-intake/SKILL.md`.
+`--clean-loose-skills` removes only stale bundled skill directories (`agent-swarm`, `plan-intake`, `brainstorm`, `nfr-audit`, `ui-audit`) under `<scopeRoot>/.agents/skills/` (unlinking symlinks without traversing external targets and keeping sibling user skills intact) **before** exporting adapters, so `--harness codex` writes fresh bundle-linked `.agents/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md` files.
 
 #### Installer CLI Flags, Safety Gates & Exit Codes (`scripts/install.mjs`)
 - **Flags:**
@@ -103,7 +129,7 @@ npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loos
   - `--dest <dir>` — Override bundle destination directory.
   - `--harness <csv|all>` — Comma-separated harnesses (`agy`, `claude`, `codex`, `generic`) or `all` (`generic` is local-only and rejected in `-g` mode).
   - `--profile <name>` — `balanced` (default), `quota-saver`, or `max-frontier`.
-  - `--clean-loose-skills` — Remove loose `.agents/skills/{agent-swarm,plan-intake}` before adapter export.
+  - `--clean-loose-skills` — Remove loose bundled skills under `.agents/skills/` (`agent-swarm`, `plan-intake`, `brainstorm`, `nfr-audit`, `ui-audit`) before adapter export.
   - `--no-gitignore` — Skip idempotently adding `.swarm/` to `<project>/.gitignore` (which preserves CRLF vs LF line endings).
   - `--run-tests` — Run source repository `node --test` suite before bundle promotion.
   - `--dry-run` — Validate gates and preview results without writing files.
@@ -127,7 +153,7 @@ Run `npx github:d3nhatv0lam/agent-swarm -g --harness agy -y` (installs to `~/.ge
 Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and global copies with the same `name` simultaneously)*.
 
 #### Spawning Modes on Antigravity
-- **Enforced Mode (Default):** Ask the main agent to execute a plan using `agent-swarm` subagents (`invoke_subagent`). `PreToolUse` hooks (`scripts/hook-agy.mjs`) and `agents/*.md` tool allowlists fire mechanically inside every worker and reviewer conversation. `plan-intake` delegates the interview to `/grill-me` when present.
+- **Enforced Mode (Default):** Ask the main agent to execute a plan using `agent-swarm` subagents (`invoke_subagent`). `PreToolUse` hooks (`scripts/hook-agy.mjs`) and `agents/*.md` tool allowlists fire mechanically inside every worker and reviewer conversation. Use `brainstorm` for Epic/MVP discovery and `plan-intake` for plan generation.
 - **Trusted Mode (`/swarm`, Optional):** Invoke `/swarm Execute docs/plans/<task>.md` when you want the live Swarm UI board and per-worker model pins (`TIER_2_REVIEWER` uses a distinct `swarmPin` in `models.json`). **Important:** Antigravity does not fire plugin hooks inside `/swarm` worker turns; Coordinator `SHARED_MEMORY.md` gates, `run-locked.mjs`, `check-plan.mjs`, `check-close.mjs`, and Orchestrator Phase-4 `git diff` audits remain active.
 
 ### Tier 1 — Claude Code (hooks **VERIFIED** on live host)
@@ -136,7 +162,7 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
 1. Run `npx github:d3nhatv0lam/agent-swarm --local --harness claude -y` (or `-g --harness claude -y` for global `~/.agents/plugins/agent-swarm` + `~/.claude/` with absolute POSIX bundle paths via `preferAbsolute: true`).
    For per-repository setups, add one reference line to `CLAUDE.md` (or root `AGENTS.md`):
    `For multi-agent swarm runs, read and follow .agents/plugins/agent-swarm/rules/AGENTS.md.`
-2. To re-export `.claude/agents/*.md` (all 9 roles including `spec-reviewer` and `quality-reviewer`, `invoke_subagent → Task`), `.claude/skills/plan-intake/SKILL.md`, and the merged `PreToolUse` entry in `.claude/settings.json` directly from an installed bundle:
+2. To re-export `.claude/agents/*.md` (all 9 roles including `spec-reviewer` and `quality-reviewer`, `invoke_subagent → Agent`), `.claude/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md`, and the merged `PreToolUse` entry in `.claude/settings.json` directly from an installed bundle:
    ```bash
    node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target claude --out . [--prefer-absolute]
    ```
@@ -151,9 +177,9 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
 ### Tier 1 — OpenAI Codex CLI (**`UNVERIFIED`** on live host)
 > **Status:** Unit-tested & doc-contract tested (`tests/fixtures/codex/doc-sourced-contracts.json`), **live host payload `UNVERIFIED`** pending third-party capture.
 
-1. Run `npx github:d3nhatv0lam/agent-swarm --local --harness codex -y` (or `-g --harness codex -y` for global `~/.agents/plugins/agent-swarm` + `~/.codex/` + `~/.agents/skills/plan-intake/SKILL.md` with absolute POSIX paths).
+1. Run `npx github:d3nhatv0lam/agent-swarm --local --harness codex -y` (or `-g --harness codex -y` for global `~/.agents/plugins/agent-swarm` + `~/.codex/` + `~/.agents/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md` with absolute POSIX paths).
    For per-repository setups, reference `.agents/plugins/agent-swarm/rules/AGENTS.md` in root `AGENTS.md`.
-2. To re-export `.codex/agents/*.toml` (all 9 roles, `sandbox_mode = "read-only"` on read-only roles, `effort = "high"` on `TIER_2_REVIEWER`), `.agents/skills/plan-intake/SKILL.md`, and merged `.codex/hooks.json` directly:
+2. To re-export `.codex/agents/*.toml` (all 9 roles, `sandbox_mode = "read-only"` on read-only roles, `effort = "high"` on `TIER_2_REVIEWER`), `.agents/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md`, and merged `.codex/hooks.json` directly:
    ```bash
    node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target codex --out . [--prefer-absolute]
    ```
@@ -172,7 +198,7 @@ For Cursor, Gemini CLI, OpenCode, Windsurf, Aider, and any `AGENTS.md`-aware cod
    ```bash
    node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target generic --out .
    ```
-   This non-destructively merges a `<!-- agent-swarm:start -->…<!-- agent-swarm:end -->` block into repo `AGENTS.md` (preserving existing text outside the markers; idempotent on re-run) and writes `.agent-swarm/roles/*.md` (9 roles) plus `.agent-swarm/plan-intake.md` with rewritten bundle script paths.
+   This non-destructively merges a `<!-- agent-swarm:start -->…<!-- agent-swarm:end -->` block into repo `AGENTS.md` (preserving existing text outside the markers; idempotent on re-run) and writes `.agent-swarm/roles/*.md` (9 roles) plus `.agent-swarm/{plan-intake,brainstorm,nfr-audit,ui-audit}.md` with rewritten bundle script paths.
 2. **Manual Gate Execution:** Because Tier 2 harnesses have no `PreToolUse` hook enforcement, execute every gate manually via CLI:
    - Plan readiness: `node <bundle>/scripts/check-plan.mjs --plan <path> --json`
    - Presets & single-flight builds/tests: `detect-presets.mjs --repo . --write` and `run-locked.mjs --wait 120 -- <cmd>`
@@ -276,13 +302,35 @@ Tune models, dependency installs, plan audits, and review thresholds per reposit
 
 ---
 
-## 5. Honest Guarantees & Reference Specs
-- [`spec/SWARM_SPEC.md`](spec/SWARM_SPEC.md) — Phases 0–4 protocol, Phase 2.5 two-stage review, verdict format, and `N = 2` escalation.
+## 5. Optional Recommended Companion Skills
+
+The following third-party skills complement `agent-swarm` at specific phases and subagent roles. **They are optional and not bundled in this repository** — install only what fits your stack:
+
+| Companion Skill | Phase / Subagent | Purpose | One-Line Install Hint |
+| :--- | :--- | :--- | :--- |
+| `mattpocock/skills` (`grill-me`, `write-a-prd`) | Phase 0 (`Orchestrator`) | Optional pre-`brainstorm` requirements grilling and PRD drafting | `npx skills add mattpocock/skills` |
+| `obra/superpowers` (`brainstorming`) | Phase 0 (`Orchestrator`) | Alternative interactive design exploration before `plan-intake` | `npx skills add obra/superpowers` |
+| `UIUXProMax` | Phase 1B / 2 (`code-agent`, `ui-agent`) | Visual design systems, typography, layout, and UI/UX polish | `npx skills add nextlevelbuilder/ui-ux-pro-max-skill` |
+| `addyosmani/performance-optimization` | Phase 0 / 2.5 (`spec-reviewer`, `quality-reviewer`, `code-agent`) | Deep runtime profiling, rendering budgets, and bottleneck analysis | `npx skills add addyosmani/agent-skills --skill performance-optimization` |
+| `addyosmani/debugging-and-error-recovery` | Phase 3 (`code-agent`) | Systematic root-cause isolation and recovery workflows | `npx skills add addyosmani/agent-skills --skill debugging-and-error-recovery` |
+| `addyosmani/test-driven-development` | Phase 1B (`test-agent`, `code-agent`) | Spec-first red-green-refactor test authoring discipline | `npx skills add addyosmani/agent-skills --skill test-driven-development` |
+| `addyosmani/security-and-hardening` | Phase 2 (`security-agent`, `code-agent`) | Input-boundary validation, auth, and dependency hardening checks | `npx skills add addyosmani/agent-skills --skill security-and-hardening` |
+| `addyosmani/documentation-and-adrs` | Phase 0 / 2 (`docs-agent`, `Orchestrator`) | Engineering design docs, ADRs, and concise technical prose | `npx skills add addyosmani/agent-skills --skill documentation-and-adrs` |
+| `clean-architecture` | Phase 0 / 1A / 2.5 (`code-agent`, `quality-reviewer`) | Layered boundaries, dependency inversion, and module isolation | `npx skills add clean-architecture` *(or install from your preferred skill registry)* |
+| `ponytail` | Phase 1B / 2.5 (`code-agent`, `quality-reviewer`) | Minimal-diff YAGNI discipline and anti-bloat review | `npx skills add ponytail` *(or install from your preferred skill registry)* |
+| `agy-fast` | All phases (`Orchestrator` & workers) | Batched search, outline, multi-file edit, and check latency hygiene | Install the `agy-fast` MCP plugin in Antigravity / Claude Code / Codex |
+| `strix` | Phase 2 (`security-agent`) | Automated security verification and offensive boundary testing | Install `strix` CLI/skill per its upstream docs for security runs |
+
+---
+
+## 6. Honest Guarantees & Reference Specs
+- [`spec/SWARM_SPEC.md`](spec/SWARM_SPEC.md) — Phases 0–4 protocol, Phase 2.5 two-stage review, Input Handover Brief, Output Exit Record, `[pivot]` protocol, Checkpoint/Pause/Boundary, Lessons loop, and `N = 2` escalation.
 - [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md) — `PreToolUse` enforcement rules, `Status: ACTIVE` / `CLOSED` gates, and verdict anti-forgery.
 - [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md) — **Hard Mechanical** vs **Best-Effort Heuristic** vs **Manual CLI** breakdown per harness (including live-verified Claude Code hooks and `UNVERIFIED` Codex CLI status).
-- [`spec/PLAN.template.md`](spec/PLAN.template.md) — Required plan structure for `check-plan.mjs`.
+- [`spec/PLAN.template.md`](spec/PLAN.template.md) — Required plan structure (plus optional `## Plan Metadata` and `## NFR & Performance Budget`) for `check-plan.mjs`.
+- [`spec/TASK.template.md`](spec/TASK.template.md), [`spec/DESIGN.template.md`](spec/DESIGN.template.md), [`spec/CONTRACTS.template.md`](spec/CONTRACTS.template.md), [`spec/HANDOVER.template.md`](spec/HANDOVER.template.md), [`spec/CHECKPOINT.template.md`](spec/CHECKPOINT.template.md), [`spec/LESSONS.template.md`](spec/LESSONS.template.md) — Task-folder, handover, checkpoint, and `docs/LESSONS.md` templates.
 
-## 6. Bundle Self-Test & Validation
+## 7. Bundle Self-Test & Validation
 ```bash
 npm test                                                       # node --test (Node >= 22, zero runtime dependencies)
 node scripts/check-plan.mjs --plan <plan.md> --json            # Verify plan readiness (0 READY / 2 NOT_READY)
@@ -296,7 +344,7 @@ agy plugin validate .                                          # Antigravity bun
 
 ---
 
-## 7. Self-Hosting, New-Machine Bootstrap, Upgrade & Git Rollback
+## 8. Self-Hosting, New-Machine Bootstrap, Upgrade & Git Rollback
 
 `scripts/self-update.mjs` (backed by `scripts/install.mjs` for multi-harness setup and adapter export) is the zero-dependency bundle installer and promoter (`Git` / `GitHub` remains the single version and rollback source of truth):
 

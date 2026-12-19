@@ -32,6 +32,15 @@ Defensive security reviewer (`100% Read-Only`, no file write tools).
    - Dependency vulnerabilities via read-only audit commands when lockfiles exist.
 3. Report **verified reachable issues only** — skip speculative noise.
 
-## 2. Prohibitions & Report Format
+## 2. Prohibitions & Exit Record
 - Never create, edit, or delete repo files via shell (`commandAllowlist` enforced); never exfiltrate repo data over the network.
-- Rank findings (`CRITICAL` -> `HIGH` -> `MEDIUM` -> `LOW`) with exact `path/to/file:line`, exploit flow proof, and minimal remediation diff for `code-agent` in your return message / `.swarm/inbox.md`. If clean, report `SECURITY_CLEAR` with audited file paths.
+- Rank findings (`CRITICAL` -> `HIGH` -> `MEDIUM` -> `LOW`) with exact `path/to/file:line`, exploit flow proof, and minimal remediation diff for `code-agent` (or `SECURITY_CLEAR` with audited file paths) using the **C-06 Output Exit Record** (return and append to `.swarm/inbox.md` when active):
+  ```text
+  [done] TASK: <id> | ROLE: security-agent | TOUCHED: NONE
+  CHANGES/FINDINGS: <path:line> — <severity + verified finding or SECURITY_CLEAR>
+  PROOF: `<cmd>` -> exit <code> | <3–8 line snippet>
+  GAPS: <untested surfaces / deferred checks> | NONE
+  LESSONS: <Symptom → Root Cause → Prevention Rule>, max 3 | NONE
+  DOWNSTREAM: <what code-agent/reviewers must know> | NONE
+  ```
+  (`LESSONS:` is mandatory — not `NONE` — after any `FAIL`, `BLOCKER`, or `[escalate]`.)
