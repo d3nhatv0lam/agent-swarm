@@ -1,0 +1,56 @@
+# Refactor Notes — friction log for the post-v2.2 refactor
+
+> Collected during v2.2 Plans 01–02 (2026-12-18 → 2026-12-19, hybrid Claude Code orchestrator + agy workers).
+> Purpose: one place for business-logic bugs, annoyances, and gates that are too rigid or unreasonable.
+> Do NOT fix these piecemeal inside Plans 04/03 unless already in their AC — revisit all of them in one refactor after v2.2 closes.
+> Legend: **[covered: Plan 0X AC-n]** = already scheduled; otherwise open.
+
+## A. Gates that are too rigid / unreasonable
+
+1. **Orchestrator cannot edit task-folder docs while ACTIVE.** Law #1 limits orchestrator OWNS to `.swarm/**`, and no lane owns `docs/tasks/<id>/{TASK.md,contracts.md}`. A human-approved contract `[pivot]` (C-01 regex) had to be applied by the user via a `!` command. TASK.md status updates must wait for the boundary commit. → Give the orchestrator OWNS on its own task folder's TASK.md/contracts.md/handovers (or a `pivot` write path), and exclude TASK.md from the review fingerprint.
+2. **Review fingerprint covers docs/planning files.** Any doc touch after review marks verdicts STALE, which forces awkward ordering (security fix → wait → human doc edit → only then reviews). → Fingerprint only Scope/Lanes files plus the plan, or let the orchestrator's bookkeeping files be excluded.
+3. **Law #5 blocks push/merge even when the human explicitly asks, in every state.** **[covered: Plan 04 AC-2 — idle-only `AGENT_SWARM_ALLOW_PUBLISH=1`]**, but still impossible while ACTIVE. Reconsider a per-command human confirmation instead of a hard block.
+4. **Root session is hard-locked to a role.** Small ad-hoc tasks become impossible while a run is ACTIVE. **[partially covered: Plan 03 paused-run AC]** → Consider a lightweight "side task" mode.
+5. **Reviewer `commandAllowlist` is too narrow.**
+   - spec-reviewer cannot run `npm test`, `node --test`, `check-task`, or `check-close --json`.
+   - quality-reviewer cannot use `grep`, `git grep`, or `cat`.
+   - security-agent cannot run `node`, so it does static analysis only.
+   - No reviewer can validate its own verdict file. All of them fall back to the orchestrator's evidence, which weakens independence.
+   → Allowlist read-only search, `node --test <file>`, and `check-close --json` / `--fingerprint` for reviewers.
+6. **security-agent has no write tool**, but the protocol says every worker appends its Exit Record to `.swarm/inbox.md`. The orchestrator has to append on its behalf. → Allow inbox append for read-only roles, or say the orchestrator relays it.
+7. **Verdict-file strictness.** A harmless extra `Notes` section made `quality.md` INVALID and forced a rewrite. → Ignore unknown trailing sections, or warn instead of invalidating.
+8. **Contract 8 "exhaustive" list of allowed test edits.** Workers renamed test titles and added stronger asserts, which got flagged. INV-01 also kept a known-red test (`normalize.test.mjs:24`) red across 3 plans because fixing it is an existing-test edit. → Allow strengthening edits and baseline-red fixes with a pivot entry, not a new plan.
+9. **Bootstrap gap (Contract 9).** A run that introduces a new verdict format cannot use it. The installed bundle lags the repo until self-update, so the two `check-close` versions disagree (installed: CLOSE_OK, repo: INVALID). → Have the close gate prefer the repo's own scripts when the repo *is* the bundle, or version the verdict format.
+10. **Plan Size Guard (> 10 AC)** was overridden for Plan 02 (14 AC). Either raise the limit for disjoint lanes or make it advisory.
+11. **Byte-exact pinned strings everywhere** (contracts + AC + tests) make every wording change a 3-file edit and the tests brittle. → Pin error *codes* and keep human messages free-form.
+
+## B. Business-logic bugs / design defects
+
+1. **C-01 task-id regex forbade `.`.** The live folder `2026-12-18-agent-swarm-v2.2` failed its own validator. Found only at runtime; the Phase-0 audit cannot execute code. Fixed by a `[pivot]` in Plan 02. → Phase-0 should dry-run new validators against the live task folder.
+2. **UI gate reads only `swarm.config.json` `uiGlobs`**, while `SWARM_SPEC.md:14` and `agents/ui-agent.md` say "active preset `uiGlobs`". A repo whose preset was never written to the config gets no UI gate (fail-open by omission).
+3. **`check-task` cycle detection** can miss a second cycle through an already-finished node (`check-task.mjs:118`), even though AC-9 wants one string per distinct cycle.
+4. **`check-task` silently drops duplicate plan rows** (first row wins, nothing in `missing[]`, `check-task.mjs:313`).
+5. **`planId` is derived in two different ways.** `check-plan.mjs:104` uses `basename` (case-sensitive, no realpath), while `inspectPlanFile` uses the realpath and `/\.md$/i`. The CLI and the hook can disagree on self-dependency.
+6. **`listChangedPaths` lacked `--no-renames`.** Renaming a UI file hid it from the UI gate. Fixed in Plan 02. → Audit every `git diff --name-only` for the same issue.
+7. **Text-matching guards fire on quoted or heredoc mentions** of push or installer-script names. **[covered: Plan 04 AC-1]**
+8. **`haystack.includes(".swarm/checkpoint.md")`-style matching** over-blocks any shell command that merely mentions a state file.
+9. **No size caps** on `swarm.config.json` / TASK.md / plan reads, and `globToRegExp` can backtrack on pathological globs. Low risk (author-controlled), but worth a cap.
+
+## C. Operational annoyances (DX)
+
+1. **agy workers cannot run a shell.** Every Exit Record says "tests not run"; the orchestrator runs all `node --check` / `npm test` and does the failure-routing round trips.
+2. **agy headless auto-denies permission prompts.** One worker died on a `read_file`; the fix was `permissions.allow: ["read_file"]` in `~/.gemini/antigravity-cli/settings.json`. `--dangerously-skip-permissions` is blocked by Claude auto mode. `-p` must be the last flag.
+3. **The hook's `rtk` command rewriting** surfaced a "reissue" message inside subagents, which they (correctly) refused to follow. This is noise.
+4. **Archiving a run** (`.swarm/` → `.swarm/runs/...`) and editing `.hook-sessions.json` need a human `!` command. **[covered: Plan 03 archive-run.mjs]**
+5. **Self-update needs approval after every plan**, and until it runs the installed hooks enforce stale rules.
+6. **TC-14 live test** couples `npm test` to planning docs that change at every boundary.
+7. **While ACTIVE, the orchestrator cannot write the harness's own memory/config files outside the repo** (e.g. Claude Code `~/.claude/projects/.../memory/`); the native Write tool is denied by Law #1. Shell appends outside the repo are NOT denied, which is inconsistent: either a gap or an over-block. → Decide one policy; allow-list harness memory dirs.
+8. **Worker briefs repeat a lot of boilerplate** (no-shell rule, read-only-in-repo rule, Exit Record template). → Template them in the bundle.
+
+## D. Code debt to clean up
+
+1. `loadSingleAgent` is duplicated verbatim in `check-plan.mjs:53` and `check-task.mjs:163`.
+2. The C-09 `uiGlobs` normalization and `requireUiReview` opt-out live in both `checkClose` (review.mjs:1015) and `isUiReviewRequired` (review.mjs:977).
+3. Two v2.1 parse messages were reworded (review.mjs:132, :191) outside the TC-04 list. Decide on one message catalog.
+4. 7 AC-9 pinned `missing[]` strings are implemented but not asserted by any test (`tests/check-task.test.mjs`).
+5. The INCONCLUSIVE close reason is asserted by prefix only; its `(<reason>)` suffix is not checked.
