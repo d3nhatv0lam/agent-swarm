@@ -29,7 +29,7 @@ function tempOut(t) {
   return dir;
 }
 
-test("claude: exports all 9 agents from models.json and maps invoke_subagent -> Task", (t) => {
+test("claude: exports all 9 agents from models.json and maps invoke_subagent -> Agent", (t) => {
   const outDir = tempOut(t);
   const res = exportAdapters({ target: "claude", outDir });
   const files = fs.readdirSync(res.agentsDir).sort();
@@ -50,9 +50,9 @@ test("claude: exports all 9 agents from models.json and maps invoke_subagent -> 
   const sec = fs.readFileSync(path.join(res.agentsDir, "security-agent.md"), "utf8");
   const exec = fs.readFileSync(path.join(res.agentsDir, "fast-executor.md"), "utf8");
 
-  assert.match(orch, /^name: orchestrator\n^description: .+\n^model: opus\n^tools: Read, Glob, Grep, Edit, Write, Bash, Task$/m);
+  assert.match(orch, /^name: orchestrator\n^description: .+\n^model: opus\n^tools: Read, Glob, Grep, Edit, Write, Bash, Agent$/m);
   assert.doesNotMatch(orch, /\binvoke_subagent\b/);
-  assert.match(ui, /^tools: Read, Glob, Grep, Bash, Task$/m);
+  assert.match(ui, /^tools: Read, Glob, Grep, Bash, Agent$/m);
   assert.doesNotMatch(sec, /\bEdit\b|\bWrite\b/);
   assert.match(exec, /^model: haiku$/m);
 });
@@ -159,7 +159,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
     "# Layer 2.6 — Spec Compliance Reviewer (`TIER_2_REVIEWER` · Read-Only)"
   ].join("\n");
   assert.ok(specMd.startsWith(expectedSpecHeader), `spec-reviewer.md snapshot mismatch:\n${specMd.slice(0, 400)}`);
-  assert.doesNotMatch(specMd, /^tools:.*\b(?:Edit|Task)\b/m);
+  assert.doesNotMatch(specMd, /^tools:.*\b(?:Edit|Agent|Task)\b/m);
   assert.match(specMd, /check-close\.mjs --fingerprint/);
 
   const expectedQualHeader = [
@@ -173,7 +173,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
     "# Layer 2.7 — Code Quality Reviewer (`TIER_2_REVIEWER` · Read-Only)"
   ].join("\n");
   assert.ok(qualMd.startsWith(expectedQualHeader), `quality-reviewer.md snapshot mismatch:\n${qualMd.slice(0, 400)}`);
-  assert.doesNotMatch(qualMd, /^tools:.*\b(?:Edit|Task)\b/m);
+  assert.doesNotMatch(qualMd, /^tools:.*\b(?:Edit|Agent|Task)\b/m);
   assert.match(qualMd, /check-close\.mjs --fingerprint/);
   assert.match(codeMd, /^model: sonnet$/m);
 

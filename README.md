@@ -156,13 +156,13 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
 - **Enforced Mode (Default):** Ask the main agent to execute a plan using `agent-swarm` subagents (`invoke_subagent`). `PreToolUse` hooks (`scripts/hook-agy.mjs`) and `agents/*.md` tool allowlists fire mechanically inside every worker and reviewer conversation. Use `brainstorm` for Epic/MVP discovery and `plan-intake` for plan generation.
 - **Trusted Mode (`/swarm`, Optional):** Invoke `/swarm Execute docs/plans/<task>.md` when you want the live Swarm UI board and per-worker model pins (`TIER_2_REVIEWER` uses a distinct `swarmPin` in `models.json`). **Important:** Antigravity does not fire plugin hooks inside `/swarm` worker turns; Coordinator `SHARED_MEMORY.md` gates, `run-locked.mjs`, `check-plan.mjs`, `check-close.mjs`, and Orchestrator Phase-4 `git diff` audits remain active.
 
-### Tier 1 — Claude Code (**`UNVERIFIED`** on live host)
-> **Status:** Unit-tested & doc-contract tested (`tests/fixtures/claude/doc-sourced-contracts.json`), **live host payload `UNVERIFIED`** pending third-party capture.
+### Tier 1 — Claude Code (hooks **VERIFIED** on live host)
+> **Status:** Hook payloads and `PreToolUse` denials **VERIFIED live** on Claude Code CLI 2.1.353 (2026-12-19; `tests/fixtures/claude/live-probe-2026-12-19.jsonl`, `tests/claude-contract.test.mjs`), including inside subagents. A full multi-agent swarm pilot on Claude Code is still pending.
 
 1. Run `npx github:d3nhatv0lam/agent-swarm --local --harness claude -y` (or `-g --harness claude -y` for global `~/.agents/plugins/agent-swarm` + `~/.claude/` with absolute POSIX bundle paths via `preferAbsolute: true`).
    For per-repository setups, add one reference line to `CLAUDE.md` (or root `AGENTS.md`):
    `For multi-agent swarm runs, read and follow .agents/plugins/agent-swarm/rules/AGENTS.md.`
-2. To re-export `.claude/agents/*.md` (all 9 roles including `spec-reviewer` and `quality-reviewer`, `invoke_subagent → Task`), `.claude/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md`, and the merged `PreToolUse` entry in `.claude/settings.json` directly from an installed bundle:
+2. To re-export `.claude/agents/*.md` (all 9 roles including `spec-reviewer` and `quality-reviewer`, `invoke_subagent → Agent`), `.claude/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md`, and the merged `PreToolUse` entry in `.claude/settings.json` directly from an installed bundle:
    ```bash
    node .agents/plugins/agent-swarm/scripts/sync-adapters.mjs --target claude --out . [--prefer-absolute]
    ```
@@ -326,7 +326,7 @@ The following third-party skills complement `agent-swarm` at specific phases and
 ## 6. Honest Guarantees & Reference Specs
 - [`spec/SWARM_SPEC.md`](spec/SWARM_SPEC.md) — Phases 0–4 protocol, Phase 2.5 two-stage review, Input Handover Brief, Output Exit Record, `[pivot]` protocol, Checkpoint/Pause/Boundary, Lessons loop, and `N = 2` escalation.
 - [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md) — `PreToolUse` enforcement rules, `Status: ACTIVE` / `CLOSED` gates, and verdict anti-forgery.
-- [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md) — **Hard Mechanical** vs **Best-Effort Heuristic** vs **Manual CLI** breakdown per harness (including `UNVERIFIED` status for Claude Code and Codex CLI).
+- [`spec/HARNESS_MATRIX.md`](spec/HARNESS_MATRIX.md) — **Hard Mechanical** vs **Best-Effort Heuristic** vs **Manual CLI** breakdown per harness (including live-verified Claude Code hooks and `UNVERIFIED` Codex CLI status).
 - [`spec/PLAN.template.md`](spec/PLAN.template.md) — Required plan structure (plus optional `## Plan Metadata` and `## NFR & Performance Budget`) for `check-plan.mjs`.
 - [`spec/TASK.template.md`](spec/TASK.template.md), [`spec/DESIGN.template.md`](spec/DESIGN.template.md), [`spec/CONTRACTS.template.md`](spec/CONTRACTS.template.md), [`spec/HANDOVER.template.md`](spec/HANDOVER.template.md), [`spec/CHECKPOINT.template.md`](spec/CHECKPOINT.template.md), [`spec/LESSONS.template.md`](spec/LESSONS.template.md) — Task-folder, handover, checkpoint, and `docs/LESSONS.md` templates.
 
