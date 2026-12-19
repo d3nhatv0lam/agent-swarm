@@ -19,7 +19,7 @@ const CLAUDE_TOOL_MAP = {
   write_file: ["Write"],
   run_command: ["Bash"],
   search_web: ["WebSearch"],
-  invoke_subagent: ["Task"]
+  invoke_subagent: ["Agent"]
 };
 
 const SLOW_REASONING_MODEL_REGEX = /\b(reasoner|r1|thinking|qwq)\b/i;
@@ -312,7 +312,7 @@ export function exportAdapters({
     for (const agent of agents) {
       const claudeModel = resolveHarnessModel(modelsCfg, swarmCfg, agent, "claude", { onWarn: warn }) || "sonnet";
       const mappedTools = [...new Set(agent.tools.flatMap((t) => CLAUDE_TOOL_MAP[t] ?? []))];
-      const body = agent.body.replace(/\binvoke_subagent\b/g, "Task");
+      const body = agent.body.replace(/\binvoke_subagent\b/g, "Agent");
       const lines = ["---", `name: ${agent.name}`, `description: ${JSON.stringify(agent.description)}`, `model: ${claudeModel}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
       fs.writeFileSync(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), "utf8");
     }
