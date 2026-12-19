@@ -15,7 +15,8 @@ Unified entrypoint for running `agent-swarm` in **Enforced Mode** (`invoke_subag
    - Run **Stage 1 (Structural Gate)** via `node <bundle>/scripts/check-plan.mjs --plan <repo-relative-plan> --json`. If exit `2` (`PLAN_NOT_READY`), fix gaps via `plan-intake` until exit `0` (`READY`).
    - Run **Stage 2 (Semantic `[plan-audit]`)** via `spec-reviewer` (`TIER_2_REVIEWER`) for multi-agent plans (`!suggestSingleAgent`), auditing the 6 edge-case groups and Anti-False-Green NFR verification layers. When `plan.requireAudit: true`, `spec-reviewer` writes `.swarm/reviews/plan.md` (`Verdict: PASS`, `Reviewed-Plan: sha256:<hex>` from `check-plan.mjs --plan <path> --fingerprint`) before `Status: ACTIVE` (**never** writing `.swarm/reviews/spec.md` in Phase 0).
 3. **Task folder path** (`docs/tasks/<task-id>/`):
-   - Read `TASK.md` and `contracts.md` (if present), pick the next `READY` plan in `## Plans` whose `Depends-On` plans are all `CLOSED`, and run the Two-Stage Plan Gate above on that plan.
+   - Run `node <bundle>/scripts/check-task.mjs --task <repo-relative-task-folder> --json` (exit `0` OK, `2` `TASK_NOT_READY`, `1` usage/unreadable).
+   - Read `TASK.md` and `contracts.md` (if present), pick the next `READY` plan in `## Plans` whose `Depends-On` plans are all `CLOSED` (`nextRunnable`), and run the Two-Stage Plan Gate above on that plan.
 4. **Raw feature request or goal (no plan yet):**
    - For Epic/MVP or ambiguous architectural work, run `skills/brainstorm/SKILL.md` first (`design.md` + `TASK.md` `DRAFT`), obtain user approval, then run `skills/plan-intake/SKILL.md` (`contracts.md` + `plans/NN-*.md`).
    - For smaller, clear goals, run `skills/plan-intake/SKILL.md` directly to produce a `READY` plan and present it for approval before Phase 0.
@@ -33,9 +34,10 @@ Follow `agents/orchestrator.md` and `spec/SWARM_SPEC.md` strictly as Layer-1 Orc
 3. **Checkpoint, Exit Records & Mid-Run Pause:** Update `.swarm/CHECKPOINT.md` at every phase transition and collect C-06 `LESSONS:` into `.swarm/lessons.draft.md`. Before `/compact` or at ~150k tokens, write `.swarm/handovers/<plan-id>-pause.md` and set `Run-State: PAUSED_HANDOFF` in `.swarm/CHECKPOINT.md`.
 4. **Phase 2 (Single-Flight, Composable Audits & Pre-Review Docs):** Wrap heavy commands (`fast-executor`, `test-agent`) in `node <bundle>/scripts/run-locked.mjs --wait 120 -- <cmd>`, run parallel read-only `security-agent` / `ui-agent` audits (`ui-agent` activates `skills/ui-audit/SKILL.md` on `uiGlobs`), and run conditional `docs-agent` **before** Phase 2.5 reviews.
 5. **Phase 2.5 (Independent Two-Stage Review) & Phase 3 (`[pivot]`):**
-   - Run `spec-reviewer` (`TIER_2_REVIEWER`) first to write `.swarm/reviews/spec.md` (`PASS` or `FAIL`, with `Reviewed-Diff: sha256:<hex>` from `node <bundle>/scripts/check-close.mjs --repo . --fingerprint`).
-   - Once `spec = PASS`, run `quality-reviewer` (`TIER_2_REVIEWER`, activating `skills/nfr-audit/SKILL.md` on hot paths / C-04) to write `.swarm/reviews/quality.md` (`PASS`, `FAIL`, or threshold-verified `SKIPPED`).
-   - Route `Critical`/`Important` failures to Phase 3 (`N = 2`, Systematic Debugging + Receiving Code Review); apply **C-07 `[pivot]`** at the 4 pivot points (`escalate-N2`, `NEED_SPINE_EDIT`, `change-request`, `phase-transition`), refreshing docs and review fingerprints afterward.
+   - Run `spec-reviewer` (`TIER_2_REVIEWER`) first to write `.swarm/reviews/spec.md` (`PASS`, `FAIL`, or `INCONCLUSIVE`, with `Evidence:` for `PASS` and `Reviewed-Diff: sha256:<hex>` from `node <bundle>/scripts/check-close.mjs --repo . --fingerprint`).
+   - Once `spec = PASS`, run `quality-reviewer` (`TIER_2_REVIEWER`, activating `skills/nfr-audit/SKILL.md` on hot paths / C-04) to write `.swarm/reviews/quality.md` (`PASS`, `FAIL`, `INCONCLUSIVE`, or threshold-verified `SKIPPED`).
+   - When UI review is required (C-09), `ui-agent` writes `.swarm/reviews/ui.md` (`PASS`, `FAIL`, `INCONCLUSIVE`, or `SKIPPED` only when not required) with `Evidence:` (artifacts, measured latencies).
+   - Route `Critical`/`Important` failures or `INCONCLUSIVE` to Phase 3 (`N = 2`, Systematic Debugging + Receiving Code Review); apply **C-07 `[pivot]`** at the 4 pivot points (`escalate-N2`, `NEED_SPINE_EDIT`, `change-request`, `phase-transition`), refreshing docs and review fingerprints afterward.
 
 ## 4. Phase 4 — Final Audit, Close Gate, Boundary Protocol, Lessons Loop & Law #5
 1. Audit `git status --short` and `git diff <baseCommit>` for lane boundaries and **0 deleted/weakened test assertions**, and re-run the proof test command via `run-locked.mjs`.

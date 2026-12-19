@@ -7,6 +7,12 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { globToRegExp, matchesAny, toPosix } from "./glob.mjs";
+import {
+  HOOK_MANAGED_STATE_FILES,
+  ORCHESTRATOR_STATE_DIRS,
+  ORCHESTRATOR_STATE_FILES,
+  REVIEW_ROLE_OWNERS
+} from "./lanes.mjs";
 
 /** Computes deterministic `sha256:<64-hex>` over UTF-8 LF-normalized plan text. */
 export function computePlanFingerprint(planText) {
@@ -96,14 +102,25 @@ function countScopeFiles(lines) {
   return contentLines(lines).filter((l) => LIST_RE.test(l) && !NONE_RE.test(l.match(LIST_RE)[1].trim())).length;
 }
 
+export const TASK_ID_RE = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9.-]{0,63}$/;
+export const PLAN_ID_RE = /^\d{2}-[a-z0-9][a-z0-9-]{0,63}$/;
+const PARALLEL_GROUP_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const INVARIANT_RE = /^INV-\d{2,3}$/;
+const PLAN_METADATA_HEADING_RE = /^plan\s+metadata$/i;
+const METADATA_KV_RE = /^\s*(?:[-*+]\s+)?\**([A-Za-z][A-Za-z-]*)\**\s*:\**\s*(.*?)\s*$/;
+const METADATA_KEYS = Object.freeze({
+  "task-folder": "Task-Folder",
+  "depends-on": "Depends-On",
+  "parallel-group": "Parallel-Group",
+  "inherited-invariants": "Inherited-Invariants"
+});
+
 const LANE_SENTINEL_RE = /^(?:read_only|readonly|none|n\/a|-)$/i;
 const CANONICAL_ROLE_RE = /^(?:orchestrator|.+(?:-agent|-reviewer))$/;
 const ORCHESTRATOR_STATE_PATHS = new Set([
-  ".swarm/shared_memory.md",
-  ".swarm/roles.json",
-  ".swarm/swarm.config.json",
+  ...ORCHESTRATOR_STATE_FILES,
   ".swarm/state.json",
-  ".swarm/.hook-sessions.json"
+  ...HOOK_MANAGED_STATE_FILES
 ]);
 const OWNS_OVERRIDE_RE = /\b(?:roles\.json|owns\s+override|override\s+owns)\b/i;
 const PAREN_LANE_RE = /\([^)]*\blane(?:\s*:\s*|\s+)([a-z0-9][a-z0-9_-]*)\b[^)]*\)/i;
@@ -340,26 +357,29 @@ export function validateScopeLanes(lines, roles) {
         continue;
       }
 
+      const matchesStateDir = ORCHESTRATOR_STATE_DIRS.some((dir) => {
+        const bare = dir.slice(0, -1).toLowerCase();
+        return key === bare || key.startsWith(dir.toLowerCase()) || globsOverlap(p, `${bare}/**`);
+      });
       const matchesStatePath =
         roleName !== "orchestrator" &&
         (key === ".swarm" ||
           ORCHESTRATOR_STATE_PATHS.has(key) ||
+          matchesStateDir ||
           [...ORCHESTRATOR_STATE_PATHS].some((sp) => matchesAny(sp, [p], { caseInsensitive: true })));
       if (matchesStatePath) {
         issues.push(`lane conflict: "${p}" is an Orchestrator-only state file (cannot assign to ${roleName})`);
         continue;
       }
 
+      const reviewPaths = Object.keys(REVIEW_ROLE_OWNERS);
       const isExplicitReviewPath = key === ".swarm/reviews" || key.startsWith(".swarm/reviews/");
       const matchesVerdictGlob =
         roleName !== "orchestrator" &&
-        (matchesAny(".swarm/reviews/spec.md", [p], { caseInsensitive: true }) ||
-          matchesAny(".swarm/reviews/quality.md", [p], { caseInsensitive: true }) ||
-          matchesAny(".swarm/reviews/plan.md", [p], { caseInsensitive: true }));
+        reviewPaths.some((rp) => matchesAny(rp, [p], { caseInsensitive: true }));
       if (isExplicitReviewPath || matchesVerdictGlob) {
-        const matchesReviewer =
-          (roleName === "spec-reviewer" && (key === ".swarm/reviews/spec.md" || key === ".swarm/reviews/plan.md")) ||
-          (roleName === "quality-reviewer" && key === ".swarm/reviews/quality.md");
+        const expectedOwner = REVIEW_ROLE_OWNERS[key] ?? null;
+        const matchesReviewer = expectedOwner !== null && roleName === expectedOwner;
         if (!matchesReviewer) {
           issues.push(`lane conflict: review path "${p}" is locked to its matching reviewer role`);
           continue;
@@ -387,11 +407,206 @@ export function validateScopeLanes(lines, roles) {
   return issues;
 }
 
+function parseBacktickList(rawValue, { fieldName, itemRe, label }) {
+  const trimmed = rawValue.trim();
+  if (/^`?none`?$/i.test(trimmed)) return { items: [], errors: [] };
+  if (!trimmed) return { items: [], errors: [`empty ${fieldName} value`] };
+  const items = [];
+  const errors = [];
+  for (const rawPart of trimmed.split(",")) {
+    const part = rawPart.trim();
+    if (!part) {
+      errors.push(`empty item in ${fieldName}`);
+      continue;
+    }
+    const bt = part.match(/^`([^`]+)`$/);
+    if (!bt) {
+      errors.push(`invalid ${fieldName} ${label} "${part}" (expected backticked value)`);
+      continue;
+    }
+    const val = bt[1].trim();
+    if (!itemRe.test(val)) {
+      errors.push(`invalid ${fieldName} ${label} "${val}"`);
+      continue;
+    }
+    items.push(val);
+  }
+  return { items, errors };
+}
+
+/**
+ * Parses the optional C-03 `## Plan Metadata` section.
+ * Self-dependency in `Depends-On` is checked only when `planId` is non-null.
+ * @returns {{ present: boolean, taskFolder: string|null, dependsOn: string[], parallelGroup: string|null, inheritedInvariants: string[], errors: string[] }}
+ */
+export function parsePlanMetadata(text, { planId = null } = {}) {
+  const blocks = splitSections(text).filter((b) => PLAN_METADATA_HEADING_RE.test(b.heading));
+  if (blocks.length === 0) {
+    return {
+      present: false,
+      taskFolder: null,
+      dependsOn: [],
+      parallelGroup: null,
+      inheritedInvariants: [],
+      errors: []
+    };
+  }
+
+  let taskFolder = null;
+  let dependsOn = [];
+  let parallelGroup = null;
+  let inheritedInvariants = [];
+  const errors = [];
+  const seenKeys = new Set();
+  let fence = null;
+
+  for (const line of blocks.flatMap((b) => b.lines)) {
+    const f = line.match(/^\s*(```|~~~)/);
+    if (f) {
+      fence = fence === f[1] ? null : fence ?? f[1];
+      continue;
+    }
+    if (fence) continue;
+    const trimmed = line.trim();
+    if (!trimmed || /^>/.test(trimmed) || /^<!--.*-->$/.test(trimmed)) continue;
+
+    const kv = trimmed.match(METADATA_KV_RE);
+    if (!kv) {
+      errors.push(`unexpected line "${trimmed}"`);
+      continue;
+    }
+    const rawKey = kv[1];
+    const rawVal = kv[2].trim();
+    const canonicalKey = METADATA_KEYS[rawKey.toLowerCase()];
+    if (!canonicalKey) {
+      errors.push(`unknown key "${rawKey}"`);
+      continue;
+    }
+    if (seenKeys.has(canonicalKey)) {
+      errors.push(`duplicate key "${canonicalKey}"`);
+      continue;
+    }
+    seenKeys.add(canonicalKey);
+
+    if (canonicalKey === "Task-Folder") {
+      const bt = rawVal.match(/^`([^`]+)`$/);
+      if (!bt) {
+        errors.push(`invalid Task-Folder "${rawVal}" (expected one backticked path)`);
+        continue;
+      }
+      const val = bt[1].trim();
+      const norm = toPosix(val).replace(/^\.\//, "").replace(/\/+$/, "");
+      const escapes =
+        !norm ||
+        norm === "." ||
+        norm === ".." ||
+        norm.startsWith("../") ||
+        norm.includes("/../") ||
+        norm.endsWith("/..") ||
+        norm.startsWith("/") ||
+        /^[a-z]:/i.test(norm);
+      const lastSeg = escapes ? "" : path.posix.basename(norm);
+      if (escapes || !TASK_ID_RE.test(lastSeg)) {
+        errors.push(`invalid Task-Folder "${val}"`);
+        continue;
+      }
+      taskFolder = val;
+    } else if (canonicalKey === "Depends-On") {
+      const parsed = parseBacktickList(rawVal, {
+        fieldName: "Depends-On",
+        itemRe: PLAN_ID_RE,
+        label: "plan id"
+      });
+      errors.push(...parsed.errors);
+      dependsOn = parsed.items;
+      if (planId !== null) {
+        for (const dep of dependsOn) {
+          if (dep === planId) {
+            errors.push(`self-dependency "${dep}" in Depends-On`);
+          }
+        }
+      }
+    } else if (canonicalKey === "Parallel-Group") {
+      if (/^`?none`?$/i.test(rawVal)) {
+        parallelGroup = null;
+      } else {
+        const bt = rawVal.match(/^`([^`]+)`$/);
+        const val = bt ? bt[1].trim() : rawVal;
+        if (!bt || !PARALLEL_GROUP_RE.test(val)) {
+          errors.push(`invalid Parallel-Group "${val}"`);
+        } else {
+          parallelGroup = val;
+        }
+      }
+    } else if (canonicalKey === "Inherited-Invariants") {
+      const parsed = parseBacktickList(rawVal, {
+        fieldName: "Inherited-Invariants",
+        itemRe: INVARIANT_RE,
+        label: "id"
+      });
+      errors.push(...parsed.errors);
+      inheritedInvariants = parsed.items;
+    }
+  }
+
+  return {
+    present: true,
+    taskFolder,
+    dependsOn,
+    parallelGroup,
+    inheritedInvariants,
+    errors
+  };
+}
+
+/** Extracts normalized repo-relative paths/globs claimed in a `## Scope / Lanes` block. */
+export function extractScopePaths(lines) {
+  if (!Array.isArray(lines)) return [];
+  const seen = new Set();
+  const out = [];
+  let fence = null;
+  for (const line of lines) {
+    const f = line.match(/^\s*(```|~~~)/);
+    if (f) {
+      fence = fence === f[1] ? null : fence ?? f[1];
+      continue;
+    }
+    if (fence || isPlaceholder(line)) continue;
+    const bullet = line.match(LIST_RE);
+    if (!bullet) continue;
+    const pair = splitLaneAssignment(bullet[1]);
+    if (pair) {
+      const rm = pair.rhs.match(/^`?(@?[a-z][a-z0-9-]*)`?(?=$|[\s,;(])/i);
+      if (rm && LANE_SENTINEL_RE.test(rm[1].replace(/^@/, ""))) continue;
+    }
+    const source = pair ? pair.lhs : bullet[1];
+    const rawTokens = [...source.matchAll(PATH_TOKEN_RE)].map((m) => m[1].trim());
+    const paths = rawTokens
+      .filter((t) => t && !LANE_SENTINEL_RE.test(t) && !/^<.*>$/.test(t) && (pair || /[/\\*.]/.test(t)))
+      .flatMap(expandSimpleBraces)
+      .map((t) => {
+        const norm = path.posix.normalize(toPosix(t).replace(/\/+/g, "/"));
+        if (norm === "./") return ".";
+        const stripped = norm.replace(/^\.\//, "").replace(/\/+$/, "");
+        return stripped || (norm.startsWith("/") ? "/" : ".");
+      })
+      .filter(Boolean);
+    for (const p of paths) {
+      const key = p.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(p);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * @returns {{ ready, missing: string[], criteria, scopeFiles, openQuestions, suggestSingleAgent }}
  * `missing` holds human-readable reasons (absent section, empty section, no checkboxes, open questions).
  */
-export function analyzePlan(text, { singleAgent = DEFAULT_SINGLE_AGENT, roles = null } = {}) {
+export function analyzePlan(text, { singleAgent = DEFAULT_SINGLE_AGENT, roles = null, planId = null } = {}) {
   const blocks = splitSections(text);
   const found = {};
   for (const s of SECTIONS) {
@@ -416,6 +631,11 @@ export function analyzePlan(text, { singleAgent = DEFAULT_SINGLE_AGENT, roles = 
   const openQuestions = found.openQuestions ? countOpenQuestions(found.openQuestions) : 0;
   if (openQuestions > 0) {
     missing.push(`Open Questions not resolved (${openQuestions})`);
+  }
+
+  const metadata = parsePlanMetadata(text, { planId });
+  for (const err of metadata.errors) {
+    missing.push(`plan metadata: ${err}`);
   }
 
   if (found.scope && roles) {

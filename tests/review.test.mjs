@@ -25,6 +25,8 @@ const specPassFor = (fp = SAMPLE_FP) => `# Review: spec
 Verdict: PASS
 Findings:
 - None.
+Evidence:
+- \`node --test\` -> exit 0 (all criteria verified)
 Reviewed-Diff: ${fp}
 `;
 
@@ -32,6 +34,8 @@ const qualityPassFor = (fp = SAMPLE_FP) => `# Review: quality
 Verdict: PASS
 Findings:
 - [Minor] src/app.mjs:10 — small naming nit
+Evidence:
+- \`git diff --stat\` -> exit 0 (reviewed all changed lines)
 Reviewed-Diff: ${fp}
 `;
 
@@ -117,7 +121,7 @@ test("parseVerdict accepts valid PASS, FAIL, and quality SKIPPED verdicts with s
 
   const upperFp = `SHA256:${"ABCDEF0123456789".repeat(4)}`;
   const qp = parseVerdict(
-    `# Review: quality\r\nVerdict: PASS\r\nReason: Clean diff.\r\nFindings:\r\n- [Minor] scripts/check-close.mjs:10-20 - nit on -1 exit\r\nReviewed-Diff: \`${upperFp}\`\r\n`,
+    `# Review: quality\r\nVerdict: PASS\r\nReason: Clean diff.\r\nFindings:\r\n- [Minor] scripts/check-close.mjs:10-20 - nit on -1 exit\r\nEvidence:\r\n- scripts/check-close.mjs:10-20 — checked exit code\r\nReviewed-Diff: \`${upperFp}\`\r\n`,
     "quality"
   );
   assert.equal(qp.valid, true);
@@ -577,12 +581,14 @@ test("check-close CLI exit codes (0 CLOSE_OK, 2 CLOSE_BLOCKED, 1 usage), --finge
   const okJson = runCli(["--repo", root, "--json"]);
   assert.equal(okJson.status, 0);
   const parsed = JSON.parse(okJson.stdout);
-  assert.deepEqual(Object.keys(parsed).sort(), ["ok", "quality", "qualityRequired", "reasons", "spec"]);
+  assert.deepEqual(Object.keys(parsed).sort(), ["ok", "quality", "qualityRequired", "reasons", "spec", "ui", "uiRequired"]);
   assert.deepEqual(parsed, {
     ok: true,
     spec: "PASS",
     quality: "SKIPPED",
     qualityRequired: false,
+    ui: null,
+    uiRequired: false,
     reasons: []
   });
 
@@ -621,7 +627,7 @@ test("repro (2.5 / E14): stale verdicts from a previous run + a new 200-line com
 
   writeFiles(root, {
     ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`,
-    ".swarm/reviews/spec.md": `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${staleFp}\n`,
+    ".swarm/reviews/spec.md": `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nEvidence:\n- \`npm test\` -> exit 0 (previous run)\nReviewed-Diff: ${staleFp}\n`,
     ".swarm/reviews/quality.md": `# Review: quality\nVerdict: SKIPPED\nReason: 4 changed lines in 1 file (< 30 lines and <= 2 files)\nFindings:\n- None.\nReviewed-Diff: ${staleFp}\n`,
     "src/big.mjs": `${Array.from({ length: 200 }, (_, i) => `export const line${i} = ${i};`).join("\n")}\n`
   });

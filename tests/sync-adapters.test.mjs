@@ -52,7 +52,7 @@ test("claude: exports all 9 agents from models.json and maps invoke_subagent -> 
 
   assert.match(orch, /^name: orchestrator\n^description: .+\n^model: opus\n^tools: Read, Glob, Grep, Edit, Write, Bash, Agent$/m);
   assert.doesNotMatch(orch, /\binvoke_subagent\b/);
-  assert.match(ui, /^tools: Read, Glob, Grep, Bash, Agent$/m);
+  assert.match(ui, /^tools: Read, Glob, Grep, Write, Bash, Agent$/m);
   assert.doesNotMatch(sec, /\bEdit\b|\bWrite\b/);
   assert.match(exec, /^model: haiku$/m);
 });

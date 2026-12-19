@@ -66,14 +66,17 @@ export function runCli(argv = process.argv.slice(2), { stdout = process.stdout, 
   const result = checkClose(repoRoot);
   if (parsed.json) {
     stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  } else if (result.ok) {
-    stdout.write(
-      `CLOSE_OK (spec: ${result.spec}, quality: ${result.quality}, qualityRequired: ${result.qualityRequired})\n`
-    );
   } else {
-    stdout.write(
-      `CLOSE_BLOCKED (spec: ${result.spec ?? "MISSING"}, quality: ${result.quality ?? "MISSING"}, qualityRequired: ${result.qualityRequired})\n${result.reasons.map((r) => `  - ${r}`).join("\n")}\n`
-    );
+    const uiLabel = result.ui ?? (result.uiRequired ? "MISSING" : "NOT_REQUIRED");
+    if (result.ok) {
+      stdout.write(
+        `CLOSE_OK (spec: ${result.spec}, quality: ${result.quality}, qualityRequired: ${result.qualityRequired}, ui: ${uiLabel}, uiRequired: ${result.uiRequired})\n`
+      );
+    } else {
+      stdout.write(
+        `CLOSE_BLOCKED (spec: ${result.spec ?? "MISSING"}, quality: ${result.quality ?? "MISSING"}, qualityRequired: ${result.qualityRequired}, ui: ${uiLabel}, uiRequired: ${result.uiRequired})\n${result.reasons.map((r) => `  - ${r}`).join("\n")}\n`
+      );
+    }
   }
   return result.ok ? 0 : 2;
 }

@@ -37,13 +37,16 @@ Write your full verdict exclusively to `.swarm/reviews/quality.md` (full overwri
 
 ```text
 # Review: quality
-Verdict: PASS | FAIL | SKIPPED
-Reason: <one line; required for SKIPPED/FAIL>
+Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED
+Reason: <one line; required for FAIL, INCONCLUSIVE, SKIPPED>
 Findings:
 - [Critical|Important|Minor] <path:line> — <fact>
+Evidence:
+- <`cmd` -> exit N | artifact .swarm/artifacts/<file> | path:line>
 Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 ```
 
+- `Evidence:` requires ≥ 1 non-placeholder item when `Verdict: PASS`. Use `Verdict: INCONCLUSIVE` with `Reason:` when required evidence cannot be produced (blocks close like `FAIL`).
 - Only `Critical` or `Important` findings cause `Verdict: FAIL` (routed back to Phase 3, counting toward `N = 2`). Record `Minor` findings without failing `PASS`.
 
 ## 3. Exit Record & Prohibitions

@@ -524,8 +524,8 @@ test("review & close gate (2.4): cross-harness forgery denial and CLOSED via edi
   );
 
   const fp = computeReviewFingerprint(root).fingerprint;
-  const specPass = `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${fp}\n`;
-  const qualPass = `# Review: quality\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${fp}\n`;
+  const specPass = `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nEvidence:\n- \`npm test\` -> exit 0\nReviewed-Diff: ${fp}\n`;
+  const qualPass = `# Review: quality\nVerdict: PASS\nFindings:\n- None.\nEvidence:\n- \`git diff --stat\` -> exit 0\nReviewed-Diff: ${fp}\n`;
 
   // 1) Forged verdict writes by code-agent and Orchestrator denied across all 3 harnesses; matching reviewer passes.
   for (const badSession of ["s-code", "s-orch", "unregistered"]) {
@@ -751,7 +751,7 @@ test("TC-05: agy PostToolUse(invoke_subagent) binds .swarm/.hook-sessions.json, 
     workspacePaths: [root],
     conversationId: "child-spec-uuid",
     rootConversationId: "orch-root",
-    toolCall: { name: "write_file", args: { Path: ".swarm/reviews/spec.md", Content: "# Review: spec\nVerdict: PASS\n" } }
+    toolCall: { name: "write_file", args: { Path: ".swarm/reviews/spec.md", Content: "# Review: spec\nVerdict: PASS\nEvidence:\n- tests/hooks.test.mjs:754 — verified\n" } }
   }));
   assert.equal(specWrite.verdict, "pass", specWrite.reason);
 

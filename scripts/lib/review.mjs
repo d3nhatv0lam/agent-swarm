@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAgents } from "./agents.mjs";
-import { relativeTo, toPosix } from "./glob.mjs";
+import { matchesAny, relativeTo, toPosix } from "./glob.mjs";
 import { analyzePlan, computePlanFingerprint, DEFAULT_SINGLE_AGENT, resolvePlanPath } from "./plan.mjs";
 import { BASE_COMMIT_LINE, SOURCE_PLAN_LINE, extractBaseCommit, extractSourcePlan, resolveSwarmDir } from "./state.mjs";
 
@@ -20,7 +20,8 @@ export const DEFAULT_REVIEW_THRESHOLDS = Object.freeze({
   qualityMinFiles: 2
 });
 
-const VALID_VERDICTS = new Set(["PASS", "FAIL", "SKIPPED"]);
+const VALID_VERDICTS = new Set(["PASS", "FAIL", "INCONCLUSIVE", "SKIPPED"]);
+const VALID_KINDS = new Set(["spec", "quality", "ui"]);
 const FINGERPRINT_RE = /^sha256:[0-9a-f]{64}$/i;
 const COMMIT_SHA_RE = /^[0-9a-f]{7,64}$/i;
 const DUP_BASE_COMMIT_RE = /^[ \t*-]*\**Base\s+Commit\**\s*:/gim;
@@ -92,15 +93,32 @@ export function loadReviewThresholds(repoRoot, configOverride = null) {
   return { qualityMinLines: minLines, qualityMinFiles: minFiles };
 }
 
+function readJsonOrNull(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Parses a `.swarm/reviews/{spec,quality}.md` verdict document.
+ * Parses a `.swarm/reviews/{spec,quality,ui}.md` verdict document.
  * @param {string} text
- * @param {"spec"|"quality"|null} [expectedKind]
+ * @param {"spec"|"quality"|"ui"|null} [expectedKind]
  */
 export function parseVerdict(text, expectedKind = null) {
   const errors = [];
   if (typeof text !== "string" || !text.trim()) {
-    return { kind: null, verdict: null, reason: null, findings: [], reviewedDiff: null, valid: false, errors: ["verdict file is empty"] };
+    return {
+      kind: null,
+      verdict: null,
+      reason: null,
+      findings: [],
+      evidence: [],
+      reviewedDiff: null,
+      valid: false,
+      errors: ["verdict file is empty"]
+    };
   }
 
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -110,10 +128,12 @@ export function parseVerdict(text, expectedKind = null) {
   let kind = null;
   const headerMatch = (lines[startIdx] ?? "").match(/^#\s+Review:\s*(.+?)\s*$/i);
   if (!headerMatch) {
-    errors.push(expectedKind ? `missing "# Review: ${expectedKind}" header` : 'missing "# Review: <spec|quality>" header');
+    errors.push(
+      expectedKind ? `missing "# Review: ${expectedKind}" header` : 'missing "# Review: <spec|quality|ui>" header'
+    );
   } else {
     const rawKind = headerMatch[1].trim().toLowerCase();
-    if (rawKind !== "spec" && rawKind !== "quality") {
+    if (!VALID_KINDS.has(rawKind)) {
       errors.push(`invalid review kind "${headerMatch[1].trim()}" in header`);
     } else {
       kind = rawKind;
@@ -131,6 +151,7 @@ export function parseVerdict(text, expectedKind = null) {
   let hasDiffHeader = false;
   let diffCount = 0;
   const findings = [];
+  const evidence = [];
   const diffLines = [];
   let mode = "meta";
 
@@ -149,6 +170,12 @@ export function parseVerdict(text, expectedKind = null) {
     });
   };
 
+  const parseEvidenceItem = (rawLine) => {
+    const body = rawLine.replace(/^\s*[-*+]\s+/, "").trim();
+    if (!body || EMPTY_TOKEN_RE.test(body) || PLACEHOLDER_RE.test(body)) return;
+    evidence.push(body);
+  };
+
   for (let i = headerMatch ? startIdx + 1 : startIdx; i < lines.length; i++) {
     const line = lines[i];
     if (!line.trim()) continue;
@@ -161,7 +188,7 @@ export function parseVerdict(text, expectedKind = null) {
       if (VALID_VERDICTS.has(rawV)) {
         verdict = rawV;
       } else {
-        errors.push(`invalid Verdict "${rawV || "(empty)"}" (expected PASS, FAIL, or SKIPPED)`);
+        errors.push(`invalid Verdict "${rawV || "(empty)"}" (expected PASS, FAIL, INCONCLUSIVE, or SKIPPED)`);
       }
       continue;
     }
@@ -182,6 +209,13 @@ export function parseVerdict(text, expectedKind = null) {
       continue;
     }
 
+    const evm = line.match(/^Evidence:\s*(.*?)\s*$/i);
+    if (evm) {
+      mode = "evidence";
+      if (evm[1].trim()) parseEvidenceItem(evm[1].trim());
+      continue;
+    }
+
     const dm = line.match(/^Reviewed-Diff:\s*(.*?)\s*$/i);
     if (dm) {
       mode = "diff";
@@ -193,6 +227,8 @@ export function parseVerdict(text, expectedKind = null) {
 
     if (mode === "findings") {
       parseFindingItem(line);
+    } else if (mode === "evidence") {
+      parseEvidenceItem(line);
     } else if (mode === "diff") {
       if (/^\s*(?:```|~~~)\S*\s*$/.test(line)) continue;
       diffLines.push(line.trim());
@@ -212,8 +248,12 @@ export function parseVerdict(text, expectedKind = null) {
   }
 
   const hasValidReason = Boolean(reason && !PLACEHOLDER_RE.test(reason) && !EMPTY_TOKEN_RE.test(reason));
-  if ((verdict === "FAIL" || verdict === "SKIPPED") && !hasValidReason) {
+  if ((verdict === "FAIL" || verdict === "INCONCLUSIVE" || verdict === "SKIPPED") && !hasValidReason) {
     errors.push(`Reason is required when Verdict is ${verdict}`);
+  }
+
+  if (verdict === "PASS" && evidence.length === 0) {
+    errors.push("Evidence is required when Verdict is PASS");
   }
 
   if (!hasFindingsHeader) {
@@ -245,6 +285,7 @@ export function parseVerdict(text, expectedKind = null) {
     verdict,
     reason: hasValidReason ? reason : null,
     findings,
+    evidence,
     reviewedDiff,
     valid: errors.length === 0,
     errors
@@ -612,7 +653,8 @@ export function inspectPlanFile(repoRoot, rawPlan, { singleAgent = null } = {}) 
   }
   const analysis = analyzePlan(planText, {
     singleAgent: singleAgent ?? DEFAULT_SINGLE_AGENT,
-    roles: loadAgents(DEFAULT_AGENTS_DIR)
+    roles: loadAgents(DEFAULT_AGENTS_DIR),
+    planId: path.basename(realPlan).replace(/\.md$/i, "")
   });
   if (!analysis.ready) {
     return {
@@ -818,11 +860,14 @@ function invalidReviewResult(rel, kind, error) {
   return {
     exists: true,
     rel,
-    parsed: { kind, verdict: null, reason: null, findings: [], reviewedDiff: null, valid: false, errors: [error] }
+    parsed: { kind, verdict: null, reason: null, findings: [], evidence: [], reviewedDiff: null, valid: false, errors: [error] }
   };
 }
 
-function readReviewFile(repoRoot, kind) {
+export function readReviewFile(repoRoot, kind) {
+  if (!VALID_KINDS.has(kind)) {
+    throw new TypeError(`Unknown review kind: ${kind}`);
+  }
   const rel = `.swarm/reviews/${kind}.md`;
   const swarmDir = resolveSwarmDir(repoRoot);
   const reviewsDir = path.join(swarmDir, "reviews");
@@ -877,12 +922,79 @@ function readReviewFile(repoRoot, kind) {
 }
 
 /**
- * Evaluates whether the swarm in `repoRoot` may transition to `Status: CLOSED`.
- * @returns {{ ok: boolean, spec: string|null, quality: string|null, qualityRequired: boolean, reasons: string[] }}
+ * Lists changed paths since `base` (tracked diff + untracked files, excluding `.swarm/**`),
+ * as sorted, deduplicated, repo-relative POSIX paths (C-09).
+ * @returns {{ available: boolean, paths: string[] }}
  */
-export function checkClose(repoRoot, { base = null, config = null, diffStats = null } = {}) {
+export function listChangedPaths(repoRoot, { base = null } = {}) {
+  const root = path.resolve(repoRoot);
+  let rawBase = base;
+  if (rawBase === null || rawBase === undefined) {
+    const mem = readMemoryText(root);
+    if (mem && [...mem.matchAll(DUP_BASE_COMMIT_RE)].length > 1) {
+      return { available: false, paths: [] };
+    }
+    rawBase = extractBaseCommit(mem);
+  }
+  const resolved = resolveBaseCommit(root, rawBase);
+  if (!resolved.ok) {
+    return { available: false, paths: [] };
+  }
+
+  const diff = runGit(root, ["diff", "--name-only", "--no-renames", "-z", resolved.sha, "--"]);
+  if (diff.status !== 0 || diff.error) {
+    return { available: false, paths: [] };
+  }
+
+  const untracked = runGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  if (untracked.status !== 0 || untracked.error) {
+    return { available: false, paths: [] };
+  }
+
+  const seen = new Set();
+  const addFromZeroOutput = (raw) => {
+    if (!raw) return;
+    for (const entry of raw.split("\0")) {
+      if (!entry) continue;
+      const clean = toPosix(entry).replace(/^\.\//, "");
+      const lower = clean.toLowerCase();
+      if (!clean || lower === ".swarm" || lower.startsWith(".swarm/")) continue;
+      seen.add(clean);
+    }
+  };
+  addFromZeroOutput(diff.stdout);
+  addFromZeroOutput(untracked.stdout);
+
+  const paths = [...seen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { available: true, paths };
+}
+
+/**
+ * Pure C-09 UI gate evaluator. Fail-closed when `changed.available === false`
+ * with non-empty `uiGlobs` unless `config.review.requireUiReview === false`.
+ */
+export function isUiReviewRequired(changed, config) {
+  const cfg = config && typeof config === "object" ? config : {};
+  if (cfg.review?.requireUiReview === false) return false;
+  const uiGlobs = Array.isArray(cfg.uiGlobs) ? cfg.uiGlobs.filter((g) => typeof g === "string") : [];
+  if (uiGlobs.length === 0) return false;
+  if (!changed || changed.available === false) return true;
+  const paths = Array.isArray(changed.paths) ? changed.paths : [];
+  return paths.some((p) => matchesAny(p, uiGlobs));
+}
+
+/**
+ * Evaluates whether the swarm in `repoRoot` may transition to `Status: CLOSED`.
+ * @returns {{ ok: boolean, spec: string|null, quality: string|null, qualityRequired: boolean, ui: string|null, uiRequired: boolean, reasons: string[] }}
+ */
+export function checkClose(repoRoot, { base = null, config = null, diffStats = null, changedPaths = null } = {}) {
   const root = path.resolve(repoRoot);
   const reasons = [];
+
+  const cfg =
+    config ??
+    readJsonOrNull(path.join(resolveSwarmDir(root), "swarm.config.json")) ??
+    {};
 
   const planErr = checkLinkedPlan(root);
   if (planErr) reasons.push(planErr);
@@ -895,29 +1007,42 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
   const diff =
     diffStats ??
     (fp.ok
-      ? measureReviewDiff(root, { base: fp.base, config })
-      : { available: false, files: 0, lines: 0, qualityRequired: true, thresholds: loadReviewThresholds(root, config) });
-  const thresholds = diff.thresholds ?? loadReviewThresholds(root, config);
+      ? measureReviewDiff(root, { base: fp.base, config: cfg })
+      : { available: false, files: 0, lines: 0, qualityRequired: true, thresholds: loadReviewThresholds(root, cfg) });
+  const thresholds = diff.thresholds ?? loadReviewThresholds(root, cfg);
   const qualityRequired = Boolean(diff.qualityRequired);
+
+  const uiGlobs = Array.isArray(cfg.uiGlobs) ? cfg.uiGlobs.filter((g) => typeof g === "string") : [];
+  const uiCheckNeeded = cfg.review?.requireUiReview !== false && uiGlobs.length > 0;
+  const changed =
+    changedPaths ??
+    (uiCheckNeeded ? listChangedPaths(root, { base: fp.ok ? fp.base : base }) : { available: true, paths: [] });
+  const uiRequired = isUiReviewRequired(changed, cfg);
+
+  const evaluateStatus = (file) => {
+    const p = file.parsed;
+    let status = p.valid ? p.verdict : "INVALID";
+    for (const err of p.errors) {
+      reasons.push(`${file.rel}: ${err}`);
+    }
+    if (fp.ok && p.reviewedDiff && p.reviewedDiff !== fp.fingerprint) {
+      if (p.valid) status = "STALE";
+      reasons.push(
+        `${file.rel}: Reviewed-Diff ${p.reviewedDiff} does not match current diff fingerprint ${fp.fingerprint} (stale or edited after review)`
+      );
+    }
+    return { p, status };
+  };
 
   const specFile = readReviewFile(root, "spec");
   let specStatus = null;
   if (!specFile.exists) {
     reasons.push(`missing verdict file: ${specFile.rel}`);
   } else {
-    const p = specFile.parsed;
-    specStatus = p.valid ? p.verdict : p.verdict === "FAIL" || p.verdict === "SKIPPED" ? p.verdict : "INVALID";
-    for (const err of p.errors) {
-      reasons.push(`${specFile.rel}: ${err}`);
-    }
+    const { p, status } = evaluateStatus(specFile);
+    specStatus = status;
     if (p.valid && p.verdict !== "PASS") {
       reasons.push(`${specFile.rel}: verdict is ${p.verdict}${p.reason ? ` (${p.reason})` : ""}`);
-    }
-    if (fp.ok && p.reviewedDiff && p.reviewedDiff !== fp.fingerprint) {
-      if (p.valid && p.verdict !== "FAIL") specStatus = "STALE";
-      reasons.push(
-        `${specFile.rel}: Reviewed-Diff ${p.reviewedDiff} does not match current diff fingerprint ${fp.fingerprint} (stale or edited after review)`
-      );
     }
   }
 
@@ -926,14 +1051,11 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
   if (!qualityFile.exists) {
     reasons.push(`missing verdict file: ${qualityFile.rel}`);
   } else {
-    const p = qualityFile.parsed;
-    qualityStatus = p.valid ? p.verdict : p.verdict === "FAIL" || p.verdict === "SKIPPED" ? p.verdict : "INVALID";
-    for (const err of p.errors) {
-      reasons.push(`${qualityFile.rel}: ${err}`);
-    }
+    const { p, status } = evaluateStatus(qualityFile);
+    qualityStatus = status;
     if (p.valid) {
-      if (p.verdict === "FAIL") {
-        reasons.push(`${qualityFile.rel}: verdict is FAIL${p.reason ? ` (${p.reason})` : ""}`);
+      if (p.verdict === "FAIL" || p.verdict === "INCONCLUSIVE") {
+        reasons.push(`${qualityFile.rel}: verdict is ${p.verdict}${p.reason ? ` (${p.reason})` : ""}`);
       } else if (p.verdict === "SKIPPED" && qualityRequired) {
         if (diff.available === false) {
           reasons.push(`${qualityFile.rel}: verdict is SKIPPED, but diff size could not be verified via git`);
@@ -944,11 +1066,23 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
         }
       }
     }
-    if (fp.ok && p.reviewedDiff && p.reviewedDiff !== fp.fingerprint) {
-      if (p.valid && p.verdict !== "FAIL") qualityStatus = "STALE";
-      reasons.push(
-        `${qualityFile.rel}: Reviewed-Diff ${p.reviewedDiff} does not match current diff fingerprint ${fp.fingerprint} (stale or edited after review)`
-      );
+  }
+
+  const uiFile = readReviewFile(root, "ui");
+  let uiStatus = null;
+  if (!uiFile.exists) {
+    if (uiRequired) {
+      reasons.push(`missing verdict file: ${uiFile.rel}`);
+    }
+  } else {
+    const { p, status } = evaluateStatus(uiFile);
+    uiStatus = status;
+    if (p.valid) {
+      if (p.verdict === "FAIL" || p.verdict === "INCONCLUSIVE") {
+        reasons.push(`${uiFile.rel}: verdict is ${p.verdict}${p.reason ? ` (${p.reason})` : ""}`);
+      } else if (p.verdict === "SKIPPED" && uiRequired) {
+        reasons.push(`${uiFile.rel}: verdict is SKIPPED but UI review is required`);
+      }
     }
   }
 
@@ -957,6 +1091,8 @@ export function checkClose(repoRoot, { base = null, config = null, diffStats = n
     spec: specStatus,
     quality: qualityStatus,
     qualityRequired,
+    ui: uiStatus,
+    uiRequired,
     reasons
   };
 }

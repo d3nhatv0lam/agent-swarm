@@ -2,7 +2,7 @@
  * Harness-neutral policy engine. Input: normalized ctx (normalize.mjs) + state (state.mjs).
  * Output: { verdict: "deny" | "pass", reason }.
  *   - Law #5 (push / publish / deploy / release) is ALWAYS enforced.
- *   - Review verdicts (.swarm/reviews/{spec,quality}.md) are writable ONLY by their matching reviewer role (E9).
+ *   - Review verdicts (.swarm/reviews/{spec,quality,ui}.md) are writable ONLY by their matching reviewer role (E9).
  *   - Lifecycle gates on .swarm/SHARED_MEMORY.md block Status: ACTIVE without a ready plan (E4) and Status: CLOSED without passing check-close (E8).
  *   - Everything else applies only while the swarm is ACTIVE (D3).
  * Shell-write detection is a heuristic (best-effort); the Orchestrator git-diff audit is the final gate.
@@ -1154,7 +1154,8 @@ const REVIEWER_ROLES = new Set(Object.values(REVIEW_ROLE_OWNERS));
 const CANONICAL_WRITE_ROLES = new Set(["orchestrator", "code-agent", "test-agent", "docs-agent"]);
 const EXPECTED_REVIEWER_OWNS = Object.freeze({
   "spec-reviewer": new Set([".swarm/reviews/spec.md", ".swarm/reviews/plan.md"]),
-  "quality-reviewer": new Set([".swarm/reviews/quality.md"])
+  "quality-reviewer": new Set([".swarm/reviews/quality.md"]),
+  "ui-agent": new Set([".swarm/reviews/ui.md"])
 });
 
 function validateActivation(repoRoot, memoryText, state = null) {

@@ -20,8 +20,22 @@ export const HOOK_CONFIG_FILES = [
 export const ORCHESTRATOR_STATE_FILES = [
   ".swarm/shared_memory.md",
   ".swarm/roles.json",
-  ".swarm/swarm.config.json"
+  ".swarm/swarm.config.json",
+  ".swarm/checkpoint.md",
+  ".swarm/lessons.draft.md"
 ];
+
+export const ORCHESTRATOR_STATE_DIRS = Object.freeze([".swarm/handovers/"]);
+
+const ORCHESTRATOR_STATE_DIR_RES = ORCHESTRATOR_STATE_DIRS.map((dir) => {
+  const bare = dir.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`${bare}(?:[\\/"'\\s;|&)]|$)`);
+});
+
+function isOrchestratorStateDirPath(relPosix) {
+  const lower = toPosix(relPosix).toLowerCase();
+  return ORCHESTRATOR_STATE_DIRS.some((dir) => lower === dir.slice(0, -1) || lower.startsWith(dir));
+}
 
 export const HOOK_MANAGED_STATE_FILES = [
   ".swarm/.hook-sessions.json"
@@ -32,6 +46,7 @@ export const SHARED_SWARM_WRITABLE = [".swarm/artifacts/**", ".swarm/inbox.md"];
 export const REVIEW_ROLE_OWNERS = Object.freeze({
   ".swarm/reviews/spec.md": "spec-reviewer",
   ".swarm/reviews/quality.md": "quality-reviewer",
+  ".swarm/reviews/ui.md": "ui-agent",
   ".swarm/reviews/plan.md": "spec-reviewer"
 });
 
@@ -192,8 +207,8 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null, 
 
     const haystack = toPosix(seg).toLowerCase();
     if (
-      /\.swarm\/reviews(?:\b|\/|$)|\breviews\/(?:spec|quality|plan)\.md\b/.test(haystack) ||
-      (mentionsReviewsDir && /\b(?:spec|quality|plan)\.md\b/.test(haystack))
+      /\.swarm\/reviews(?:\b|\/|$)|\breviews\/(?:spec|quality|plan|ui)\.md\b/.test(haystack) ||
+      (mentionsReviewsDir && /\b(?:spec|quality|plan|ui)\.md\b/.test(haystack))
     ) {
       hits.reviews = true;
     }
@@ -209,12 +224,16 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null, 
       hits.hookSessions = true;
       hits.stateFiles = true;
     }
-    if (ORCHESTRATOR_STATE_FILES.some((f) => haystack.includes(f))) {
+    if (
+      ORCHESTRATOR_STATE_FILES.some((f) => haystack.includes(f)) ||
+      ORCHESTRATOR_STATE_DIR_RES.some((re) => re.test(haystack))
+    ) {
       hits.stateFiles = true;
     }
 
     for (const curRel of relFor(curDir)) {
       if (isReviewPath(curRel)) hits.reviews = true;
+      if (isOrchestratorStateDirPath(curRel)) hits.stateFiles = true;
     }
 
     const allowDot = DIR_DESTROY_RE.test(seg);
@@ -234,7 +253,7 @@ export function inspectShellSwarmWrites(command, { cwd = null, repoRoot = null, 
         } else if (HOOK_MANAGED_STATE_FILES.includes(rel)) {
           hits.hookSessions = true;
           hits.stateFiles = true;
-        } else if (ORCHESTRATOR_STATE_FILES.includes(rel)) {
+        } else if (ORCHESTRATOR_STATE_FILES.includes(rel) || isOrchestratorStateDirPath(rel)) {
           hits.stateFiles = true;
         }
       }
@@ -282,7 +301,7 @@ export function checkReviewEdits(editPaths, state, roleEntry) {
       const requiredRole = REVIEW_ROLE_OWNERS[rel.toLowerCase()] ?? null;
       const actualRole = roleEntry?.role ?? null;
       if (!requiredRole) {
-        return `[Law #2] Review path "${rel}" is locked; only ".swarm/reviews/spec.md", ".swarm/reviews/quality.md", and ".swarm/reviews/plan.md" are writable by their matching reviewer roles.`;
+        return `[Law #2] Review path "${rel}" is locked; only ".swarm/reviews/spec.md", ".swarm/reviews/quality.md", ".swarm/reviews/ui.md", and ".swarm/reviews/plan.md" are writable by their matching reviewer roles.`;
       }
       if (actualRole !== requiredRole) {
         return `[Law #2] Review verdict "${rel}" is writable only by "${requiredRole}" (current role: "${actualRole ?? "unregistered"}").`;
@@ -342,7 +361,8 @@ export function checkLaneEdits(editPaths, state, roleEntry) {
       if (isReviewPath(rel)) {
         continue;
       }
-      if (ORCHESTRATOR_STATE_FILES.includes(rel.toLowerCase())) {
+      const lowerRel = rel.toLowerCase();
+      if (ORCHESTRATOR_STATE_FILES.includes(lowerRel) || isOrchestratorStateDirPath(lowerRel)) {
         if (roleEntry.role !== "orchestrator") {
           return `[Law #2] Swarm state file "${rel}" is writable only by Orchestrator.`;
         }

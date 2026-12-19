@@ -25,7 +25,7 @@ docs/tasks/<YYYY-MM-DD>-<slug>/
   plans/NN-<slug>.md # >= 1; NN = 2 digits; plan id = file name without ".md"
   handovers/         # boundary handovers (git-tracked)
 ```
-- Task id = folder name; regex `^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]{0,63}$`.
+- Task id = folder name; regex `^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9.-]{0,63}$` (dots allowed in the slug for version tags such as `v2.2`; amended 2026-12-19 during Plan 02).
 - Plan id regex: `^\d{2}-[a-z0-9][a-z0-9-]{0,63}$`.
 
 ## C-02 — `TASK.md` Format
