@@ -5,6 +5,9 @@ All notable changes to `agent-swarm` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Claude Code Live Hook Fixture (`tests/fixtures/claude/live-probe-2026-12-19.jsonl`, `tests/claude-contract.test.mjs`):**
+  - Captured sanitized live hook payloads on Claude Code CLI 2.1.353 via `hook-selftest.mjs`, confirming env inheritance (`Q-A5`), subagent identity via `agent_id`/`agent_type` with root `session_id` (`Q-A6`), and live `PreToolUse` denials (Law #5 `git push` in the root session, Law #2 review forgery inside a subagent). Claude Code hooks are no longer labelled `UNVERIFIED`; the full Claude swarm pilot remains pending.
+- **Claude adapter emits `Agent` instead of legacy `Task` (`scripts/sync-adapters.mjs`):** Claude Code reports the subagent spawn tool as `Agent`; `invoke_subagent` now maps to `Agent` in exported `.claude/agents/*.md` `tools:` and bodies (`Task` is only a host alias).
 - **Quote-Aware Shell Write Detection (`#5`, `scripts/lib/shell.mjs`):**
   - Added `stripQuotedStrings`, `extractCommandSubstitutions`, `UNQUOTED_SHELL_WRITE_OP`, `INLINE_CODE_WRITE_OP`, and `PWSH_ENCODED_FLAG_RE` so quoted `>` / file verbs (`rg "a => b"`, `git log --grep="->"`, `rg "copy sc"`) and safe fd-duplications (`2>&1`, `1>&2`) pass for `readOnly` roles while real redirections, `pwsh -EncodedCommand`/`-ec`/`-en` UTF-16LE base64 payloads, and inline runtime write APIs (`writeFileSync`, `WriteAllText`, Python `open(..., 'w')`, etc.) remain blocked.
 - **Dependency & Lockfile Mutation Guard (`#6`, `scripts/lib/policy-core.mjs`):**
