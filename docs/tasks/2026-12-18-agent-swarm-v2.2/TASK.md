@@ -1,0 +1,34 @@
+# Task: agent-swarm v2.2 — Multi-Plan Continuity, Handover & NFR/UI Gates
+
+- **Task-Id:** `2026-12-18-agent-swarm-v2.2`
+- **Lifecycle:** `IN_PROGRESS`
+- **Design:** `design.md`
+- **Contracts:** `contracts.md`
+
+## Plans
+
+| Plan | Status | Base Commit | Closed Commit |
+| :--- | :--- | :--- | :--- |
+| `plans/01-prompts-docs-skills.md` | `IN_PROGRESS` | `-` | `-` |
+| `plans/02-code-gates.md` | `READY` | `-` | `-` |
+| `plans/03-runtime-continuity.md` | `READY` | `-` | `-` |
+
+## Checklist
+
+- [x] Boundary commit of this task folder on branch `feat/v2.2-01-prompts` (Base Commit for Plan 01)
+- [ ] Plan 01 — templates (TASK/DESIGN/CONTRACTS/HANDOVER/CHECKPOINT/LESSONS) + PLAN.template sections
+- [ ] Plan 01 — Input Handover Brief / Exit Record / pivot rule in SWARM_SPEC + agents
+- [ ] Plan 01 — skills: brainstorm, nfr-audit, ui-audit (new) + plan-intake, agent-swarm (upgraded)
+- [ ] Plan 01 — generic skill export (sync-adapters + install) + README companion table
+- [ ] Plan 01 — CLOSED → handover `handovers/01-prompts-docs-skills-close.md` → self-update (user approval)
+- [ ] Plan 02 — verdict parser: ui kind, INCONCLUSIVE, Evidence
+- [ ] Plan 02 — ui.md ownership (lanes/policy-core/ui-agent) + Hard UI Gate in check-close
+- [ ] Plan 02 — Plan Metadata validation + check-task.mjs + runtime file protection
+- [ ] Plan 02 — CLOSED → handover → self-update (user approval)
+- [ ] Plan 03 — archive-run.mjs + resume.mjs + policy guard
+- [ ] Plan 03 — v2.2.0 version bump + CHANGELOG release + old plan marked SUPERSEDED verified
+- [ ] Plan 03 — CLOSED → handover → self-update (user approval) → Lifecycle COMPLETED
+
+## Handovers
+
+- (none yet)
