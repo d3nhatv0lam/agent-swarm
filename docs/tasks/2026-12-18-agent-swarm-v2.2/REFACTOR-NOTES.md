@@ -54,3 +54,17 @@
 3. Two v2.1 parse messages were reworded (review.mjs:132, :191) outside the TC-04 list. Decide on one message catalog.
 4. 7 AC-9 pinned `missing[]` strings are implemented but not asserted by any test (`tests/check-task.test.mjs`).
 5. The INCONCLUSIVE close reason is asserted by prefix only; its `(<reason>)` suffix is not checked.
+
+## E. Run-state layout & multi-orchestrator parallelism (design limit)
+
+1. **One active run per repo.** INV-04 pins the active run to the `.swarm/` root: one `SHARED_MEMORY.md` (one `Status`, `Source Plan`, `Base Commit`), one `roles.json`, one `inbox.md`, one `reviews/{spec,quality,ui}.md` and one `.hook-sessions.json`. Two orchestrators (e.g. Antigravity + Claude Code) running two sub-plans at once would overwrite each other's state, reviews and session bindings.
+2. **The review fingerprint covers the whole working tree.** Another plan's edits in the same checkout make this plan's verdicts STALE. Parallel plans cannot share a working tree or a branch.
+3. **The design promises parallelism the runtime cannot deliver.** C-03 `Parallel-Group` and the `check-task` overlap and `nextRunnable` checks model parallel plans, but only one can be ACTIVE. The "hybrid" runs so far were one orchestrator with cross-harness workers, plus a sequential hand-off (Antigravity quota → Claude Code). That was never two orchestrators.
+4. **No ownership or lease for a run.** Nothing records which orchestrator (harness and session) owns the active run. A second orchestrator could resume or close it, and a crashed one leaves no heartbeat.
+5. **Proposed direction for the refactor (to be validated, not decided):**
+   - **Per-plan run dirs.** `.swarm/runs/<task-id>/<plan-id>/` holds that plan's SHARED_MEMORY, roles, inbox, CHECKPOINT, reviews and hook sessions. `.swarm/active.json` is a registry of active runs: plan id, orchestrator harness and session, branch or worktree, lease with heartbeat.
+   - **One git worktree and one branch per parallel plan.** Reuse `scripts/worktree.mjs`, which today serves overlapping sub-lanes only. Fingerprint and diff stay isolated per plan.
+   - **Run resolution.** The hook resolves the run from cwd/worktree (plus session binding) instead of the fixed `.swarm/` root.
+   - **Admission control.** `check-task` (same group, disjoint lanes, deps CLOSED) decides which plans may start. Merging back follows the DAG, with conflicts handled at the boundary.
+   - **Leases.** An orchestrator lease with takeover rules covers hand-offs (quota exhaustion, harness switch), so a hand-off is explicit rather than implicit.
+   - **Related:** Plan 03 `archive-run.mjs` / `resume.mjs` assume the single-root layout. Keep their interfaces narrow so a per-plan layout can replace them.
