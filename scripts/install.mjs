@@ -14,13 +14,13 @@ import { fileURLToPath } from "node:url";
 import { relativeTo } from "./lib/glob.mjs";
 import { resolveRealPath } from "./lib/lanes.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
-import { exportAdapters } from "./sync-adapters.mjs";
+import { EXPORTED_SKILLS, exportAdapters } from "./sync-adapters.mjs";
 
 export const BUNDLE_SOURCE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const LOCAL_HARNESSES = Object.freeze(["agy", "claude", "codex", "generic"]);
 export const GLOBAL_HARNESSES = Object.freeze(["agy", "claude", "codex"]);
 export const MODEL_PROFILES = Object.freeze(["balanced", "quota-saver", "max-frontier"]);
-export const LOOSE_SKILL_NAMES = Object.freeze(["agent-swarm", "plan-intake"]);
+export const LOOSE_SKILL_NAMES = Object.freeze(["agent-swarm", ...EXPORTED_SKILLS]);
 
 const HARNESS_LABELS = Object.freeze({
   agy: "Antigravity (native plugin bundle + PreToolUse hooks)",
@@ -257,15 +257,20 @@ function validateLocalInstallTargets(projReal, selectedHarnesses, { cleanLoose =
     validateContainedTarget(path.join(projReal, ".claude"), projReal, ".claude", { expectType: "dir" });
     validateContainedTarget(path.join(projReal, ".claude", "agents"), projReal, ".claude/agents", { expectType: "dir" });
     validateContainedTarget(path.join(projReal, ".claude", "skills"), projReal, ".claude/skills", { expectType: "dir" });
-    validateContainedTarget(path.join(projReal, ".claude", "skills", "plan-intake"), projReal, ".claude/skills/plan-intake", {
-      expectType: "dir"
-    });
-    validateContainedTarget(
-      path.join(projReal, ".claude", "skills", "plan-intake", "SKILL.md"),
-      projReal,
-      ".claude/skills/plan-intake/SKILL.md",
-      { expectType: "file" }
-    );
+    for (const skillName of EXPORTED_SKILLS) {
+      validateContainedTarget(
+        path.join(projReal, ".claude", "skills", skillName),
+        projReal,
+        `.claude/skills/${skillName}`,
+        { expectType: "dir" }
+      );
+      validateContainedTarget(
+        path.join(projReal, ".claude", "skills", skillName, "SKILL.md"),
+        projReal,
+        `.claude/skills/${skillName}/SKILL.md`,
+        { expectType: "file" }
+      );
+    }
     validateContainedTarget(path.join(projReal, ".claude", "settings.json"), projReal, ".claude/settings.json", {
       expectType: "file"
     });
@@ -278,24 +283,34 @@ function validateLocalInstallTargets(projReal, selectedHarnesses, { cleanLoose =
     });
     validateContainedTarget(path.join(projReal, ".agents", "skills"), projReal, ".agents/skills", { expectType: "dir" });
     if (!cleanLoose) {
-      validateContainedTarget(path.join(projReal, ".agents", "skills", "plan-intake"), projReal, ".agents/skills/plan-intake", {
-        expectType: "dir"
-      });
-      validateContainedTarget(
-        path.join(projReal, ".agents", "skills", "plan-intake", "SKILL.md"),
-        projReal,
-        ".agents/skills/plan-intake/SKILL.md",
-        { expectType: "file" }
-      );
+      for (const skillName of EXPORTED_SKILLS) {
+        validateContainedTarget(
+          path.join(projReal, ".agents", "skills", skillName),
+          projReal,
+          `.agents/skills/${skillName}`,
+          { expectType: "dir" }
+        );
+        validateContainedTarget(
+          path.join(projReal, ".agents", "skills", skillName, "SKILL.md"),
+          projReal,
+          `.agents/skills/${skillName}/SKILL.md`,
+          { expectType: "file" }
+        );
+      }
     }
   }
   if (selectedHarnesses.includes("generic")) {
     validateContainedTarget(path.join(projReal, "AGENTS.md"), projReal, "AGENTS.md", { expectType: "file" });
     validateContainedTarget(path.join(projReal, ".agent-swarm"), projReal, ".agent-swarm", { expectType: "dir" });
     validateContainedTarget(path.join(projReal, ".agent-swarm", "roles"), projReal, ".agent-swarm/roles", { expectType: "dir" });
-    validateContainedTarget(path.join(projReal, ".agent-swarm", "plan-intake.md"), projReal, ".agent-swarm/plan-intake.md", {
-      expectType: "file"
-    });
+    for (const skillName of EXPORTED_SKILLS) {
+      validateContainedTarget(
+        path.join(projReal, ".agent-swarm", `${skillName}.md`),
+        projReal,
+        `.agent-swarm/${skillName}.md`,
+        { expectType: "file" }
+      );
+    }
   }
 }
 
@@ -808,7 +823,7 @@ export async function runInteractiveWizard(
     let cleanLoose = Boolean(initial?.cleanLoose);
     if (looseExist && !initial?.cleanLoose) {
       const cleanChoice = await promptConfirm({
-        message: `Found loose skills under ${path.join(scopeRoot, ".agents", "skills")}. Clean {agent-swarm,plan-intake} before installing?`,
+        message: `Found loose skills under ${path.join(scopeRoot, ".agents", "skills")}. Clean {${LOOSE_SKILL_NAMES.join(",")}} before installing?`,
         defaultYes: true,
         stdin,
         stdout,
@@ -1087,7 +1102,7 @@ function printHelp(stdout) {
       "  --dest <dir>                  Override bundle destination directory",
       "  --harness <csv|all>           Harnesses: agy, claude, codex, generic (local only), or all",
       "  --profile <name>              Model profile: balanced (default) | quota-saver | max-frontier",
-      "  --clean-loose-skills          Remove loose .agents/skills/{agent-swarm,plan-intake} before export",
+      "  --clean-loose-skills          Remove loose bundled agent-swarm skills under .agents/skills/ before export",
       "  --no-gitignore                Skip adding .swarm/ to <project>/.gitignore",
       "  --run-tests                   Run source repository tests before bundle promotion",
       "  --dry-run                     Validate and preview changes without writing files",

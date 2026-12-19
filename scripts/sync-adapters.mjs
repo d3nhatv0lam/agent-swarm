@@ -28,6 +28,7 @@ const SPECIALIST_TIER = "TIER_2_SPECIALIST";
 
 export const GENERIC_MARKER_START = "<!-- agent-swarm:start -->";
 export const GENERIC_MARKER_END = "<!-- agent-swarm:end -->";
+export const EXPORTED_SKILLS = Object.freeze(["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
 
 function isPlainObject(v) {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -66,7 +67,7 @@ export function hookCommandFor(outDir, scriptName, bundleRoot = BUNDLE_ROOT, { p
   return formatNodeScriptCommand(target);
 }
 
-export function renderPlanIntakeSkill(raw, outDir, bundleRoot = BUNDLE_ROOT, { preferAbsolute = false } = {}) {
+export function renderSkill(raw, outDir, bundleRoot = BUNDLE_ROOT, { preferAbsolute = false } = {}) {
   const templatePath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot, { preferAbsolute });
   const checkPlanPath = bundlePathFor(outDir, "scripts/check-plan.mjs", bundleRoot, { preferAbsolute });
   const checkPlanCmd = formatNodeScriptCommand(checkPlanPath);
@@ -77,8 +78,10 @@ export function renderPlanIntakeSkill(raw, outDir, bundleRoot = BUNDLE_ROOT, { p
       /node\s+(?:<bundle>\/)?(?:scripts\/)?check-plan\.mjs\b|<bundle>\/scripts\/check-plan\.mjs\b|(?<![\w/\\.-])(?:scripts\/)?check-plan\.mjs\b/g,
       (m) => (m.startsWith("node") ? checkPlanCmd : checkPlanPath)
     );
-  return rewritten.endsWith("\n") ? rewritten : `${rewritten}\n`;
+  return rewriteBundleScriptRefs(rewritten, outDir, bundleRoot, { preferAbsolute });
 }
+
+export const renderPlanIntakeSkill = renderSkill;
 
 function hasSpecialistConfig(modelsCfg, swarmCfg, harness) {
   return Boolean(
@@ -241,6 +244,7 @@ export function renderGenericAgentsBlock(outDir, bundleRoot = BUNDLE_ROOT, agent
   const roleList = agents.length
     ? agents.map((a) => `\`${a.name}\``).join(", ")
     : "`orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `security-agent`, `ui-agent`, `fast-executor`, `spec-reviewer`, `quality-reviewer`";
+  const skillList = EXPORTED_SKILLS.map((name) => `\`.agent-swarm/${name}.md\``).join(", ");
 
   return [
     "## Agent Swarm (Generic / Tier-2 Best-Effort)",
@@ -248,7 +252,7 @@ export function renderGenericAgentsBlock(outDir, bundleRoot = BUNDLE_ROOT, agent
     "> No runtime hooks are installed in generic mode. Enforce every gate manually via the scripts below.",
     "",
     "### Key Files",
-    "- **Plan intake workflow:** `.agent-swarm/plan-intake.md`",
+    `- **Exported skills:** ${skillList}`,
     `- **Plan template:** \`${tplPath}\``,
     `- **Role definitions:** \`.agent-swarm/roles/*.md\` (${roleList})`,
     "",
@@ -268,21 +272,29 @@ export function renderGenericAgentsBlock(outDir, bundleRoot = BUNDLE_ROOT, agent
   ].join("\n");
 }
 
-function exportPlanIntakeSkill(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute = false } = {}) {
-  const skillSrc = path.join(bundleRoot, "skills", "plan-intake", "SKILL.md");
+function exportSkills(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute = false } = {}) {
   const skillsOut = path.join(outDir, ...relSkillsDir.split("/"));
-  if (!fs.existsSync(skillSrc)) {
-    warn(`[agent-swarm] Warning: plan-intake skill not found at "${toPosix(skillSrc)}"; skipping ${relSkillsDir}/plan-intake export.`);
-    return { skillsDir: skillsOut, skillFile: null };
+  let skillFile = null;
+  const skillFiles = [];
+  for (const name of EXPORTED_SKILLS) {
+    const skillSrc = path.join(bundleRoot, "skills", name, "SKILL.md");
+    if (!fs.existsSync(skillSrc)) {
+      warn(`[agent-swarm] Warning: ${name} skill not found at "${toPosix(skillSrc)}"; skipping ${relSkillsDir}/${name} export.`);
+      continue;
+    }
+    const destFile = path.join(skillsOut, name, "SKILL.md");
+    fs.mkdirSync(path.dirname(destFile), { recursive: true });
+    fs.writeFileSync(
+      destFile,
+      renderSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute }),
+      "utf8"
+    );
+    skillFiles.push(destFile);
+    if (name === "plan-intake") {
+      skillFile = destFile;
+    }
   }
-  const skillFile = path.join(skillsOut, "plan-intake", "SKILL.md");
-  fs.mkdirSync(path.dirname(skillFile), { recursive: true });
-  fs.writeFileSync(
-    skillFile,
-    renderPlanIntakeSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute }),
-    "utf8"
-  );
-  return { skillsDir: skillsOut, skillFile };
+  return { skillsDir: skillsOut, skillFile, skillFiles };
 }
 
 export function exportAdapters({
@@ -319,7 +331,7 @@ export function exportAdapters({
     if (!hasReviewerAgent) {
       resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "claude", { onWarn: warn });
     }
-    const { skillsDir, skillFile } = exportPlanIntakeSkill(outDir, bundleRoot, ".claude/skills", warn, { preferAbsolute });
+    const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".claude/skills", warn, { preferAbsolute });
     const settingsPath = path.join(outDir, ".claude", "settings.json");
     const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
     const merged = mergePreToolUseHook(current, "hook-claude.mjs", {
@@ -327,7 +339,7 @@ export function exportAdapters({
       hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs", bundleRoot, { preferAbsolute }), timeout: 10 }]
     });
     fs.writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-    return { agentsDir: agentsOut, skillsDir, skillFile, hookConfig: settingsPath, warnings };
+    return { agentsDir: agentsOut, skillsDir, skillFile, skillFiles, hookConfig: settingsPath, warnings };
   }
 
   if (target === "codex") {
@@ -350,7 +362,7 @@ export function exportAdapters({
     if (!hasReviewerAgent) {
       resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "codex", { onWarn: warn });
     }
-    const { skillsDir, skillFile } = exportPlanIntakeSkill(outDir, bundleRoot, ".agents/skills", warn, { preferAbsolute });
+    const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".agents/skills", warn, { preferAbsolute });
     const hooksPath = path.join(outDir, ".codex", "hooks.json");
     const currentHooks = readJsonOrEmpty(hooksPath, ".codex/hooks.json");
     const mergedHooks = mergePreToolUseHook(currentHooks, "hook-codex.mjs", {
@@ -362,6 +374,7 @@ export function exportAdapters({
       agentsDir: destDir,
       skillsDir,
       skillFile,
+      skillFiles,
       hookConfig: hooksPath,
       note: "Codex hooks require explicit user trust: run `/hooks` inside Codex CLI to approve `.codex/hooks.json`.",
       warnings
@@ -391,17 +404,24 @@ export function exportAdapters({
       );
     }
 
-    const skillSrc = path.join(bundleRoot, "skills", "plan-intake", "SKILL.md");
     let planIntakeFile = null;
-    if (fs.existsSync(skillSrc)) {
-      planIntakeFile = path.join(genericRoot, "plan-intake.md");
+    const skillFiles = [];
+    for (const name of EXPORTED_SKILLS) {
+      const skillSrc = path.join(bundleRoot, "skills", name, "SKILL.md");
+      if (!fs.existsSync(skillSrc)) {
+        warn(`[agent-swarm] Warning: ${name} skill not found at "${toPosix(skillSrc)}"; skipping .agent-swarm/${name}.md export.`);
+        continue;
+      }
+      const destFile = path.join(genericRoot, `${name}.md`);
       fs.writeFileSync(
-        planIntakeFile,
-        renderPlanIntakeSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute }),
+        destFile,
+        renderSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute }),
         "utf8"
       );
-    } else {
-      warn(`[agent-swarm] Warning: plan-intake skill not found at "${toPosix(skillSrc)}"; skipping .agent-swarm/plan-intake.md export.`);
+      skillFiles.push(destFile);
+      if (name === "plan-intake") {
+        planIntakeFile = destFile;
+      }
     }
 
     fs.mkdirSync(outDir, { recursive: true });
@@ -410,6 +430,7 @@ export function exportAdapters({
       agentsMd: agentsMdPath,
       rolesDir,
       planIntakeFile,
+      skillFiles,
       note: "Generic target is Tier 2 (best-effort, no hooks): run check-plan.mjs, run-locked.mjs, and check-close.mjs manually.",
       warnings
     };

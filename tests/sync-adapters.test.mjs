@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bundlePathFor,
+  EXPORTED_SKILLS,
   exportAdapters,
   formatTomlMultiline,
   GENERIC_MARKER_END,
@@ -14,7 +15,8 @@ import {
   hookCommandFor,
   mergeMarkedBlock,
   renderGenericAgentsBlock,
-  renderPlanIntakeSkill
+  renderPlanIntakeSkill,
+  renderSkill
 } from "../scripts/sync-adapters.mjs";
 import { toPosix } from "../scripts/lib/glob.mjs";
 
@@ -742,4 +744,119 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   const spacedGeneric = exportAdapters({ target: "generic", outDir: spacedGenericOut, bundleRoot: spacedBundle, preferAbsolute: true });
   assert.ok(fs.readFileSync(spacedGeneric.agentsMd, "utf8").includes(`node "${spacedPosix}/scripts/check-plan.mjs"`));
   assert.ok(fs.readFileSync(spacedGeneric.planIntakeFile, "utf8").includes(`node "${spacedPosix}/scripts/check-plan.mjs"`));
+});
+
+test("TC-06 (v2.2): EXPORTED_SKILLS is frozen 4-skill list, exportAdapters writes all 4 across claude/codex/generic, lists them in AGENTS.md, and runs < 200ms per target", (t) => {
+  assert.deepEqual(EXPORTED_SKILLS, ["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.equal(Object.isFrozen(EXPORTED_SKILLS), true);
+
+  const targets = [
+    {
+      target: "claude",
+      expectedPaths: (outDir) => EXPORTED_SKILLS.map((s) => path.join(outDir, ".claude", "skills", s, "SKILL.md")),
+      checkPrimary: (res) => assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"), `claude skillFile: ${res.skillFile}`)
+    },
+    {
+      target: "codex",
+      expectedPaths: (outDir) => EXPORTED_SKILLS.map((s) => path.join(outDir, ".agents", "skills", s, "SKILL.md")),
+      checkPrimary: (res) => assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"), `codex skillFile: ${res.skillFile}`)
+    },
+    {
+      target: "generic",
+      expectedPaths: (outDir) => EXPORTED_SKILLS.map((s) => path.join(outDir, ".agent-swarm", `${s}.md`)),
+      checkPrimary: (res) =>
+        assert.ok(toPosix(res.planIntakeFile).endsWith(".agent-swarm/plan-intake.md"), `generic planIntakeFile: ${res.planIntakeFile}`)
+    }
+  ];
+
+  for (const { target, expectedPaths, checkPrimary } of targets) {
+    const outDir = tempOut(t);
+    const start = performance.now();
+    const res = exportAdapters({ target, outDir, bundleRoot });
+    const elapsedMs = performance.now() - start;
+
+    assert.ok(elapsedMs < 200, `${target} exportAdapters took ${elapsedMs.toFixed(1)}ms (budget < 200ms)`);
+    assert.equal(Array.isArray(res.skillFiles), true, `${target} must return skillFiles array`);
+    assert.equal(res.skillFiles.length, 4, `${target} skillFiles.length`);
+    checkPrimary(res);
+
+    const expected = expectedPaths(outDir);
+    assert.deepEqual(res.skillFiles, expected, `${target} skillFiles paths`);
+    for (const filePath of expected) {
+      assert.equal(fs.existsSync(filePath), true, `${target} missing exported skill ${filePath}`);
+      assert.ok(fs.readFileSync(filePath, "utf8").length > 0, `${target} empty exported skill ${filePath}`);
+    }
+
+    if (target === "generic") {
+      const agentsMd = fs.readFileSync(res.agentsMd, "utf8");
+      for (const skill of EXPORTED_SKILLS) {
+        assert.ok(agentsMd.includes(`.agent-swarm/${skill}.md`), `AGENTS.md must list .agent-swarm/${skill}.md`);
+      }
+    }
+  }
+});
+
+test("TC-07 (v2.2): INV-09 regression — plan-intake exported bytes equal renderSkill and renderPlanIntakeSkill for claude, codex, and generic", (t) => {
+  assert.equal(renderPlanIntakeSkill, renderSkill, "renderPlanIntakeSkill must alias renderSkill");
+
+  const scratch = tempOut(t);
+  const nestedOut = path.join(scratch, "project");
+  const nestedBundle = path.join(nestedOut, ".agents", "plugins", "agent-swarm");
+  for (const rel of ["models.json", "agents", "skills"]) {
+    const src = path.join(bundleRoot, rel);
+    const dst = path.join(nestedBundle, rel);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.cpSync(src, dst, { recursive: true });
+  }
+  const source = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8");
+
+  for (const target of ["claude", "codex", "generic"]) {
+    for (const preferAbsolute of [false, true]) {
+      const outDir = preferAbsolute ? tempOut(t) : nestedOut;
+      const res = exportAdapters({ target, outDir, bundleRoot: nestedBundle, preferAbsolute });
+      const writtenPath = target === "generic" ? res.planIntakeFile : res.skillFile;
+      const actual = fs.readFileSync(writtenPath, "utf8");
+      const expected = renderSkill(source, outDir, nestedBundle, { preferAbsolute });
+      const expectedAlias = renderPlanIntakeSkill(source, outDir, nestedBundle, { preferAbsolute });
+      assert.equal(actual, expected, `${target} (preferAbsolute=${preferAbsolute}) must match renderSkill`);
+      assert.equal(actual, expectedAlias, `${target} (preferAbsolute=${preferAbsolute}) must match renderPlanIntakeSkill`);
+    }
+  }
+});
+
+test("TC-08 (v2.2): missing skill source (skills/ui-audit absent) exports other 3 skills, emits 1 warning naming ui-audit, and does not throw", (t) => {
+  const scratch = tempOut(t);
+  const partialBundle = path.join(scratch, "partial-bundle");
+  for (const rel of [
+    "models.json",
+    "agents",
+    path.join("skills", "plan-intake", "SKILL.md"),
+    path.join("skills", "brainstorm", "SKILL.md"),
+    path.join("skills", "nfr-audit", "SKILL.md")
+  ]) {
+    const src = path.join(bundleRoot, rel);
+    const dst = path.join(partialBundle, rel);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.cpSync(src, dst, { recursive: true });
+  }
+
+  for (const target of ["claude", "codex", "generic"]) {
+    const outDir = tempOut(t);
+    const res = exportAdapters({ target, outDir, bundleRoot: partialBundle });
+    assert.equal(res.skillFiles.length, 3, `${target} should export 3 remaining skills`);
+    const uiWarnings = res.warnings.filter((w) => /ui-audit/i.test(w));
+    assert.equal(uiWarnings.length, 1, `${target} should emit exactly 1 warning naming ui-audit: ${res.warnings.join("; ")}`);
+    assert.equal(res.warnings.length, 1, `${target} should emit no unexpected extra warnings: ${res.warnings.join("; ")}`);
+
+    if (target === "claude") {
+      assert.equal(fs.existsSync(path.join(outDir, ".claude", "skills", "ui-audit", "SKILL.md")), false);
+      assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"));
+    } else if (target === "codex") {
+      assert.equal(fs.existsSync(path.join(outDir, ".agents", "skills", "ui-audit", "SKILL.md")), false);
+      assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"));
+    } else {
+      assert.equal(fs.existsSync(path.join(outDir, ".agent-swarm", "ui-audit.md")), false);
+      assert.ok(toPosix(res.planIntakeFile).endsWith(".agent-swarm/plan-intake.md"));
+    }
+  }
 });

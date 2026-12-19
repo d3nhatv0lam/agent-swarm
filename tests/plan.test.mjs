@@ -189,7 +189,7 @@ test("skills/plan-intake/SKILL.md is portable, has valid frontmatter, and covers
   assert.match(body, /check-plan\.mjs/);
   assert.match(body, /PLAN_NOT_READY/);
   assert.match(body, /SUGGEST_SINGLE_AGENT/);
-  assert.match(body, /\/grill-me/);
+  assert.doesNotMatch(body, /\/grill-me/);
   assert.doesNotMatch(
     raw,
     /\b(gemini-\d[\w-]*|claude-(?:opus|sonnet|haiku)[\w-]*|opus|sonnet|haiku|gpt-\d[\w.-]*|o[134]-mini|deepseek-[\w-]+|kimi-[\w-]+)\b/i,

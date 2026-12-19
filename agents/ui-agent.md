@@ -29,9 +29,18 @@ Inspect visual rendering, browser console health, responsiveness, and UX (`READ-
 2. **Artifact & Context Hygiene:**
    - Store all temporary screenshots and logs exclusively under `.swarm/artifacts/` (never in the repo root).
    - Inspect images via `read_file` inside your own session and return **concise text-only findings with `file:line`** (and append to `.swarm/inbox.md` when active) to prevent Coordinator context bloat.
-3. **Runtime & UX Checks:**
-   - For web UIs, delegate live DOM/interaction/console checks to the `browser` subagent (using the fast subagent tier from `models.json`). Enforce **`0 console errors`** (including static asset or `/favicon.ico` 404s).
-   - Check Desktop/Mobile overflow, color contrast, accessibility (`label`, `alt`, keyboard focus), and Loading / Empty / Error states.
+3. **Skill Activation, Runtime Latency & UX Checks:**
+   - Whenever the diff matches active preset `uiGlobs`, activate `skills/ui-audit/SKILL.md` (`ui-audit`) and execute its checklist (large-list UX, long text, rapid double-click/duplicate submit, modal focus trap + Esc/Enter, form preservation on error, responsive desktop/tablet/mobile, empty/loading/error/success states, and **`0 console errors`** including static asset or `/favicon.ico` 404s).
+   - For web UIs, delegate live DOM/interaction/console checks to the `browser` subagent (fast subagent tier from `models.json`). Measure real interaction latency against the plan's `Performance Budget` (fallback `> 1000ms` for local interactions); any budget overrun is a **`BLOCKER`** (never `UI_UX_PASS`).
 
-## 2. Prohibitions & Output
-- Never mutate UI files via shell. Report findings (`BLOCKER` / `MAJOR` / `MINOR`) with `file:line` for `@code-agent`, or `UI_UX_PASS` when clean.
+## 2. Prohibitions & Exit Record
+- Never mutate UI files via shell. Report findings (`BLOCKER` / `MAJOR` / `MINOR`) with `file:line` for `@code-agent`, or `UI_UX_PASS` when clean, using the **C-06 Output Exit Record** (return and append to `.swarm/inbox.md` when active):
+  ```text
+  [done] TASK: <id> | ROLE: ui-agent | TOUCHED: NONE
+  CHANGES/FINDINGS: <path:line> — <BLOCKER|MAJOR|MINOR or UI_UX_PASS>
+  PROOF: `<cmd or browser check>` -> exit <code> | <timing + 3–8 line snippet>
+  GAPS: <untested viewports / deferred states> | NONE
+  LESSONS: <Symptom → Root Cause → Prevention Rule>, max 3 | NONE
+  DOWNSTREAM: <what code-agent/reviewers must know> | NONE
+  ```
+  (`LESSONS:` is mandatory — not `NONE` — after any `FAIL`, `BLOCKER`, or `[escalate]`.)

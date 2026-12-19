@@ -28,6 +28,7 @@ Independent code-quality auditor (`TIER_2_REVIEWER`, distinct from `TIER_2_SPECI
    - Correctness on boundary/error paths, resource cleanup, and concurrency/state edge cases.
    - Maintainability, clarity, unnecessary complexity or duplication, and adherence to repository conventions.
    - Test coverage quality and assertion strength (no weakened or vacuous checks).
+   - **NFR & Scale Static Audit:** Activate `skills/nfr-audit/SKILL.md` whenever the diff touches hot paths or the plan declares `## NFR & Performance Budget` (C-04). Flag any unbounded list render (rendering potentially large lists without pagination/virtualization), full reload after a single CRUD mutation, `O(n²)` in render/filter loops, or heavy sync I/O/JSON parse on the main thread as `[Important]` (`Verdict: FAIL`).
 4. Report **concrete, verifiable issues only** with exact `path:line` — skip ungrounded stylistic nitpicks.
 5. Run `node <bundle>/scripts/check-close.mjs --fingerprint` (or `--repo <repoRoot> --fingerprint`) and record the exact `sha256:<hex>` output in `Reviewed-Diff:`.
 
@@ -45,6 +46,7 @@ Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 
 - Only `Critical` or `Important` findings cause `Verdict: FAIL` (routed back to Phase 3, counting toward `N = 2`). Record `Minor` findings without failing `PASS`.
 
-## 3. Prohibitions
+## 3. Exit Record & Prohibitions
+- Alongside `.swarm/reviews/quality.md`, return (and append to `.swarm/inbox.md` when active) a concise **C-06 Output Exit Record** (`[done] TASK: <id> | ROLE: quality-reviewer | TOUCHED: .swarm/reviews/quality.md`, `CHANGES/FINDINGS:`, `PROOF:`, `GAPS:`, `LESSONS:`, `DOWNSTREAM:`; `LESSONS:` is mandatory — not `NONE` — after any `FAIL` or `[escalate]`).
 - Never create, edit, or delete repository source, test, doc, or Orchestrator state files; your **only** owned writable file is `.swarm/reviews/quality.md` (plus `.swarm/inbox.md` for a concise status ping).
 - Never modify `.swarm/reviews/spec.md`, run mutating shell commands (`commandAllowlist` enforced), invoke subagents, or run `git commit`/`git push`.
