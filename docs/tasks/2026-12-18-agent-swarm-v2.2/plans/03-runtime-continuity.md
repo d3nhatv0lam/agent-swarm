@@ -1,12 +1,12 @@
 # Plan: v2.2 Plan 03 — Runtime Continuity: `archive-run.mjs`, `resume.mjs` & v2.2.0 Release Prep
 
 > Status: READY. Validate via `node <bundle>/scripts/check-plan.mjs --plan docs/tasks/2026-12-18-agent-swarm-v2.2/plans/03-runtime-continuity.md --json` and `node <bundle>/scripts/check-task.mjs --task docs/tasks/2026-12-18-agent-swarm-v2.2`.
-> Read first: `../design.md` §6 (ADR-02, ADR-03, ADR-08, ADR-12), `../contracts.md` (C-10, C-11), `../handovers/02-code-gates-close.md`. Supersedes `docs/plans/2026-12-13-state-resume-archive.md` (ADR-02).
+> Read first: `../design.md` §6 (ADR-02, ADR-03, ADR-08, ADR-12, ADR-14), `../contracts.md` (C-10, C-11), `../handovers/02-code-gates-close.md`, `../handovers/04-guardrail-ergonomics-close.md`. Supersedes `docs/plans/2026-12-13-state-resume-archive.md` (ADR-02). Runs last (after Plan 04) because it bumps the release version.
 
 ## Plan Metadata
 
 - Task-Folder: `docs/tasks/2026-12-18-agent-swarm-v2.2`
-- Depends-On: `02-code-gates`
+- Depends-On: `02-code-gates`, `04-guardrail-ergonomics`
 - Parallel-Group: None
 - Inherited-Invariants: `INV-01`, `INV-02`, `INV-03`, `INV-04`, `INV-05`, `INV-06`, `INV-07`
 
@@ -22,14 +22,16 @@ Make multi-context-window work mechanical and keep `.swarm/` clean between plans
 - [ ] `resume` drift rules (each adds one `driftWarnings` string): `CHECKPOINT.md` missing while ACTIVE (`nextAction` → "Reconstruct .swarm/CHECKPOINT.md from inbox.md and git diff before continuing"); `Base Commit` unresolvable; checkpoint `Plan-Id` ≠ Source Plan basename; `Current Phase` ∈ {`4`} but any required review not FRESH (`nextAction` → "Re-run Phase 2.5 reviews: fingerprint changed"); `Run-State: PAUSED_HANDOFF` without `.swarm/handovers/<plan-id>-pause.md`; working tree has changes outside every lane in `.swarm/roles.json` `roles.*.owns` (list up to 5 paths).
 - [ ] `scripts/lib/policy-core.mjs` denies `archive-run.mjs` invocations (direct, via `node`, nested shell, or `run-locked.mjs -- …`) for any resolved role other than `orchestrator` while `Status: ACTIVE` with a `[Law #2]` message; `resume.mjs` is allowed for every role (read-only) and is added to the read-only roles' effective allowlist only if a role's existing `commandAllowlist` would otherwise block `node scripts/resume.mjs` (document the choice in `spec/TOOL_POLICY.md`).
 - [ ] `agents/orchestrator.md` and `skills/agent-swarm/SKILL.md` replace the manual Resume step with `node <bundle>/scripts/resume.mjs --repo . --json` and add `archive-run.mjs` as the last Phase 4 boundary step (after handover + `TASK.md` + boundary commit, before the next plan's Phase 0); `spec/SWARM_SPEC.md` documents both scripts; `README.md` documents the multi-window flow (pause → new session → `resume.mjs` → continue; close → handover → `archive-run.mjs` → `check-task.mjs` → next plan).
-- [ ] `package.json` and `plugin.json` version = `2.2.0`; `CHANGELOG.md` turns `[Unreleased]` into `## [2.2.0] - <date>` covering Plans 01–03; `docs/plans/2026-12-13-state-resume-archive.md` keeps its `SUPERSEDED` status line (already set; it is not executed and is excluded from READY checks).
-- [ ] `npm test` passes 100% with new tests TC-01..TC-11; `check-task.mjs --task docs/tasks/2026-12-18-agent-swarm-v2.2` exits `0`.
+- [ ] Paused runs (ADR-14, CR-01): `scripts/lib/state.mjs` exposes `paused: boolean` = `Status: ACTIVE` ∧ C-10 `CHECKPOINT.md` `Run-State: PAUSED_HANDOFF` ∧ a regular (non-symlink) file `.swarm/handovers/<Plan-Id>-pause.md` exists. When `paused`, `evaluate()` applies idle-level rules to the **root session only** (`isSubagent === false`): lane `owns`/`mustNotTouch`, `readOnly`, `commandAllowlist`, dependency-mutation and `run-locked` gates are skipped; still enforced: Law #5 (no `AGENT_SWARM_ALLOW_PUBLISH` relaxation), reviewer verdict files, `roles.json`/`.hook-sessions.json`, Orchestrator-only runtime files (C-10) and the `Status:` transition gates. Subagent sessions keep full ACTIVE enforcement. `resume.mjs` output adds `paused: boolean` (additive key; document it next to C-11), and its "changes outside every lane" drift rule surfaces ad-hoc edits made while paused. `agents/orchestrator.md`, `skills/agent-swarm/SKILL.md`, `spec/SWARM_SPEC.md` and `README.md` document pause (write pause handover + set `Run-State: PAUSED_HANDOFF`) and resume (set `Run-State: RUNNING` + run `resume.mjs`).
+- [ ] `package.json` and `plugin.json` version = `2.2.0`; `CHANGELOG.md` turns `[Unreleased]` into `## [2.2.0] - <date>` covering Plans 01–04; `docs/plans/2026-12-13-state-resume-archive.md` keeps its `SUPERSEDED` status line (already set; it is not executed and is excluded from READY checks).
+- [ ] `npm test` passes 100% with new tests TC-01..TC-13; `check-task.mjs --task docs/tasks/2026-12-18-agent-swarm-v2.2` exits `0`.
 
 ## Scope / Lanes
 
 - `scripts/archive-run.mjs` — code-agent
 - `scripts/resume.mjs` — code-agent
 - `scripts/lib/policy-core.mjs` — code-agent
+- `scripts/lib/state.mjs` — code-agent
 - `agents/orchestrator.md` — code-agent
 - `skills/agent-swarm/SKILL.md` — code-agent
 - `package.json` — code-agent
@@ -66,7 +68,9 @@ Make multi-context-window work mechanical and keep `.swarm/` clean between plans
 - TC-08: Resume drift (I/O / error recovery) → missing CHECKPOINT, unresolvable Base Commit, Plan-Id mismatch, phase 4 with stale review, PAUSED_HANDOFF without pause file, out-of-lane change — each yields its warning and the specified `nextAction` override.
 - TC-09: Resume read-only → sha256 of every file under `.swarm/` identical before/after `buildResume` and CLI run.
 - TC-10: Policy (concurrency of roles) → while ACTIVE, `code-agent`/`test-agent`/`spec-reviewer` running `node scripts/archive-run.mjs`, `node scripts/run-locked.mjs -- node scripts/archive-run.mjs`, `sh -c "node scripts/archive-run.mjs"` are denied; `orchestrator` allowed; every role may run `node scripts/resume.mjs --json`.
-- TC-11: Release prep → `package.json` and `plugin.json` version `2.2.0`; CHANGELOG contains `## [2.2.0]`; the 4 legacy READY plans listed in Plan 01's last AC and all 3 task plans pass `check-plan`; `check-task` on the v2.2 folder exits 0.
+- TC-11: Release prep → `package.json` and `plugin.json` version `2.2.0`; CHANGELOG contains `## [2.2.0]`; the 4 legacy READY plans listed in Plan 01's last AC and all 4 task plans pass `check-plan`; `check-task` on the v2.2 folder exits 0.
+- TC-12: Paused root session (boundary) → ACTIVE + `PAUSED_HANDOFF` + pause handover → root-session edit outside all lanes passes and an unallowlisted command passes; handover missing, handover a symlink, or `Run-State: RUNNING` → denied (fail-closed); subagent `code-agent` out-of-lane edit while paused → denied.
+- TC-13: Paused keeps hard gates → while paused: `git push` denied even with `AGENT_SWARM_ALLOW_PUBLISH=1`; root write to `.swarm/reviews/spec.md` denied; `code-agent` write to `.swarm/CHECKPOINT.md` denied; `Status: CLOSED` without fresh verdicts denied; `resume.mjs --json` shows `paused: true`.
 
 ## Out of Scope
 
