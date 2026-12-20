@@ -11,7 +11,7 @@
 
      | Group | Examples | Hook | Behind it |
      |---|---|---|---|
-     | publish, deploy | `git push`, `gh pr merge`, `npm publish`, `terraform apply` | deny | branch protection on the host (recommended) |
+     | publish, deploy | `git push`, `gh pr merge`, `npm publish`, `terraform apply` | ask the human when idle, deny while a run exists (ADR-0018) | branch protection on the host (recommended) |
      | work-losing git | `git reset --hard`, `git clean -fd`, `git stash`, `git restore` | deny while a run exists | none |
      | state, bundle, hook config | `rm -rf .swarm`, `echo x > .claude/settings.json` | deny | run state: seal (P5b); bundle and hook config: none |
      | history | `git commit`, `git rebase` | deny while a run exists | HEAD check at `task done` and `close` (R-011) |
@@ -19,7 +19,7 @@
      | writes outside the repo | `echo x > /opt/y` | file tools as today; shell passes | none; an OS sandbox is after v3.0 |
      | test-skipping flags | `--passWithNoTests` | pass | `verify` runs the configured command (P4) |
 
-  3. **Acceptance is a frozen list**, `contracts/hook-corpus.json`: commands that must pass and commands that must be denied. "Denies every form of X" is not an acceptance criterion.
+  3. **Acceptance is a frozen list**, `contracts/hook-corpus.json`: commands that must pass commands that must be denied, and commands that must ask the human. "Denies every form of X" is not an acceptance criterion.
   4. **When the two pull apart, everyday commands win.** A wrong denial of an ordinary command is worse than a missed rare spelling.
   5. **Review bar for hook code.** Important or Critical: a corpus row with the wrong result, an ordinary command denied, a plain spelling of a table row passing, a crash or a hang. Minor, recorded as a known limit: a rare spelling that passes.
 - **Supersedes:** spec P5-AC1, P5-AC2, P5-AC3 and P5-AC5 (shell and file-tool outside-repo policy), and the shell half of P5-AC8. ADR-0018 stays.

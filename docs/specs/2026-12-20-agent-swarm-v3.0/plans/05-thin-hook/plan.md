@@ -1,9 +1,9 @@
 # Plan: v3.0 Plan 05 — Thin hook
 
-> Status: DRAFT rev 1 (2026-12-20). Not yet [plan-audit]ed. Replaces `05-shell-matcher` (aborted).
+> Status: DRAFT rev 3 (2026-12-20). Rev 1 failed its [plan-audit] (2 Critical, 8 Important); rev 2 answers every finding, see "Audit answers". Rev 3 adds the `ask` verdict (ADR-0018 rev 2, user decision). Replaces `05-shell-matcher` (aborted).
 > Code citations are pinned to `c847a7a` (P4 commit on `v3`).
 >
-> Read first: `../../decisions/0020-thin-hook-outcome-checks.md`, `../../decisions/0018-publish-protection-option.md`, `../../contracts/hook-corpus.json`, `../05-shell-matcher/FINDINGS.md` sections 2, 4 and 5.
+> Read first: `../../decisions/0020-thin-hook-outcome-checks.md`, `../../decisions/0018-publish-protection-option.md`, `../../contracts/hook-corpus.json`, `reference.mjs`, `reference-publish.mjs`, `../05-shell-matcher/FINDINGS.md` sections 2, 4 and 5.
 > Routing: ADR-0016.
 
 ## Plan Metadata
@@ -17,25 +17,34 @@ Replace the hook's shell analysis with one short scanner and a table of dangerou
 User-visible outcome:
 - text that only mentions `git push` or a state file (commit messages, heredocs, `grep`) is no longer denied;
 - everyday commands pass, with or without a run;
-- an agent cannot push to `main` in a repo with a remote, even with the publish opt-in.
+- an agent may push a feature branch when no run exists; for `main`, releases and deploys the tool asks the user first;
+- repos without `.swarm/` are no longer restricted.
 
 ## Evidence behind this plan
-A throwaway prototype (about 130 lines plus a 70-line scanner) was graded on the P5 lists before this plan was written:
-- 91/91 everyday commands and 68/68 other must-pass commands pass; 36/36 must-deny everyday rows are denied.
-- It misses 8 of the 339 frozen rows. All 8 are named in Contracts section 2 as explicit rules.
-- Wired into `guardV3` with `evaluate()` disconnected, the suite went from 1 to 17 failing tests. All of them are in the files listed in Contracts section 5.
+`reference.mjs` (266 lines) and `reference-publish.mjs` (75 lines) in this folder are working versions of `hook-rules.mjs` and `publish.mjs`. In a scratch clone they were wired into `guardV3` with `evaluate()` disconnected:
 
-The prototype is not production code and is not in the repo.
+| Check through `decide()` | Reference | Hook on `v3` today |
+|---|---|---|
+| `rows`, idle | 497/497 | not comparable (no `ask`) |
+| `rows`, ACTIVE | 497/497 | 436/497 |
+| `codexRows`, idle / ACTIVE | 8/8, 8/8 | not comparable, 7/8 |
+| publish matrix (3 tools, 5 repo kinds, modes, roles) | 98/98 | — |
+
+- 96 of the everyday commands were written after the reference was finished. All passed without a change to it.
+- With the `v3-p5` versions of the files named in section 5, 8 tests fail: the two pinned edits in `guard.test.mjs`, `models.test.mjs`, which waits for the prompt edit, and five publish tests whose temp repo has no `.swarm/` (section 5).
+- `guard-v3.mjs` went from 406 to 254 lines.
+- Real tools: `ask` on Claude Code 2.1.353 and `force_ask` on agy 1.6.1 hold a command back even when an allow rule matches it (ADR-0018).
+- Not tried: Windows, live Codex, the prompt on screen in an interactive session.
 
 ## Acceptance Criteria
-- [ ] AC-1 — `scripts/lib/hook-rules.mjs` exports `inspect(command, {protectedRoots})` → `{groups: Set, writes: string[]}` (Contracts section 2). At most 300 lines. It never throws, and input it does not understand adds no group.
-- [ ] AC-2 — Every row of `contracts/hook-corpus.json` gives its `idle` and `active` result through `decide()`. `knownLimits` entries are not asserted.
+- [ ] AC-1 — `scripts/lib/hook-rules.mjs` exports `inspect(command, {repoRoot, protectedRoots})` → `{hits: [{group, argv}], writes: string[]}` (Contracts section 2). At most 300 lines. It never throws, and input it does not understand adds no group.
+- [ ] AC-2 — Every entry of `rows` (claude) and `codexRows` (codex, argv arrays) in `contracts/hook-corpus.json` gives its `idle` and `active` result through `decide()`. `knownLimits` entries are not asserted.
 - [ ] AC-3 — `guardV3` takes every publish, deploy, history, work-losing git, dependency, state, bundle, hook-config and installer decision on shell commands from `inspect` (Contracts section 3). Text in heredoc bodies and quoted arguments never triggers a group.
-- [ ] AC-4 — Publish option (ADR-0018, P5-AC7): mode by config or remote, protected branches, unknown target counts as protected, opt-in read only from the hook's own environment, always denied while a run exists.
+- [ ] AC-4 — Publish rule (ADR-0018 rev 2): the idle table, denied while a run exists, `ask` only for a root session in a tool and mode that can ask, otherwise `deny` with the command for the human. An agent that sets the opt-in variable in a command is denied in every state. `render()` writes `ask` as `permissionDecision: "ask"` (claude) and `decision: "force_ask"` (agy); for codex it writes a deny.
 - [ ] AC-5 — `decide()` returns the guard's verdict and no longer calls `evaluate` or `loadState`. The `.hook-sessions.json` branch of the agy recorder (`run-hook.mjs:226-282`) is deleted.
 - [ ] AC-6 — While a run is PAUSED, a file-tool write by the root orchestrator under `current/` outside `current/orchestrator/` is denied `[E_STATE_WRITE]` (closes the verdict-forgery window at `guard-v3.mjs:365-368`).
 - [ ] AC-7 — `agents/{orchestrator,spec-reviewer,quality-reviewer,ui-agent}.md` and `skills/agent-swarm/SKILL.md` name no deleted script (`check-plan`, `check-task`, `check-close`). `npm test` is 100% green on Linux, TC-05 included, without an exemption in TC-05.
-- [ ] AC-8 — Hook p95 ≤ 150 ms over 50 spawned runs; `inspect` takes ≤ 20 ms on a 100 KB command.
+- [ ] AC-8 — Hook p95 ≤ 150 ms over 50 spawned runs; `inspect` takes ≤ 100 ms on any 100 KB command of TC-04. Timing tests take the best of three rounds, because the machine may be loaded.
 
 ## Review bar
 ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Important only with a command that was run through `decide()`, or a code path that crashes or hangs. If two review rounds fail because of defects that the fixes themselves introduced, stop and revisit the design with the user.
@@ -43,44 +52,41 @@ ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Import
 ## Scope / Lanes
 - `scripts/lib/hook-rules.mjs` (new), `scripts/lib/publish.mjs` (new) — code-agent (`rules`)
 - `scripts/lib/guard-v3.mjs`, `scripts/lib/run-hook.mjs` — code-agent (`guard`)
-- the four agent prompts and `skills/agent-swarm/SKILL.md` — docs-agent (`prompts`)
+- the four agent prompts (`agents/{orchestrator,spec-reviewer,quality-reviewer,ui-agent}.md`) and `skills/agent-swarm/SKILL.md` — docs-agent (`prompts`)
 - `tests/v3/**` — test-agent (`tests-v3`); corpus test first
 - the legacy test files of Contracts section 5 — test-agent (`tests-legacy`)
 
 ## Contracts
 1. **Frozen inputs:** ADR-0018, ADR-0020, `hook-corpus.json`, `constitution.json` codes, `config.schema.json` (`publish`). `shell.mjs`, `policy-core.mjs`, `state.mjs` and `lanes.mjs` are not edited. `guardV3` keeps using `hasShellWrite` and `checkRoleCommands` for the role block (`guard-v3.mjs:385-401`).
-2. **`inspect`**
-   - **Scan:** one left-to-right pass that knows quotes, backslash, `#` comments and heredocs (body dropped). It splits at `; | & ( )`, backtick and newline. A redirect target is the word after `>`, `>>`, `>|`, `>!`, `&>` or `N>`. `>&word` is a target unless `word` is digits or `-`. The null device is ignored.
-   - **Command word:** skip keywords (`then do else elif if while until { ! time coproc`), `NAME=value`, and launchers (`sudo env command nohup exec nice timeout xargs builtin rtk npx bunx pnpx`, `pnpm dlx`, `yarn dlx`) with their flags. Take the basename, in lower case, without `.exe` or `.cmd`.
-   - **Nested:** the string of `sh|bash|zsh|dash|ksh -c`, `pwsh|powershell -Command`, `cmd /c` and `eval` is inspected too, to depth 3.
-   - **Tables (data, not regexes):** one row per group, program and verb path, as in ADR-0020 point 2. Verbs match in order among the non-option words. Words such as `run`, `test`, `view`, `list` or `create` end the search, so `npm run publish-docs` and `gh pr create --title merge` pass.
-   - **git:** skip `-C`, `-c`, `--git-dir`, `--work-tree` and other global options, then read the subcommand. `--dry-run`, `stash list|show` and `restore --staged` pass.
-   - **Dependencies:** `--frozen-lockfile`, `--immutable`, `--locked`, `--frozen`, `--dry-run` and `npm ci` pass.
-   - **Protected path (by text):** collapse repeated `/` and drop a trailing one.
-     - state: `.swarm` itself, its globs and braces, `.swarm/current/**`, `.swarm/archive/**`, `.swarm/config.json`. Other paths under `.swarm/`, such as `.swarm/cmd/`, pass.
-     - hook config: the files in `HOOK_CONFIG_FILES`, and the directories `.claude` and `.codex` themselves, unless the path starts with `~` or `$HOME`.
-     - bundle: `.agents/plugins/agent-swarm` and any path inside a `protectedRoots` entry.
-   - **Write commands:** a fixed list, including the PowerShell and `cmd` names, plus `sed -i`, `perl -i` and `git rm|mv|restore|checkout`. For `cp`, `copy`, `install` and `rsync` only the last argument and `-t DIR` are targets; for the others every non-option argument is.
-   - **`cd` into a protected directory:** later relative write targets in the same command count as writes to it, until a `cd` that leaves it. No other directory tracking.
-   - **Installer:** `self-update.mjs`, `install.mjs` run by `node`, and `agent-swarm install` → group `installer`.
-   - **`writes`:** the plain write targets, used only for the corrupt-state rule.
-3. **Order in `guardV3`:** file-tool checks as today → bundle or hook config `[E_BUNDLE_WRITE]` → state `[E_STATE_WRITE]` → publish or deploy `[E_PUBLISH_BLOCKED]` (AC-4) → while `currentDir` exists: history and work-losing git `[E_HEAD_MOVED]`, dependency `[E_PUBLISH_BLOCKED]`, installer `[E_BUNDLE_WRITE]`, corrupt `run.json` `[E_STATE_CORRUPT]` (a file edit, or a `writes` entry that resolves inside the repo), then the role block.
+2. **`inspect`.** `reference.mjs` is the normative text for tables and parsing; the builder may copy it. This section says what must stay true if it is changed. Where the two differ, the corpus decides.
+   - **Groups:** `publish`, `optIn`, `deploy`, `deps`, `history`, `lose`, `state`, `bundle`, `hookConfig`, `installer`. Each hit carries the `argv` it matched, after keywords, `NAME=value` and launchers were removed.
+   - **Scan:** one pass that knows quotes, backslash, comments, heredocs (body dropped) and `<<<` (not a heredoc). `$( )` and backticks, also inside double quotes, are scanned as commands of their own, to 20 levels. `>&word` is a file target unless `word` is digits or `-`.
+   - **Nested shells:** `sh -c "script"` is scanned. When the words after `-c` are already split, as in a joined Codex argv array, they are read as one command and not scanned again.
+   - **Verbs** match at the first positional words, after the listed value options. Exceptions: `yarn workspace X` and `yarn npm` are skipped, `gcloud alpha|beta` is skipped, `mvn` and `gradle` match any goal. Triggers by option: `docker … --push`, `vercel --prod`, `gh api … /merge` with method PUT. `--dry-run` and `--help` never hit.
+   - **Protected paths** are judged by text. Paths under `~` and absolute paths outside the repo never hit, except inside `protectedRoots`. Under `.swarm/` only the directory itself, `current`, `archive` and `config.json` are protected. `.claude` and `.codex` are protected as a whole only against removal and renaming; copies into them are judged by file name.
+   - **Write targets:** `cp`, `copy`, `install` and `rsync` write their last argument or `-t DIR`; `dd` writes `of=`; the script argument of `sed -i` and `perl -i` is not a target.
+   - **`cd`** is followed only into a path that names `.swarm`, `.claude`, `.codex` or `.agents`.
+   - **Forms denied today and dropped on purpose:** test-skipping flags, `dotnet restore`, dependency commands with `--dry-run`, and publish commands with `--dry-run`.
+3. **Order in `guardV3`:** file-tool checks as today → `bundle`, `hookConfig` `[E_BUNDLE_WRITE]` → `state` `[E_STATE_WRITE]` → every `optIn`, `publish` and `deploy` hit through `publishDecision`: the first `deny` returns at once, an `ask` is kept and returned only if no later check denies (`optIn` is denied also when `paths` is null) → while `currentDir` exists: `history`, `lose` `[E_HEAD_MOVED]`, `deps` `[E_PUBLISH_BLOCKED]`, `installer` `[E_BUNDLE_WRITE]`, corrupt `run.json` `[E_STATE_CORRUPT]` (a file edit, or a `writes` entry that resolves inside the repo), then the role block.
+   - `decide()` sets `ctx.canAsk`: true for agy, and for claude when `permission_mode` is `default`, `acceptEdits`, `plan` or `auto`. `guardV3` adds `isRootSession`. `decide()` returns every verdict that is not `pass`.
+   - `repoRoot` is the real path; `protectedRoots` holds the bundle root as given and its real path.
    - Deleted: `readShellWord`, `extractShellTargetTokens`, `collectShellWriteTargets`, and the uses of `executedText`, `firstRuleHit`, `ALWAYS_RULES`, `SWARM_RULES`, `findDependencyMutation`. `V3_HISTORY_RE` stays exported (a test pins it).
-   - The message names the matched command and says what to do instead.
-4. **`publish.mjs`:** take the config reader with its fall back to `pr-only`, and `pushTargets`, from `v3-p5:scripts/lib/publish.mjs`. Do not take `rawPublishDecision`. A target with `$` or `*`, `--all`, `--mirror`, or a bare push on a detached HEAD is unknown, so it is protected. Deploy commands follow the opt-in rule only.
+   - Every message holds the matched command, cut to 120 characters, and what to do instead. Publish messages contain `[Law #5]`, which existing tests require.
+4. **`publish.mjs`.** `reference-publish.mjs` is the normative text: `publishDecision({group, argv}, {paths, env, bundleRoot, runExists, canAsk})` → `null` or `{verdict: "ask" | "deny", reason}`, `pushTargets(argv, {branch})` → a set of branch names that may hold `UNKNOWN`, `readPublishConfig(paths, bundleRoot)`. Nothing is taken from the `v3-p5` module.
+   - Order: `optIn` → deny; run exists → deny; no `.swarm/` → pass; opt-in or mode `allow` → pass; a push whose targets are all known and unprotected → pass; otherwise ask, or deny when `canAsk` is false.
 5. **Allowed existing-test edits** (a test author tries them first and lists any exception before `review start`)
-   - `tests/v3/guard.test.mjs`: the v2.2 block at `:232-249` is re-expressed on a v3 ACTIVE run; TC-10 (`:395`) leaves out `bash-law5-deny`, asserted separately with `[E_PUBLISH_BLOCKED]`. Four other subtests failed on the prototype, each at a rule it lacked and that section 2 now lists (`>&file`, bundle paths, corrupt state); they are expected to pass unedited. A subtest stops at its first failure, so later lines are not confirmed.
-   - `tests/hooks.test.mjs`, `tests/guardrails-v22.test.mjs`, `tests/fixtures/{claude,codex}/doc-sourced-contracts.json`: start from the `v3-p5` versions. They already drop the v2.2 activation, roles and session cases. Remove the TC-05 exemption that branch added.
-   - `tests/models.test.mjs:192-256`, `tests/sync-adapters.test.mjs:163,177,353,366,501,502,597`, `tests/plan.test.mjs:241,243`: pins on the deleted scripts in prompts.
+   - `tests/v3/guard.test.mjs`: the v2.2 block at `:232-249` is re-expressed on a v3 ACTIVE run; TC-10 (`:395`) leaves out `bash-law5-deny`, asserted separately with `[E_PUBLISH_BLOCKED]`. The other subtests pass unedited with the reference.
+   - `tests/hooks.test.mjs`, `tests/guardrails-v22.test.mjs`, `tests/fixtures/{claude,codex}/doc-sourced-contracts.json`: start from the `v3-p5` versions. Publish cases that expect a deny create `.swarm/` in their temp repo; `tests/doc-contracts.test.mjs` may be edited for that only. They already drop the v2.2 activation, roles and session cases. Remove the TC-05 exemption that branch added.
+   - `tests/models.test.mjs:192-256` (start from `v3-p5`), `tests/state.test.mjs:110,114,144` (length of `commandAllowlist`), `tests/sync-adapters.test.mjs:163,177,353,366,501,502,597`, `tests/plan.test.mjs:241,243`: pins on the deleted scripts in prompts.
    - `tests/policy-core.test.mjs`, `tests/templates.test.mjs` and `spec/**` are not edited. `policy-core.mjs` stays until P6-AC7.
-6. **Prompts (AC-7):** minimal edits; P6-AC2 does the rewrite. Replace `check-plan` with `d3n-swarm plan check <dir>`, `check-task` with `d3n-swarm spec check <spec dir>`, and `check-close` with `d3n-swarm close`. Reviewers write no `Reviewed-Diff` line, because the CLI binds the fingerprint at `review start`. Remove the two dead regexes from each reviewer's `commandAllowlist`.
+6. **Prompts (AC-7):** minimal edits; P6-AC2 does the rewrite. Replace `check-plan` with `d3n-swarm plan check <dir>`, `check-task` with `d3n-swarm spec check <spec dir>`, and `check-close` with `d3n-swarm close`. Reviewers write no `Reviewed-Diff` line, because the CLI binds the fingerprint at `review start`. Remove the two dead regexes from each reviewer's `commandAllowlist`. In the two reviewer prompts, delete the `check-plan` and `--fingerprint` steps instead of replacing them: their allowlist would deny the new command, and the orchestrator runs `plan check` before it asks for an audit.
 7. **Order of work:** tests red first → `rules` → `guard` → `tests-legacy` and `prompts`. Tasks stay `running` until all reviews pass. `deps` are empty for that reason.
 
 ## Test Matrix
 - **TC-01 (null/empty):** empty string, spaces, `;;`, an unterminated quote, a heredoc without an end → no group, no throw.
-- **TC-02 (corpus):** 339 rows × idle and ACTIVE, one assertion per row with the command in the message.
-- **TC-03 (publish matrix):** mode {pr-only, allow} × opt-in {on, off} × {idle, run} × {push main, push feature, bare push, `$B`, `gh pr merge`, `npm publish`}. Invalid, oversized or symlinked config → pr-only.
-- **TC-04 (scale):** a 100 KB heredoc, 200 segments, 10,000 repeated `(`, quotes or zeros: ≤ 20 ms each.
+- **TC-02 (corpus):** every `rows` and `codexRows` entry × idle and ACTIVE, one assertion per entry with the command in the message.
+- **TC-03 (publish matrix, claude and codex payloads):** repo {no `.swarm/`, no config, `allow`, own `protectedBranches`, broken, oversized, symlinked config} × opt-in {on, off} × {idle, run} × {push main, push feature, bare push, `$B`, `gh pr merge`, `npm publish`, `terraform apply`}; the agy payload too; root, subagent and `SWARM_ROLE`; each claude `permission_mode`, an unknown one and none. Assert the rendered output, not only the verdict.
+- **TC-04 (scale):** a 100 KB heredoc, 200 segments, and 100 KB of repeated `(`, `$(`, backticks, quotes, `/`, or zeros after `perl -`: ≤ 100 ms each, no throw.
 - **TC-05 (data positions):** table rows inside commit messages, heredocs, `grep` patterns and `echo` strings → pass.
 - **TC-06 (recovery):** corrupt `run.json` denies `echo bad > src/app.js` and passes `git status` and `cp /tmp/a /tmp/b`; a guard exception denies while a run exists and passes when idle.
 - **TC-07 (wiring):** a v2.2 `SHARED_MEMORY.md` with `Status: ACTIVE` changes no verdict; agy PostToolUse with no run creates no file.
@@ -89,15 +95,30 @@ ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Import
 
 ## NFR & Performance Budget
 - Expected Data Scale: commands up to 100 KB.
-- Performance Budget: AC-8; at most one extra git spawn, only for a publish command.
+- Performance Budget: AC-8; at most one extra git spawn (current branch), only for a push without a branch name.
 - Verification Layer: integration through `decide()`, plus spawned `hook-claude.mjs` for timing.
 
 ## Out of Scope
 - Spellings in `knownLimits` and others like them.
 - The run-state seal (P5b).
+- A native ask for Codex and OpenCode (ADR-0018 "Later").
 - Deleting `evaluate()`, `policy-core.mjs`, `shell.mjs` and other v2.2 modules, and `resume.mjs` / `archive-run.mjs` (P6-AC7).
 - Letting reviewers run `node --test`, and shell writes by paused subagents. Both stay as they are today.
 - `spec/**`, README and other prose about the old flow (P6-AC2).
+
+## Audit answers (rev 1 → rev 2)
+| Finding | Answer |
+|---|---|
+| Codex publish detection lost | section 2 "Nested shells"; `codexRows` |
+| `tests/state.test.mjs` not owned | section 5; `tests-legacy` globs |
+| `inspect` result too thin; `publish.mjs` exports open | sections 2 and 4 |
+| No command table | `reference.mjs` |
+| Verb matching blocks ordinary commands | section 2 "Verbs"; rows added |
+| Heredoc inside `"$( )"` | section 2 "Scan"; rows added |
+| Path rules block ordinary commands | section 2 "Protected paths"; rows added |
+| `Law #5` text pinned | section 3 |
+| Self opt-in no longer denied | group `optIn`, AC-4 |
+| Reviewer prompt would order a blocked command | section 6 |
 
 ## Open Questions
 None.

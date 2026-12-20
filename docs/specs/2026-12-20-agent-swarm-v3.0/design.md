@@ -237,7 +237,7 @@ N/A for a GUI. CLI UX:
 | 0015 | No commits during a run |
 | 0016 | Neon first (orchestrator + builders); Carbon only for heavy retry/fallback; Claude does reviews |
 | 0017 | Cutover after P2: self-update, move to `docs/specs/`, write spec.json + P1/P2 handover stubs |
-| 0018 | Agent publish protection is a per-repo option: `config.publish` `pr-only` / `allow` |
+| 0018 | Agent publish protection: the hook asks the human in swarm repos; per-repo option `config.publish` `pr-only` / `allow` |
 | 0019 | Lessons at close are a coded rule (R-009, `E_NO_LESSONS`), draft-handover-first |
 | 0020 | The hook stops plain dangerous commands from a fixed list; state checks catch the rest |
 

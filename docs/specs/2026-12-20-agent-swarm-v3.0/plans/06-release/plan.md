@@ -16,6 +16,8 @@
 >
 > Routing: ADR-0016.
 
+> Intake also updates the idle sentence of R-010 in `contracts/constitution.json` and the `publish` description in `config.schema.json`, with their copies in `scripts/schemas/`, to ADR-0018 rev 2 (needs the user's approval).
+
 ## Plan Metadata
 - Spec-Folder: `docs/specs/2026-12-20-agent-swarm-v3.0`
 - Depends-On: `05b-state-seal`

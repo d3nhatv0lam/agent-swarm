@@ -201,9 +201,9 @@ PLAN-DRAFT §8 table, unchanged.
 - **P5-AC3** (R-010, R-011, R-021, R-022)
   - Publish, deploy, history, work-losing git, dependency, state, bundle, hook-config and installer decisions SHALL come from that table; text in heredoc bodies and quoted arguments SHALL never match.
 - **P5-AC4** (R-010, ADR-0018)
-  - WHERE `config.publish.mode` is `pr-only` (the default when the key is absent and the repo has a remote), THE hook SHALL deny an agent `git push` whose target branch matches `config.publish.protectedBranches` (default `main`, `master`, plus `config.defaultBranch`) or cannot be determined, and every `gh pr merge`, even with the publish opt-in.
-  - WHERE the mode is `allow`, THE hook SHALL apply the opt-in rule alone. The opt-in is read only from the hook's own environment.
-  - WHILE a run exists, every agent publish command SHALL stay denied. An invalid config or a failed remote lookup SHALL mean `pr-only`.
+  - WHILE no run exists, in a repo with `.swarm/`, THE hook SHALL ask the human before an agent deploys, publishes, merges a PR, or pushes to a branch in `config.publish.protectedBranches` (default `main`, `master`, plus `config.defaultBranch`), to a tag, or to a target it cannot determine. Where the tool cannot ask, it SHALL deny.
+  - Pushes to other branches SHALL pass. WHERE the mode is `allow`, the opt-in is in the hook's own environment, or the repo has no `.swarm/`, all publish commands SHALL pass.
+  - WHILE a run exists, every agent publish command SHALL stay denied. An absent mode SHALL mean `pr-only`; an invalid config SHALL make every push ask.
 - **P5-AC5**
   - THE hook SHALL decide only through the v3 guard; `evaluate(loadState())` is no longer called. Deleting the v2.2 modules is P6-AC7.
 - **P5-AC6** (R-021)
