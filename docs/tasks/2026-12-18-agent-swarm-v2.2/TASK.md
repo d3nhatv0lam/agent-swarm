@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :--- |
 | `plans/01-prompts-docs-skills.md` | `CLOSED` | `9796134` | `4c6dd95` |
 | `plans/02-code-gates.md` | `CLOSED` | `8bdbe8e` | `585512c` |
-| `plans/04-guardrail-ergonomics.md` | `CLOSED` | `0d2c686` | `6bf0fb8` |
+| `plans/04-guardrail-ergonomics.md` | `CLOSED` | `8bc3197` | `1554f7f` |
 | `plans/03-runtime-continuity.md` | `READY` | `-` | `-` |
 
 ## Checklist

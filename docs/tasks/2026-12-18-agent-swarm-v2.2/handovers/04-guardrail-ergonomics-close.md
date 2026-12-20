@@ -6,7 +6,7 @@
 
 - **Task-Id:** `2026-12-18-agent-swarm-v2.2`
 - **Plan-Id:** `04-guardrail-ergonomics`
-- **Branch / Commit:** `feat/v2.2-04-guardrail-ergonomics` (worktree `tidy-ravine`), stacked on unmerged `feat/v2.2-02-code-gates` @ `75f85fc`. Base `0d2c686` (plan rev 5 after `[plan-audit]`) → work commit `6bf0fb8` + this boundary commit (local only, not pushed).
+- **Branch / Commit:** `feat/v2.2-04-guardrail-ergonomics` (worktree `tidy-ravine`). Originally stacked on `feat/v2.2-02-code-gates` @ `75f85fc` (Base `0d2c686` → work `6bf0fb8` → boundary `e8bb00c`); after PR #5 was squash-merged as `ee5dc51` (identical tree), rebased onto `main`: Base `8bc3197` (plan rev 5 after `[plan-audit]`) → work commit `1554f7f` → boundary `0e86301` (identical tree to `e8bb00c`). PR #6.
 - **Status:** `CLOSED` on 2026-12-20 (human blanket approval "duyệt hết"). Installed and in-repo `check-close.mjs --json` → `ok: true`:
   - spec `PASS` (6 Minor), quality `PASS` (9 Minor), `qualityRequired: true`, `uiRequired: false`;
   - `Reviewed-Diff: sha256:429f5b11d505b6d443dd3d95aaab153cd481040389e47b9f956ddc8d9f687846`;
