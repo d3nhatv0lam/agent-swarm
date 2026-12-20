@@ -294,9 +294,7 @@ export function loadSchemas(bundleRoot = DEFAULT_BUNDLE_ROOT) {
   return schemas;
 }
 
-const checkedSchemas = new WeakSet();
-
-function checkSchemaKeywords(node, p, errors, visited) {
+function checkSchemaKeywords(node, p, errors, visited, schemas) {
   if (!isPlainObject(node) || visited.has(node)) return;
   visited.add(node);
 
@@ -305,47 +303,49 @@ function checkSchemaKeywords(node, p, errors, visited) {
     errors.push({ path: p, message: `Unsupported schema keyword "${key}"` });
   }
 
+  if (typeof node.$ref === "string" && node.$ref) {
+    const hashIdx = node.$ref.indexOf("#");
+    const filePart = hashIdx === -1 ? node.$ref : node.$ref.slice(0, hashIdx);
+    if (filePart && schemas && isPlainObject(schemas[filePart])) {
+      checkSchemaKeywords(schemas[filePart], filePart, errors, visited, schemas);
+    }
+  }
+
   if (isPlainObject(node.properties)) {
     for (const [k, sub] of Object.entries(node.properties)) {
-      checkSchemaKeywords(sub, childPath(p, k), errors, visited);
+      checkSchemaKeywords(sub, childPath(p, k), errors, visited, schemas);
     }
   }
   if (isPlainObject(node.patternProperties)) {
     for (const [k, sub] of Object.entries(node.patternProperties)) {
-      checkSchemaKeywords(sub, childPath(p, k), errors, visited);
+      checkSchemaKeywords(sub, childPath(p, k), errors, visited, schemas);
     }
   }
   if (isPlainObject(node.additionalProperties)) {
-    checkSchemaKeywords(node.additionalProperties, `${p}.additionalProperties`, errors, visited);
+    checkSchemaKeywords(node.additionalProperties, `${p}.additionalProperties`, errors, visited, schemas);
   }
   if (isPlainObject(node.items)) {
-    checkSchemaKeywords(node.items, `${p}.items`, errors, visited);
+    checkSchemaKeywords(node.items, `${p}.items`, errors, visited, schemas);
   }
   if (isPlainObject(node.contains)) {
-    checkSchemaKeywords(node.contains, `${p}.contains`, errors, visited);
+    checkSchemaKeywords(node.contains, `${p}.contains`, errors, visited, schemas);
   }
   if (Array.isArray(node.anyOf)) {
     for (let i = 0; i < node.anyOf.length; i++) {
-      checkSchemaKeywords(node.anyOf[i], `${p}.anyOf[${i}]`, errors, visited);
+      checkSchemaKeywords(node.anyOf[i], `${p}.anyOf[${i}]`, errors, visited, schemas);
     }
   }
   if (isPlainObject(node.$defs)) {
     for (const [k, sub] of Object.entries(node.$defs)) {
-      checkSchemaKeywords(sub, `${p}.$defs.${k}`, errors, visited);
+      checkSchemaKeywords(sub, `${p}.$defs.${k}`, errors, visited, schemas);
     }
   }
 }
 
 export function validate(schema, value, { schemas = {} } = {}) {
   const errors = [];
-  if (isPlainObject(schema) && !checkedSchemas.has(schema)) {
-    const schemaErrors = [];
-    checkSchemaKeywords(schema, "$", schemaErrors, new Set());
-    if (schemaErrors.length === 0) {
-      checkedSchemas.add(schema);
-    } else {
-      errors.push(...schemaErrors);
-    }
+  if (isPlainObject(schema)) {
+    checkSchemaKeywords(schema, "$", errors, new Set(), schemas);
   }
   validateNode(schema, value, "$", schema, schemas, errors);
   return { ok: errors.length === 0, errors };

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SwarmError, envelope, exitFor, fail, planDirAbs, readJsonCapped } from "./common.mjs";
+import { resolveContractPaths } from "./guards.mjs";
 import { head, planFp } from "../git.mjs";
 import { readRun, resolveRun } from "../run.mjs";
 
@@ -17,18 +18,6 @@ function parseArgs(args) {
     }
   }
   return { json };
-}
-
-function readContractPaths(paths, absPlanDir, fsImpl) {
-  const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
-  if (snapshot && typeof snapshot.contracts === "object" && snapshot.contracts !== null) {
-    return Object.keys(snapshot.contracts);
-  }
-  const planObj = readJsonCapped(fsImpl, path.join(absPlanDir, "plan.json"));
-  if (planObj && Array.isArray(planObj.contracts)) {
-    return planObj.contracts;
-  }
-  return [];
 }
 
 export async function run(args = [], ctx = {}) {
@@ -68,7 +57,8 @@ export async function run(args = [], ctx = {}) {
 
     let planChanged = false;
     try {
-      const contractPaths = readContractPaths(paths, absPlanDir, fsImpl);
+      const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
+      const contractPaths = resolveContractPaths(absPlanDir, snapshot, fsImpl);
       planChanged = planFp(absPlanDir, contractPaths) !== runObj.planFp;
     } catch (err) {
       if (err instanceof SwarmError && err.code === "E_PLAN_INVALID") {

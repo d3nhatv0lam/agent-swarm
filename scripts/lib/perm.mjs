@@ -92,6 +92,13 @@ export function allowedWrite(run, role, absPath, { paths, specDir } = {}) {
     const relOrch = relativeTo(realTarget, path.join(realCurrent, "orchestrator"));
     if (relOrch !== null && relOrch !== "") return true;
 
+    if (
+      relativeTo(realTarget, path.join(realRepo, "docs", "LESSONS.md")) === "" &&
+      relativeTo(realTarget, realSwarm) === null
+    ) {
+      return true;
+    }
+
     return false;
   }
 
@@ -122,7 +129,11 @@ export function allowedWrite(run, role, absPath, { paths, specDir } = {}) {
   return false;
 }
 
-export function attribute(run, changed = [], { specDir, hashOf } = {}) {
+export function attribute(
+  run,
+  changed = [],
+  { specDir, hashOf, testGlobs = [], orchestratorFiles = ["docs/LESSONS.md"] } = {}
+) {
   const tasks = Array.isArray(run?.tasks) ? run.tasks : [];
   const byTask = {};
   const compiledTasks = tasks.map((task) => {
@@ -137,6 +148,13 @@ export function attribute(run, changed = [], { specDir, hashOf } = {}) {
   const effSpecDir = toPosix(specDir ?? specDirOf(run))
     .replace(/^\.\//, "")
     .replace(/\/+$/, "");
+
+  const orchSet = new Set(
+    (Array.isArray(orchestratorFiles) ? orchestratorFiles : []).map((f) =>
+      toPosix(f).replace(/^\.\//, "")
+    )
+  );
+  const testRegexes = (Array.isArray(testGlobs) ? testGlobs : []).map((g) => globToRegExp(g));
 
   const pathSet = new Set();
   for (const p of changed ?? []) {
@@ -154,12 +172,17 @@ export function attribute(run, changed = [], { specDir, hashOf } = {}) {
   const strays = [];
 
   for (const p of allPaths) {
-    if (effSpecDir && effSpecDir !== "." && (p === effSpecDir || p.startsWith(`${effSpecDir}/`))) {
+    if (
+      (effSpecDir && effSpecDir !== "." && (p === effSpecDir || p.startsWith(`${effSpecDir}/`))) ||
+      orchSet.has(p)
+    ) {
       continue;
     }
 
+    const isTestPath = testRegexes.length > 0 && testRegexes.some((re) => re.test(p));
     const matching = [];
     for (const entry of compiledTasks) {
+      if (isTestPath && entry.task.role !== "test-agent") continue;
       if (entry.regexes.some((re) => re.test(p))) {
         matching.push(entry.task);
       }

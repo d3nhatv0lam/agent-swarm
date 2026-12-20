@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,7 @@ import { diffGate, resolveContractPaths } from "./guards.mjs";
 import { contentFp, head, planFp } from "../git.mjs";
 import { matchesAny } from "../glob.mjs";
 import { specDirOf } from "../perm.mjs";
+import { lessonsFailure } from "../plancheck.mjs";
 import { archiveRun, readRun, resolveRun } from "../run.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -101,7 +103,7 @@ export async function run(args = [], ctx = {}) {
     let planChanged = false;
     try {
       const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
-      const contractPaths = resolveContractPaths(paths, absPlanDir, snapshot, fsImpl);
+      const contractPaths = resolveContractPaths(absPlanDir, snapshot, fsImpl);
       planChanged = planFp(absPlanDir, contractPaths) !== runObj.planFp;
     } catch (err) {
       if (err instanceof SwarmError && err.code === "E_PLAN_INVALID") {
@@ -153,7 +155,7 @@ export async function run(args = [], ctx = {}) {
       } else {
         if (curContentFp === null) {
           curContentFp = contentFp(paths.repoRoot, {
-            excludeDirs: [paths.swarmDir, specDirOf(runObj)],
+            excludeDirs: [paths.swarmDir, specDirOf(runObj), "docs/LESSONS.md"],
             ...gitOpts,
             ...(fsOverride ? { fs: fsImpl } : {})
           });
@@ -169,6 +171,41 @@ export async function run(args = [], ctx = {}) {
       }
     }
 
+    // 8. E_NO_LESSONS (R-009, always last)
+    const handoverPath = path.join(absPlanDir, "handover.md");
+    const handoverRel = path.relative(paths.repoRoot, handoverPath).split(path.sep).join("/");
+    let draftHandover = null;
+    let lessonsReason = null;
+    {
+      let st = null;
+      try {
+        st = fsImpl.lstatSync(handoverPath);
+      } catch {
+        lessonsReason = "NO_HANDOVER";
+      }
+      if (lessonsReason === null) {
+        if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) {
+          lessonsReason = "NO_HANDOVER";
+        } else {
+          try {
+            draftHandover = fsImpl.readFileSync(handoverPath, "utf8");
+          } catch {
+            lessonsReason = "NO_HANDOVER";
+          }
+        }
+      }
+      if (lessonsReason === null) {
+        lessonsReason = lessonsFailure(draftHandover, changed);
+      }
+      if (lessonsReason !== null) {
+        failures.push({
+          code: "E_NO_LESSONS",
+          rule: RULE_OF.E_NO_LESSONS,
+          reason: lessonsReason
+        });
+      }
+    }
+
     if (failures.length > 0) {
       const details = { failures };
       if (openTasks.length > 0) {
@@ -181,19 +218,8 @@ export async function run(args = [], ctx = {}) {
       );
     }
 
-    // Check pre-existing handover.md before any write (including dangling symlinks)
-    const handoverPath = path.join(absPlanDir, "handover.md");
-    const handoverRel = path.relative(paths.repoRoot, handoverPath).split(path.sep).join("/");
-    let handoverExists = fsImpl.existsSync(handoverPath);
-    if (!handoverExists) {
-      try {
-        fsImpl.lstatSync(handoverPath);
-        handoverExists = true;
-      } catch {
-        // Does not exist
-      }
-    }
-    if (handoverExists) {
+    // Refuse if handover.md is already closed (first line is "Outcome: closed")
+    if (fsImpl.existsSync(handoverPath) && draftHandover.split(/\r?\n/, 1)[0] === "Outcome: closed") {
       fail(
         "E_ARCHIVE_FAILED",
         { reason: "handover exists", handover: handoverRel },
@@ -216,11 +242,25 @@ export async function run(args = [], ctx = {}) {
       bundleRoot
     });
 
-    // Step 3: write handover.md
-    const handoverText = `Outcome: closed\nRun: ${runObj.runId}\nBase: ${runObj.base}\n`;
+    // Step 3: write final handover.md atomically (tmp + rename in plan dir)
+    const handoverText = `Outcome: closed\nRun: ${runObj.runId}\nBase: ${runObj.base}\n\n${draftHandover}`;
+    const tmpHandover = path.join(
+      absPlanDir,
+      `.handover.md.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
+    );
     try {
-      fsImpl.writeFileSync(handoverPath, handoverText, { encoding: "utf8", flag: "wx" });
+      const fd = fsImpl.openSync(tmpHandover, "wx");
+      try {
+        fsImpl.writeFileSync(fd, handoverText, "utf8");
+        fsImpl.fsyncSync(fd);
+      } finally {
+        fsImpl.closeSync(fd);
+      }
+      fsImpl.renameSync(tmpHandover, handoverPath);
     } catch {
+      try {
+        fsImpl.unlinkSync(tmpHandover);
+      } catch {}
       fail(
         "E_ARCHIVE_FAILED",
         { reason: "handover write failed", archived },

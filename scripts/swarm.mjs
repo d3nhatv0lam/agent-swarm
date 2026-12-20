@@ -42,16 +42,38 @@ async function runReview(rest, ctx) {
 
 async function runPlan(rest, ctx) {
   const sub = rest[0];
-  if (sub !== "amend") {
-    const err = new SwarmError(
-      "E_USAGE",
-      { subcommand: sub ?? null },
-      "Expected: plan amend"
-    );
-    return { exitCode: exitFor(err.code), result: envelope(err) };
+  if (sub === "amend") {
+    const mod = await import("./lib/cmd/amend.mjs");
+    return mod.amend(rest.slice(1), ctx);
   }
-  const mod = await import("./lib/cmd/amend.mjs");
-  return mod.amend(rest.slice(1), ctx);
+  if (sub === "check") {
+    const mod = await import("./lib/cmd/check.mjs");
+    return mod.planCheck(rest.slice(1), ctx);
+  }
+  const err = new SwarmError(
+    "E_USAGE",
+    { subcommand: sub ?? null },
+    "Expected: plan amend|check"
+  );
+  return { exitCode: exitFor(err.code), result: envelope(err) };
+}
+
+async function runSpec(rest, ctx) {
+  const sub = rest[0];
+  if (sub === "check") {
+    const mod = await import("./lib/cmd/check.mjs");
+    return mod.specCheck(rest.slice(1), ctx);
+  }
+  if (sub === "status") {
+    const mod = await import("./lib/cmd/check.mjs");
+    return mod.specStatus(rest.slice(1), ctx);
+  }
+  const err = new SwarmError(
+    "E_USAGE",
+    { subcommand: sub ?? null },
+    "Expected: spec check|status"
+  );
+  return { exitCode: exitFor(err.code), result: envelope(err) };
 }
 
 const COMMANDS = {
@@ -64,13 +86,19 @@ const COMMANDS = {
   abort: runAbort,
   task: runTask,
   review: runReview,
-  plan: runPlan
+  plan: runPlan,
+  spec: runSpec
 };
 
 function formatHumanSuccess(subcmd, result) {
   switch (subcmd) {
-    case "start":
-      return `runId: ${result.runId}\ntoken: ${result.token}\n`;
+    case "start": {
+      const lines = [`runId: ${result.runId}`, `token: ${result.token}`];
+      if (Array.isArray(result.warnings) && result.warnings.length > 0) {
+        lines.push(`warnings: ${result.warnings.length}`);
+      }
+      return `${lines.join("\n")}\n`;
+    }
     case "status":
       if (!result.active) return "active: false\n";
       if (result.corrupt) {
@@ -124,11 +152,121 @@ function formatHumanSuccess(subcmd, result) {
       const lines = [];
       if (result.planFp !== undefined) lines.push(`planFp: ${result.planFp}`);
       if (result.rev !== undefined) lines.push(`rev: ${result.rev}`);
+      if (result.planId !== undefined) lines.push(`planId: ${result.planId}`);
+      if (Array.isArray(result.warnings)) lines.push(`warnings: ${result.warnings.length}`);
+      return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
+    }
+    case "spec": {
+      const lines = [];
+      if (result.specId !== undefined) lines.push(`specId: ${result.specId}`);
+      if (Array.isArray(result.waves)) {
+        if (Array.isArray(result.plans)) {
+          for (const p of result.plans) {
+            const wave = p.wave === null || p.wave === undefined ? "-" : p.wave;
+            lines.push(`plan: ${p.id} ${p.status} wave=${wave}`);
+          }
+        }
+        lines.push(`waves: ${result.waves.length}`);
+        if (result.run?.corrupt) {
+          lines.push("run: corrupt");
+        } else if (result.run) {
+          lines.push(`run: ${result.run.planId} (${result.run.status})`);
+        } else {
+          lines.push("run: none");
+        }
+      } else if (Array.isArray(result.plans)) {
+        lines.push(`plans: ${result.plans.length}`);
+        for (const p of result.plans) {
+          const state = p.closed
+            ? "closed"
+            : `ok warnings=${Array.isArray(p.warnings) ? p.warnings.length : 0}`;
+          lines.push(`plan: ${p.id} ${state}`);
+        }
+      }
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     default:
       return `${JSON.stringify(result)}\n`;
   }
+}
+
+function sanitizeLine(s) {
+  return String(s ?? "").replace(/[\r\n]+/g, " ");
+}
+
+function formatErrorEntry(err) {
+  if (!err || typeof err !== "object") {
+    return sanitizeLine(err);
+  }
+  switch (err.kind) {
+    case "schema":
+      return sanitizeLine(`schema ${err.file ?? ""} ${err.path ?? ""}: ${err.message ?? ""}`.trim());
+    case "missing":
+      return sanitizeLine(`missing ${err.file ?? ""}`.trim());
+    case "plan-id":
+      return sanitizeLine(
+        err.expected !== undefined
+          ? `plan-id ${err.id ?? ""} (expected ${err.expected})`
+          : `plan-id ${err.id ?? ""}`
+      );
+    case "duplicate":
+      return sanitizeLine(`duplicate ${err.of ?? ""} ${err.id ?? ""}`.trim());
+    case "unknown-dep":
+      return sanitizeLine(`unknown-dep ${err.from ?? ""} -> ${err.dep ?? ""}`);
+    case "unknown-ac":
+      return sanitizeLine(`unknown-ac ${err.task ?? ""} -> ${err.ac ?? ""}`);
+    case "cycle":
+      return sanitizeLine(`cycle ${Array.isArray(err.ids) ? err.ids.join(" -> ") : ""}`);
+    case "overlap": {
+      const fmtSide = (s) =>
+        s?.plan ? `${s.plan}:${s.task ?? ""}(${s.glob ?? ""})` : `${s?.task ?? ""}(${s?.glob ?? ""})`;
+      const grp = err.group ? `[${err.group}] ` : "";
+      return sanitizeLine(`overlap ${grp}${fmtSide(err.a)} <-> ${fmtSide(err.b)}`);
+    }
+    case "test-glob":
+      return sanitizeLine(`test-glob ${err.task ?? ""} ${err.glob ?? ""} (matches ${err.testGlob ?? ""})`);
+    case "contract":
+      return sanitizeLine(`contract ${err.path ?? ""}: ${err.message ?? ""}`);
+    case "glob-too-long":
+      return sanitizeLine(`glob-too-long ${err.task ?? ""} ${err.glob ?? ""}`);
+    default: {
+      if (err.kind) {
+        const fields = Object.entries(err)
+          .filter(([k]) => k !== "kind")
+          .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
+          .join(" ");
+        return sanitizeLine(fields ? `${err.kind} ${fields}` : err.kind);
+      }
+      if (err.path !== undefined && err.message !== undefined) {
+        return sanitizeLine(`${err.path}: ${err.message}`);
+      }
+      return sanitizeLine(JSON.stringify(err));
+    }
+  }
+}
+
+function formatHumanFailure(subcmd, rest, result) {
+  const lines = [formatRefusal(result)];
+  const showErrors =
+    subcmd === "start" ||
+    (subcmd === "plan" && rest[0] === "check") ||
+    (subcmd === "spec" && rest[0] === "check");
+  if (showErrors && result?.details && typeof result.details === "object") {
+    if (Array.isArray(result.details.errors)) {
+      for (const err of result.details.errors) {
+        lines.push(formatErrorEntry(err));
+      }
+    }
+    if (subcmd === "spec" && rest[0] === "check" && Array.isArray(result.details.plans)) {
+      for (const p of result.details.plans) {
+        if (!p || !Array.isArray(p.errors)) continue;
+        for (const err of p.errors) {
+          lines.push(`${sanitizeLine(p.id)}: ${formatErrorEntry(err)}`);
+        }
+      }
+    }
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -141,8 +279,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec"
     );
     const res = envelope(err);
     if (wantsJson) {
@@ -168,7 +306,7 @@ async function main(argv = process.argv.slice(2)) {
   if (wantsJson) {
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } else if (!result.ok) {
-    process.stderr.write(`${formatRefusal(result)}\n`);
+    process.stderr.write(formatHumanFailure(subcmd, rest, result));
   } else {
     process.stdout.write(formatHumanSuccess(subcmd, result));
   }

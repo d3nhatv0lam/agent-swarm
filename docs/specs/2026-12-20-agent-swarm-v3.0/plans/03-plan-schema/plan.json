@@ -26,9 +26,9 @@
   "contracts": ["contracts/plan.schema.json", "contracts/spec.schema.json", "contracts/config.schema.json", "contracts/constitution.json", "contracts/cli.md", "decisions/0019-lessons-gate.md"],
   "tasks": [
     {"id": "spine", "role": "code-agent", "weight": "normal", "weightReason": "Glob intersection, SCC, status derivation and attribution rules are core logic every lane imports.", "deps": [], "acs": ["AC-1", "AC-2", "AC-4", "AC-8", "AC-9"],
-     "globs": ["scripts/lib/glob.mjs", "scripts/lib/plancheck.mjs", "scripts/lib/schema.mjs", "scripts/lib/perm.mjs", "scripts/lib/cmd/common.mjs"]},
+     "globs": ["scripts/lib/glob.mjs", "scripts/lib/schema.mjs", "scripts/lib/perm.mjs", "scripts/lib/cmd/common.mjs"]},
     {"id": "cli", "role": "code-agent", "weight": "normal", "weightReason": "Wires the spine into start, plan/spec commands, task/amend fixes and the close lessons gate.", "deps": ["spine"], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-8", "AC-9"],
-     "globs": ["scripts/lib/cmd/check.mjs", "scripts/lib/cmd/start.mjs", "scripts/lib/cmd/close.mjs", "scripts/lib/cmd/review.mjs", "scripts/lib/cmd/task.mjs", "scripts/lib/cmd/status.mjs", "scripts/lib/cmd/guards.mjs", "scripts/lib/cmd/amend.mjs", "scripts/swarm.mjs"]},
+     "globs": ["scripts/lib/plancheck.mjs", "scripts/lib/cmd/check.mjs","scripts/lib/cmd/start.mjs", "scripts/lib/cmd/close.mjs", "scripts/lib/cmd/review.mjs", "scripts/lib/cmd/task.mjs", "scripts/lib/cmd/status.mjs", "scripts/lib/cmd/guards.mjs", "scripts/lib/cmd/amend.mjs", "scripts/swarm.mjs"]},
     {"id": "legacy", "role": "code-agent", "weight": "light", "weightReason": "Mechanical deletions and string swaps in sync-adapters.", "deps": [], "acs": ["AC-5", "AC-7"],
      "globs": ["scripts/check-plan.mjs", "scripts/check-task.mjs", "scripts/check-close.mjs", "scripts/sync-adapters.mjs"]},
     {"id": "skill", "role": "docs-agent", "weight": "light", "weightReason": "Prose rewrite of one skill.", "deps": [], "acs": ["AC-6"],

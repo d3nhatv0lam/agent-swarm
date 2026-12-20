@@ -382,6 +382,12 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
         fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
       }
 
+      fs.writeFileSync(
+        path.join(repoRoot, planRelDir, "handover.md"),
+        "## Pitfalls & Lessons\n- fixture\nLessons: none — fixture\n",
+        "utf8"
+      );
+
       const closeRes = runSwarmCli(["close", "--token", tok, "--json"], { cwd: repoRoot });
       assert.equal(closeRes.status, 0, closeRes.stdout || closeRes.stderr);
       assert.equal(closeRes.json.ok, true);
@@ -595,6 +601,11 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const tok = started.json.token;
+      fs.writeFileSync(
+        path.join(repoRoot, planRelDir, "handover.md"),
+        "## Pitfalls & Lessons\n- fixture\nLessons: none — fixture\n",
+        "utf8"
+      );
 
       // Open task -> E_TASKS_OPEN with details.open (R-008)
       const openClose = runSwarmCli(["close", "--token", tok, "--json"], { cwd: repoRoot });

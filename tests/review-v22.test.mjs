@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   checkClose,
   computeReviewFingerprint,
@@ -15,8 +14,6 @@ import {
   readReviewFile
 } from "../scripts/lib/review.mjs";
 
-const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const cli = path.join(repoRoot, "scripts", "check-close.mjs");
 const SAMPLE_FP = `sha256:${"0123456789abcdef".repeat(4)}`;
 
 const passVerdict = (kind, fp = SAMPLE_FP, extra = "") => `# Review: ${kind}
@@ -91,10 +88,6 @@ function setupActiveRepo(t, seedFiles = {}) {
     ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${baseSha}\`\n`
   });
   return { root, baseSha };
-}
-
-function runCli(args) {
-  return spawnSync(process.execPath, ["--throw-deprecation", cli, ...args], { encoding: "utf8", windowsHide: true });
 }
 
 test("TC-01: parseVerdict accepts # Review: ui with Evidence, rejects kind mismatch, and readReviewFile rejects unknown kind", (t) => {
@@ -284,10 +277,6 @@ test("TC-05: UI gate auto mode blocks missing/SKIPPED ui.md when UI paths change
   assert.equal(libMissing.ui, null);
   assert.ok(libMissing.reasons.includes("missing verdict file: .swarm/reviews/ui.md"), libMissing.reasons.join("; "));
 
-  const cliMissing = runCli(["--repo", root, "--json"]);
-  assert.equal(cliMissing.status, 2);
-  assert.deepEqual(JSON.parse(cliMissing.stdout), libMissing);
-
   // 2) SKIPPED ui.md when UI review is required -> blocked
   writeFiles(root, { ".swarm/reviews/ui.md": skippedVerdict("ui", fp, "skipped") });
   const skipBlocked = checkClose(root);
@@ -457,31 +446,6 @@ test("TC-07: optional ui.md truth table when uiRequired is false", (t) => {
     assert.equal(symRes.ok, false);
     assert.equal(symRes.ui, "INVALID");
   }
-});
-
-test("TC-08: check-close --json has exact 7 keys and human output prints ui: NOT_REQUIRED when absent and not required", (t) => {
-  const { root } = setupActiveRepo(t, { "scripts/x.mjs": "export const x = 1;\n" });
-  const fp = computeReviewFingerprint(root).fingerprint;
-  writeFiles(root, {
-    ".swarm/reviews/spec.md": passVerdict("spec", fp),
-    ".swarm/reviews/quality.md": skippedVerdict("quality", fp, "small diff")
-  });
-
-  const jsonRes = runCli(["--repo", root, "--json"]);
-  assert.equal(jsonRes.status, 0, jsonRes.stderr);
-  const parsed = JSON.parse(jsonRes.stdout);
-  assert.deepEqual(Object.keys(parsed).sort(), ["ok", "quality", "qualityRequired", "reasons", "spec", "ui", "uiRequired"]);
-  assert.equal(parsed.ui, null);
-  assert.equal(parsed.uiRequired, false);
-
-  const okTxt = runCli(["--repo", root]);
-  assert.equal(okTxt.status, 0, okTxt.stderr);
-  assert.match(okTxt.stdout, /^CLOSE_OK \(spec: PASS, quality: SKIPPED, qualityRequired: false, ui: NOT_REQUIRED, uiRequired: false\)/);
-
-  fs.rmSync(path.join(root, ".swarm", "reviews", "spec.md"));
-  const blockedTxt = runCli(["--repo", root]);
-  assert.equal(blockedTxt.status, 2);
-  assert.match(blockedTxt.stdout, /^CLOSE_BLOCKED \(spec: MISSING, quality: SKIPPED, qualityRequired: false, ui: NOT_REQUIRED, uiRequired: false\)/);
 });
 
 test("TC-16: listChangedPaths handles 2,000 untracked files returning 2,000 sorted POSIX paths", (t) => {

@@ -127,7 +127,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
     "agents",
     path.join("skills", "plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
-    path.join("scripts", "check-plan.mjs")
+    path.join("scripts", "swarm.mjs")
   ]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(nestedBundle, rel);
@@ -179,15 +179,15 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
 
   const skillMd = fs.readFileSync(res.skillFile, "utf8");
   const expectedTpl = ".agents/plugins/agent-swarm/spec/PLAN.template.md";
-  const expectedChk = ".agents/plugins/agent-swarm/scripts/check-plan.mjs";
+  const expectedSwarm = ".agents/plugins/agent-swarm/scripts/swarm.mjs";
 
   assert.doesNotMatch(skillMd, /<bundle>/);
   assert.doesNotMatch(skillMd, /(?<![\w/\\.-])spec\/PLAN\.template\.md\b/);
-  assert.doesNotMatch(skillMd, /(?<![\w/\\.-])(?:scripts\/)?check-plan\.mjs\b/);
-  assert.ok(skillMd.includes(`## 3. Fill \`${expectedTpl}\``));
-  assert.ok(skillMd.includes(`node ${expectedChk} --plan <repo-relative-plan-path> --json`));
+  assert.doesNotMatch(skillMd, /(?<![\w/\\.-])(?:scripts\/)?swarm\.mjs\b/);
+  assert.ok(skillMd.includes(`using \`${expectedTpl}\``));
+  assert.ok(skillMd.includes(`node ${expectedSwarm} plan check <planDir> --json`));
   assert.ok(fs.existsSync(path.resolve(outDir, expectedTpl)), "rewritten template path must resolve to an existing file");
-  assert.ok(fs.existsSync(path.resolve(outDir, expectedChk)), "rewritten check-plan path must resolve to an existing file");
+  assert.ok(fs.existsSync(path.resolve(outDir, expectedSwarm)), "rewritten swarm.mjs path must resolve to an existing file");
 
   // Full snapshot check against canonical source + exact idempotency on re-run
   const bundlePrefix = ".agents/plugins/agent-swarm";
@@ -195,9 +195,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
   const expectedSkillSnapshot = `${rawSkill
     .replace(/<bundle>\/spec\/([\w.-]+)\b/g, `${bundlePrefix}/spec/$1`)
     .replace(/<bundle>\/skills\/([\w.-]+\/SKILL\.md)\b/g, `${bundlePrefix}/skills/$1`)
-    .replaceAll("spec/PLAN.template.md", expectedTpl)
-    .replaceAll("node <bundle>/scripts/check-plan.mjs", `node ${expectedChk}`)
-    .replace(/(?<![\w/\\.-])check-plan\.mjs\b/g, expectedChk)}\n`;
+    .replaceAll("node <bundle>/scripts/swarm.mjs", `node ${expectedSwarm}`)}\n`;
   assert.equal(skillMd, expectedSkillSnapshot);
 
   exportAdapters({ target: "claude", outDir, bundleRoot: nestedBundle });
@@ -223,14 +221,14 @@ test("claude: plan-intake rewrites external bundle paths with spaces, in-repo pa
   const posixBundle = toPosix(spacedBundle);
   assert.doesNotMatch(skillMd, /<bundle>/);
   assert.ok(skillMd.includes(`${posixBundle}/spec/PLAN.template.md`));
-  assert.ok(skillMd.includes(`node "${posixBundle}/scripts/check-plan.mjs" --plan <repo-relative-plan-path> --json`));
+  assert.ok(skillMd.includes(`node "${posixBundle}/scripts/swarm.mjs" plan check <planDir> --json`));
   assert.equal(renderPlanIntakeSkill(skillMd, targetRepo, spacedBundle), skillMd, "renderPlanIntakeSkill must be idempotent");
 
   // In-repo export (outDir === bundleRoot) keeps repo-relative paths
   const rawSkill = fs.readFileSync(path.join(bundleRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
   const inRepoSkill = renderPlanIntakeSkill(rawSkill, bundleRoot, bundleRoot);
   assert.equal(bundlePathFor(bundleRoot, "spec/PLAN.template.md", bundleRoot), "spec/PLAN.template.md");
-  assert.ok(inRepoSkill.includes("node scripts/check-plan.mjs --plan <repo-relative-plan-path> --json"));
+  assert.ok(inRepoSkill.includes("node scripts/swarm.mjs plan check <planDir> --json"));
   assert.doesNotMatch(inRepoSkill, /<bundle>/);
   assert.equal(renderPlanIntakeSkill(inRepoSkill, bundleRoot, bundleRoot), inRepoSkill);
 
@@ -239,11 +237,11 @@ test("claude: plan-intake rewrites external bundle paths with spaces, in-repo pa
   const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "claude", "--out", cliOut], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const cliSkill = fs.readFileSync(path.join(cliOut, ".claude", "skills", "plan-intake", "SKILL.md"), "utf8");
-  const tplMatch = cliSkill.match(/## 3\. Fill `([^`]+)`/);
-  const chkMatch = cliSkill.match(/node (?:"([^"]+)"|(\S+)) --plan/);
+  const tplMatch = cliSkill.match(/using `([^`]+)` for `plan\.md`/);
+  const chkMatch = cliSkill.match(/node (?:"([^"]+)"|(\S+)) plan check/);
   assert.ok(tplMatch && fs.existsSync(path.resolve(cliOut, tplMatch[1])), "CLI rewritten PLAN.template.md must exist");
   const chkPath = chkMatch?.[1] ?? chkMatch?.[2];
-  assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten check-plan.mjs must exist");
+  assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten swarm.mjs must exist");
 
   // Missing skills/plan-intake/SKILL.md in a partial bundle warns instead of aborting hook export
   const partialBundle = path.join(scratch, "partial-bundle");
@@ -308,7 +306,7 @@ test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents
     "agents",
     path.join("skills", "plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
-    path.join("scripts", "check-plan.mjs")
+    path.join("scripts", "swarm.mjs")
   ]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(nestedBundle, rel);
@@ -373,24 +371,22 @@ test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents
 
   const skillMd = fs.readFileSync(res.skillFile, "utf8");
   const expectedTpl = ".agents/plugins/agent-swarm/spec/PLAN.template.md";
-  const expectedChk = ".agents/plugins/agent-swarm/scripts/check-plan.mjs";
+  const expectedSwarm = ".agents/plugins/agent-swarm/scripts/swarm.mjs";
 
   assert.doesNotMatch(skillMd, /<bundle>/);
   assert.doesNotMatch(skillMd, /(?<![\w/\\.-])spec\/PLAN\.template\.md\b/);
-  assert.doesNotMatch(skillMd, /(?<![\w/\\.-])(?:scripts\/)?check-plan\.mjs\b/);
-  assert.ok(skillMd.includes(`## 3. Fill \`${expectedTpl}\``));
-  assert.ok(skillMd.includes(`node ${expectedChk} --plan <repo-relative-plan-path> --json`));
+  assert.doesNotMatch(skillMd, /(?<![\w/\\.-])(?:scripts\/)?swarm\.mjs\b/);
+  assert.ok(skillMd.includes(`using \`${expectedTpl}\``));
+  assert.ok(skillMd.includes(`node ${expectedSwarm} plan check <planDir> --json`));
   assert.ok(fs.existsSync(path.resolve(outDir, expectedTpl)), "rewritten template path must exist");
-  assert.ok(fs.existsSync(path.resolve(outDir, expectedChk)), "rewritten check-plan path must exist");
+  assert.ok(fs.existsSync(path.resolve(outDir, expectedSwarm)), "rewritten swarm.mjs path must exist");
 
   const bundlePrefix = ".agents/plugins/agent-swarm";
   const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n").trimEnd();
   const expectedSkillSnapshot = `${rawSkill
     .replace(/<bundle>\/spec\/([\w.-]+)\b/g, `${bundlePrefix}/spec/$1`)
     .replace(/<bundle>\/skills\/([\w.-]+\/SKILL\.md)\b/g, `${bundlePrefix}/skills/$1`)
-    .replaceAll("spec/PLAN.template.md", expectedTpl)
-    .replaceAll("node <bundle>/scripts/check-plan.mjs", `node ${expectedChk}`)
-    .replace(/(?<![\w/\\.-])check-plan\.mjs\b/g, expectedChk)}\n`;
+    .replaceAll("node <bundle>/scripts/swarm.mjs", `node ${expectedSwarm}`)}\n`;
   assert.equal(skillMd, expectedSkillSnapshot);
 
   // Re-run must be byte-identical across TOMLs, skill, and hooks.json
@@ -419,18 +415,18 @@ test("codex: plan-intake rewrites external bundle paths with spaces, CLI end-to-
   const posixBundle = toPosix(spacedBundle);
   assert.doesNotMatch(skillMd, /<bundle>/);
   assert.ok(skillMd.includes(`${posixBundle}/spec/PLAN.template.md`));
-  assert.ok(skillMd.includes(`node "${posixBundle}/scripts/check-plan.mjs" --plan <repo-relative-plan-path> --json`));
+  assert.ok(skillMd.includes(`node "${posixBundle}/scripts/swarm.mjs" plan check <planDir> --json`));
   assert.equal(renderPlanIntakeSkill(skillMd, targetRepo, spacedBundle), skillMd);
 
   const cliOut = tempOut(t);
   const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "codex", "--out", cliOut], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const cliSkill = fs.readFileSync(path.join(cliOut, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8");
-  const tplMatch = cliSkill.match(/## 3\. Fill `([^`]+)`/);
-  const chkMatch = cliSkill.match(/node (?:"([^"]+)"|(\S+)) --plan/);
+  const tplMatch = cliSkill.match(/using `([^`]+)` for `plan\.md`/);
+  const chkMatch = cliSkill.match(/node (?:"([^"]+)"|(\S+)) plan check/);
   assert.ok(tplMatch && fs.existsSync(path.resolve(cliOut, tplMatch[1])), "CLI rewritten PLAN.template.md must exist");
   const chkPath = chkMatch?.[1] ?? chkMatch?.[2];
-  assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten check-plan.mjs must exist");
+  assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten swarm.mjs must exist");
 
   const partialBundle = path.join(scratch, "partial-bundle");
   const partialOut = tempOut(t);
@@ -451,8 +447,7 @@ test("generic: creates fresh AGENTS.md marker block, exports 9 roles + plan-inta
     "agents",
     path.join("skills", "plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
-    path.join("scripts", "check-plan.mjs"),
-    path.join("scripts", "check-close.mjs"),
+    path.join("scripts", "swarm.mjs"),
     path.join("scripts", "detect-presets.mjs"),
     path.join("scripts", "run-locked.mjs")
   ]) {
@@ -477,10 +472,11 @@ test("generic: creates fresh AGENTS.md marker block, exports 9 roles + plan-inta
   assert.ok(agentsMd.includes(".agent-swarm/roles/*.md"));
   assert.ok(agentsMd.includes(".agents/plugins/agent-swarm/spec/PLAN.template.md"));
   assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/detect-presets.mjs --repo . --write"));
-  assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/check-plan.mjs --plan <repo-relative-plan-path> --json"));
+  assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs plan check <planDir> --json"));
+  assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs start <planDir> --as <harness>"));
   assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/run-locked.mjs --wait 120 -- <cmd>"));
-  assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/check-close.mjs --repo . --fingerprint"));
-  assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/check-close.mjs --repo . --json"));
+  assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs review start <kind> --model <m> --token <t>"));
+  assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs close --token <t>"));
   assert.doesNotMatch(
     agentsMd,
     /\b(gemini-\d[\w-]*|claude-(?:opus|sonnet|haiku)[\w-]*|opus|sonnet|haiku|gpt-\d[\w.-]*|o[134]-mini|deepseek-[\w-]+|kimi-[\w-]+)\b/i
@@ -507,8 +503,8 @@ test("generic: creates fresh AGENTS.md marker block, exports 9 roles + plan-inta
 
   const planIntake = fs.readFileSync(res.planIntakeFile, "utf8");
   assert.doesNotMatch(planIntake, /<bundle>/);
-  assert.ok(planIntake.includes("node .agents/plugins/agent-swarm/scripts/check-plan.mjs --plan <repo-relative-plan-path> --json"));
-  assert.ok(planIntake.includes("## 3. Fill `.agents/plugins/agent-swarm/spec/PLAN.template.md`"));
+  assert.ok(planIntake.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs plan check <planDir> --json"));
+  assert.ok(planIntake.includes("using `.agents/plugins/agent-swarm/spec/PLAN.template.md`"));
 
   // Re-run must produce zero diff across AGENTS.md, roles, and plan-intake.md
   exportAdapters({ target: "generic", outDir, bundleRoot: nestedBundle });
@@ -595,8 +591,8 @@ test("generic: CLI --target generic end-to-end, external paths with spaces, and 
   const res = exportAdapters({ target: "generic", outDir: targetRepo, bundleRoot: spacedBundle });
   const posixBundle = toPosix(spacedBundle);
   const agentsMd = fs.readFileSync(res.agentsMd, "utf8");
-  assert.ok(agentsMd.includes(`node "${posixBundle}/scripts/check-plan.mjs"`));
-  assert.ok(agentsMd.includes(`node "${posixBundle}/scripts/check-close.mjs"`));
+  assert.ok(agentsMd.includes(`node "${posixBundle}/scripts/swarm.mjs" plan check`));
+  assert.ok(agentsMd.includes(`node "${posixBundle}/scripts/swarm.mjs" close --token <t>`));
   const specRole = fs.readFileSync(path.join(res.rolesDir, "spec-reviewer.md"), "utf8");
   assert.ok(specRole.includes(`node "${posixBundle}/scripts/check-close.mjs" --fingerprint`));
 
@@ -606,11 +602,11 @@ test("generic: CLI --target generic end-to-end, external paths with spaces, and 
   assert.match(r.stdout, /AGENTS\.md/);
   assert.match(r.stdout, /no hooks/i);
   const cliIntake = fs.readFileSync(path.join(cliOut, ".agent-swarm", "plan-intake.md"), "utf8");
-  const tplMatch = cliIntake.match(/## 3\. Fill `([^`]+)`/);
-  const chkMatch = cliIntake.match(/node (?:"([^"]+)"|(\S+)) --plan/);
+  const tplMatch = cliIntake.match(/using `([^`]+)` for `plan\.md`/);
+  const chkMatch = cliIntake.match(/node (?:"([^"]+)"|(\S+)) plan check/);
   assert.ok(tplMatch && fs.existsSync(path.resolve(cliOut, tplMatch[1])), "CLI rewritten PLAN.template.md must exist");
   const chkPath = chkMatch?.[1] ?? chkMatch?.[2];
-  assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten check-plan.mjs must exist");
+  assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten swarm.mjs must exist");
 
   const partialBundle = path.join(scratch, "partial-bundle");
   const partialOut = tempOut(t);
@@ -671,8 +667,7 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
     "agents",
     path.join("skills", "plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
-    path.join("scripts", "check-plan.mjs"),
-    path.join("scripts", "check-close.mjs"),
+    path.join("scripts", "swarm.mjs"),
     path.join("scripts", "detect-presets.mjs"),
     path.join("scripts", "run-locked.mjs")
   ]) {
@@ -706,14 +701,14 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   assert.equal(renderPlanIntakeSkill(rawSkill, outDir, nestedBundle, { preferAbsolute: false }), defaultSkill);
   const absSkill = renderPlanIntakeSkill(rawSkill, outDir, nestedBundle, { preferAbsolute: true });
   assert.ok(absSkill.includes(`${nestedPosix}/spec/PLAN.template.md`));
-  assert.ok(absSkill.includes(`node ${nestedPosix}/scripts/check-plan.mjs`));
+  assert.ok(absSkill.includes(`node ${nestedPosix}/scripts/swarm.mjs`));
   assert.doesNotMatch(absSkill, /(?<![/\w.-])\.agents\/plugins\/agent-swarm\//);
 
   const defaultGenericBlock = renderGenericAgentsBlock(outDir, nestedBundle);
   assert.equal(renderGenericAgentsBlock(outDir, nestedBundle, [], { preferAbsolute: false }), defaultGenericBlock);
   const absGenericBlock = renderGenericAgentsBlock(outDir, nestedBundle, [], { preferAbsolute: true });
   assert.ok(absGenericBlock.includes(`${nestedPosix}/spec/PLAN.template.md`));
-  assert.ok(absGenericBlock.includes(`node ${nestedPosix}/scripts/check-close.mjs`));
+  assert.ok(absGenericBlock.includes(`node ${nestedPosix}/scripts/swarm.mjs`));
 
   // exportAdapters with preferAbsolute: true vs default { preferAbsolute: false }
   const claudeRelOut = tempOut(t);
@@ -734,7 +729,7 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   assert.equal(codexHooks.hooks.PreToolUse[0].hooks[0].command, `node ${nestedPosix}/scripts/hook-codex.mjs`);
   const codexSkill = fs.readFileSync(codexAbs.skillFile, "utf8");
   assert.ok(codexSkill.includes(`${nestedPosix}/spec/PLAN.template.md`));
-  assert.ok(codexSkill.includes(`node ${nestedPosix}/scripts/check-plan.mjs`));
+  assert.ok(codexSkill.includes(`node ${nestedPosix}/scripts/swarm.mjs`));
 
   // Spaced bundle path with preferAbsolute: true quotes command safely
   const spacedBundle = path.join(scratch, "my plugins", "agent-swarm");
@@ -748,8 +743,8 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   );
   const spacedGenericOut = tempOut(t);
   const spacedGeneric = exportAdapters({ target: "generic", outDir: spacedGenericOut, bundleRoot: spacedBundle, preferAbsolute: true });
-  assert.ok(fs.readFileSync(spacedGeneric.agentsMd, "utf8").includes(`node "${spacedPosix}/scripts/check-plan.mjs"`));
-  assert.ok(fs.readFileSync(spacedGeneric.planIntakeFile, "utf8").includes(`node "${spacedPosix}/scripts/check-plan.mjs"`));
+  assert.ok(fs.readFileSync(spacedGeneric.agentsMd, "utf8").includes(`node "${spacedPosix}/scripts/swarm.mjs"`));
+  assert.ok(fs.readFileSync(spacedGeneric.planIntakeFile, "utf8").includes(`node "${spacedPosix}/scripts/swarm.mjs"`));
 });
 
 test("TC-06 (v2.2): EXPORTED_SKILLS is frozen 4-skill list, exportAdapters writes all 4 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
@@ -877,5 +872,26 @@ test("TC-08 (v2.2): missing skill source (skills/ui-audit absent) exports other 
       assert.equal(fs.existsSync(path.join(outDir, ".agent-swarm", "ui-audit.md")), false);
       assert.ok(toPosix(res.planIntakeFile).endsWith(".agent-swarm/plan-intake.md"));
     }
+  }
+});
+
+test("AC-5: renderGenericAgentsBlock with empty agents roster lists no role name on the Role definitions line", (t) => {
+  const outDir = tempOut(t);
+  const block = renderGenericAgentsBlock(outDir, bundleRoot, []);
+  const roleLine = block.split("\n").find((line) => line.includes("Role definitions"));
+  assert.ok(roleLine, "expected Role definitions line in generic AGENTS block");
+
+  const agentNames = fs
+    .readdirSync(path.join(bundleRoot, "agents"))
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => path.basename(f, ".md"));
+  assert.ok(agentNames.length > 0, "expected bundle agents/*.md to contain at least one role");
+
+  for (const name of agentNames) {
+    assert.equal(
+      roleLine.includes(name),
+      false,
+      `empty roster Role definitions line must not include "${name}": ${roleLine}`
+    );
   }
 });

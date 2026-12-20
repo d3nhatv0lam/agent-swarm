@@ -4,6 +4,7 @@ import path from "node:path";
 import { changedPaths, hashFileChunked, planFp } from "../git.mjs";
 import { toPosix } from "../glob.mjs";
 import { attribute, specDirOf } from "../perm.mjs";
+import { loadTestGlobs } from "../plancheck.mjs";
 import { readRun } from "../run.mjs";
 import { SwarmError, checkToken, fail, planDirAbs, readJsonCapped } from "./common.mjs";
 
@@ -21,7 +22,7 @@ export function snapshotPlan(snapshot) {
   return typeof raw === "object" && !Array.isArray(raw) ? raw : null;
 }
 
-export function resolveContractPaths(_paths, absPlanDir, snapshot, fsImpl = fs) {
+export function resolveContractPaths(absPlanDir, snapshot, fsImpl = fs) {
   const parsed = snapshotPlan(snapshot);
   if (Array.isArray(parsed?.contracts)) {
     return parsed.contracts;
@@ -57,7 +58,7 @@ export function loadActive(
 export function assertPlanUnchanged(paths, run, snapshot, { fs: fsOverride } = {}) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const absPlanDir = planDirAbs(paths, run, fsImpl);
-  const contractPaths = resolveContractPaths(paths, absPlanDir, snapshot, fsImpl);
+  const contractPaths = resolveContractPaths(absPlanDir, snapshot, fsImpl);
 
   let actual;
   try {
@@ -111,15 +112,17 @@ export function hashOf(repoRoot, { fs: fsOverride } = {}) {
   };
 }
 
-export function diffGate(paths, run, { fs: fsImpl, gitOpts = {} } = {}) {
+export function diffGate(paths, run, { fs: fsImpl, gitOpts = {}, schemas } = {}) {
   const swarmRel = toPosix(path.relative(paths.repoRoot, paths.swarmDir)).replace(/\/+$/, "");
   const changed = changedPaths(paths.repoRoot, run.base, gitOpts).filter(
     (p) => p !== swarmRel && !p.startsWith(`${swarmRel}/`)
   );
+  const testGlobs = loadTestGlobs(paths, { schemas, fs: fsImpl });
   const hashFn = hashOf(paths.repoRoot, { fs: fsImpl });
   const { strays, byTask } = attribute(run, changed, {
     specDir: specDirOf(run),
-    hashOf: hashFn
+    hashOf: hashFn,
+    testGlobs
   });
   return { changed, strays, byTask, hashFn };
 }

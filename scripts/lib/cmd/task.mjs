@@ -12,6 +12,7 @@ const VALID_EXITS = new Set(["quota", "model-unavailable", "error"]);
 function parseStartArgs(args = []) {
   const { flags, positionals } = parseFlags(args, {
     value: ["--model", "--effort", "--token"],
+    allowEmpty: ["--token"],
     maxPositionals: 1
   });
   const id = positionals[0];
@@ -30,6 +31,7 @@ function parseStartArgs(args = []) {
 function parseDoneArgs(args = []) {
   const { flags, positionals } = parseFlags(args, {
     value: ["--token"],
+    allowEmpty: ["--token"],
     maxPositionals: 1
   });
   const id = positionals[0];
@@ -45,9 +47,24 @@ function parseDoneArgs(args = []) {
 function parseFailArgs(args = []) {
   const { flags, positionals } = parseFlags(args, {
     value: ["--exit", "--token"],
+    allowEmpty: ["--token"],
     maxPositionals: 1
   });
-  return { id: positionals[0], exitKind: flags.exit, token: flags.token };
+  const id = positionals[0];
+  const exitKind = flags.exit;
+
+  if (!id) {
+    throwFail("E_USAGE", { arg: "id" }, "Missing required task id");
+  }
+  if (!VALID_EXITS.has(exitKind)) {
+    throwFail(
+      "E_USAGE",
+      { flag: "--exit", exit: exitKind ?? null },
+      "Invalid or missing --exit <quota|model-unavailable|error>"
+    );
+  }
+
+  return { id, exitKind, token: flags.token };
 }
 
 export async function start(args = [], ctx = {}) {
@@ -205,17 +222,6 @@ export async function fail(args = [], ctx = {}) {
     const { id, exitKind, token } = parseFailArgs(args);
     const paths = resolveRun(cwd, gitOpts);
     const { run } = loadActive(paths, token, { bundleRoot, fs: fsImpl });
-
-    if (!id) {
-      throwFail("E_USAGE", { arg: "id" }, "Missing required task id");
-    }
-    if (!VALID_EXITS.has(exitKind)) {
-      throwFail(
-        "E_USAGE",
-        { flag: "--exit", exit: exitKind ?? null },
-        "Invalid or missing --exit <quota|model-unavailable|error>"
-      );
-    }
 
     const task = findTask(run, id);
     if (task.state !== "running") {

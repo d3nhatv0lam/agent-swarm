@@ -309,5 +309,11 @@ export function seedClosable(repoRoot, token, opts = {}) {
     fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
   }
 
+  fs.writeFileSync(
+    path.join(paths.repoRoot, run.planDir, "handover.md"),
+    "## Pitfalls & Lessons\n- fixture\nLessons: none — fixture\n",
+    "utf8"
+  );
+
   return { rev: readRun(paths).run.rev };
 }

@@ -675,7 +675,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.json.code, "E_NOT_OWNER");
       assert.deepEqual(
         res.json.details.failures.map((f) => f.code),
-        ["E_NOT_OWNER", "E_PAUSED", "E_TASKS_OPEN", "E_HEAD_MOVED", "E_PLAN_CHANGED", "E_OUT_OF_SCOPE", "E_REVIEW_INVALID", "E_REVIEW_INVALID"]
+        ["E_NOT_OWNER", "E_PAUSED", "E_TASKS_OPEN", "E_HEAD_MOVED", "E_PLAN_CHANGED", "E_OUT_OF_SCOPE", "E_REVIEW_INVALID", "E_REVIEW_INVALID", "E_NO_LESSONS"]
       );
       for (const f of res.json.details.failures) {
         assert.ok(f.rule, `failure ${f.code} must carry rule id`);
@@ -689,7 +689,11 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       const paths = resolveRun(repoRoot);
       seedClosable(repoRoot, started.json.token);
       const revBefore = readRun(paths).run.rev;
-      fs.writeFileSync(path.join(planDir, "handover.md"), "existing\n", "utf8");
+      fs.writeFileSync(
+        path.join(planDir, "handover.md"),
+        "Outcome: closed\n## Pitfalls & Lessons\n- fixture\nLessons: none — fixture\n",
+        "utf8"
+      );
 
       const res = runSwarmCli(["close", "--token", started.json.token, "--json"], { cwd: repoRoot });
       assert.equal(res.status, 2);
@@ -722,6 +726,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.match(handoverText, /^Outcome: closed$/m);
       assert.match(handoverText, new RegExp(`^Run: ${started.json.runId}$`, "m"));
       assert.match(handoverText, new RegExp(`^Base: ${baseSha}$`, "m"));
+      assert.match(handoverText, /^## Pitfalls & Lessons$/m);
 
       const second = runSwarmCli(["close", "--token", started.json.token, "--json"], { cwd: repoRoot });
       assert.equal(second.status, 2);
@@ -800,7 +805,11 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
         `expected E_STALE_REV or E_NOT_OWNER, got ${res.result.code}`
       );
       assert.equal(fs.existsSync(paths.currentDir), true, "currentDir must remain intact");
-      assert.equal(fs.existsSync(handoverPath), false, "handover.md must not be written");
+      assert.notEqual(
+        fs.readFileSync(handoverPath, "utf8").split(/\r?\n/, 1)[0],
+        "Outcome: closed",
+        "handover.md must remain a draft"
+      );
       assert.equal(readRun(paths).run.rev, revAfterSeed + 1);
     }
   });
@@ -904,7 +913,10 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.exitCode, 2);
       assert.equal(res.result.code, "E_ARCHIVE_FAILED");
       assert.equal(fs.existsSync(paths.currentDir), true);
-      assert.equal(fs.existsSync(path.join(planDir, "handover.md")), false);
+      assert.notEqual(
+        fs.readFileSync(path.join(planDir, "handover.md"), "utf8").split(/\r?\n/, 1)[0],
+        "Outcome: closed"
+      );
 
       const abortRes = await abortCmd.abort(
         ["--json"],
@@ -962,7 +974,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
     assert.ok(c.count <= 5, `close spawned git ${c.count} times (> 5)`);
   });
 
-  test("regression: close refuses dangling symlink at handover.md with E_ARCHIVE_FAILED and leaves currentDir intact", async (t) => {
+  test("regression: close refuses dangling symlink at handover.md with E_NO_LESSONS (NO_HANDOVER) and leaves currentDir intact", async (t) => {
     const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
@@ -971,12 +983,16 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
     const revBefore = readRun(paths).run.rev;
 
     const missingTarget = path.join(makeTempDir(t, "swarm-dangling-"), "does-not-exist.md");
+    fs.rmSync(path.join(planDir, "handover.md"), { force: true });
     fs.symlinkSync(missingTarget, path.join(planDir, "handover.md"));
 
     const res = await closeCmd.run(["--token", started.json.token, "--json"], makeCmdCtx(repoRoot));
     assert.equal(res.exitCode, 2);
-    assert.equal(res.result.code, "E_ARCHIVE_FAILED");
-    assert.equal(res.result.details.reason, "handover exists");
+    assert.equal(res.result.code, "E_NO_LESSONS");
+    assert.ok(
+      res.result.details.failures.some((f) => f.code === "E_NO_LESSONS" && f.reason === "NO_HANDOVER"),
+      `expected NO_HANDOVER in failures, got ${JSON.stringify(res.result.details.failures)}`
+    );
     assert.equal(fs.existsSync(paths.currentDir), true);
     assert.equal(readRun(paths).run.rev, revBefore);
     assert.equal(fs.existsSync(missingTarget), false);

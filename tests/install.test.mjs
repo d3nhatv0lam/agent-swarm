@@ -384,12 +384,12 @@ test("TC-03: Global (-g) Antigravity vs Vendor-Neutral Global (-g --harness clau
 
   const codexSkill = fs.readFileSync(path.join(neutralHome, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8");
   assert.ok(codexSkill.includes(`${destPosix}/spec/PLAN.template.md`), "global codex skill must use absolute POSIX template path");
-  assert.ok(codexSkill.includes(`${destPosix}/scripts/check-plan.mjs`), "global codex skill must use absolute POSIX check-plan path");
+  assert.ok(codexSkill.includes(`${destPosix}/scripts/swarm.mjs`), "global codex skill must use absolute POSIX swarm.mjs path");
   assert.doesNotMatch(codexSkill, /(?<![/\w.-])\.agents\/plugins\/agent-swarm\//);
 
   const claudeSkill = fs.readFileSync(path.join(neutralHome, ".claude", "skills", "plan-intake", "SKILL.md"), "utf8");
   assert.ok(claudeSkill.includes(`${destPosix}/spec/PLAN.template.md`));
-  assert.ok(claudeSkill.includes(`${destPosix}/scripts/check-plan.mjs`));
+  assert.ok(claudeSkill.includes(`${destPosix}/scripts/swarm.mjs`));
 
   assert.deepEqual(fs.readdirSync(cwdProj), []);
 });
@@ -586,7 +586,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
   const freshPlanIntake = fs.readFileSync(path.join(skillsRoot, "plan-intake", "SKILL.md"), "utf8");
   assert.doesNotMatch(freshPlanIntake, /stale loose skill/);
   assert.ok(freshPlanIntake.includes(".agents/plugins/agent-swarm/spec/PLAN.template.md"));
-  assert.ok(freshPlanIntake.includes("node .agents/plugins/agent-swarm/scripts/check-plan.mjs"));
+  assert.ok(freshPlanIntake.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs"));
 
   // File symlink inside .agents/skills -> unlinked without touching external file (when OS allows file symlinks)
   const extFile = path.join(externalTarget, "loose-file.md");
@@ -916,10 +916,10 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.m
     assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${rel} must contain zero banned model names`);
   }
 
-  // Snapshot invariant: skills/plan-intake/SKILL.md must not add <bundle> literals outside node <bundle>/scripts/check-plan.mjs, <bundle>/spec/, and <bundle>/skills/
+  // Snapshot invariant: skills/plan-intake/SKILL.md must not add <bundle> literals outside node <bundle>/scripts/swarm.mjs, <bundle>/spec/, and <bundle>/skills/
   const intakeRaw = fs.readFileSync(path.join(repoRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
   const stripped = intakeRaw
-    .replace(/node <bundle>\/scripts\/check-plan\.mjs/g, "")
+    .replace(/node <bundle>\/scripts\/swarm\.mjs/g, "")
     .replace(/<bundle>\/spec\//g, "")
     .replace(/<bundle>\/skills\//g, "");
   assert.doesNotMatch(stripped, /<bundle>/, "plan-intake SKILL.md must not introduce new <bundle> literals");

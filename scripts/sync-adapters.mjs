@@ -69,15 +69,9 @@ export function hookCommandFor(outDir, scriptName, bundleRoot = BUNDLE_ROOT, { p
 
 export function renderSkill(raw, outDir, bundleRoot = BUNDLE_ROOT, { preferAbsolute = false } = {}) {
   const templatePath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot, { preferAbsolute });
-  const checkPlanPath = bundlePathFor(outDir, "scripts/check-plan.mjs", bundleRoot, { preferAbsolute });
-  const checkPlanCmd = formatNodeScriptCommand(checkPlanPath);
   const rewritten = String(raw)
     .replace(/\r\n?/g, "\n")
-    .replace(/<bundle>\/spec\/PLAN\.template\.md\b|(?<![\w/\\.-])spec\/PLAN\.template\.md\b/g, () => templatePath)
-    .replace(
-      /node\s+(?:<bundle>\/)?(?:scripts\/)?check-plan\.mjs\b|<bundle>\/scripts\/check-plan\.mjs\b|(?<![\w/\\.-])(?:scripts\/)?check-plan\.mjs\b/g,
-      (m) => (m.startsWith("node") ? checkPlanCmd : checkPlanPath)
-    );
+    .replace(/<bundle>\/spec\/PLAN\.template\.md\b|(?<![\w/\\.-])spec\/PLAN\.template\.md\b/g, () => templatePath);
   return rewriteBundleScriptRefs(rewritten, outDir, bundleRoot, { preferAbsolute });
 }
 
@@ -246,12 +240,9 @@ export function renderGenericAgentsBlock(
 ) {
   const tplPath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot, { preferAbsolute });
   const detectCmd = hookCommandFor(outDir, "detect-presets.mjs", bundleRoot, { preferAbsolute });
-  const checkPlanCmd = hookCommandFor(outDir, "check-plan.mjs", bundleRoot, { preferAbsolute });
+  const swarmCmd = hookCommandFor(outDir, "swarm.mjs", bundleRoot, { preferAbsolute });
   const runLockedCmd = hookCommandFor(outDir, "run-locked.mjs", bundleRoot, { preferAbsolute });
-  const checkCloseCmd = hookCommandFor(outDir, "check-close.mjs", bundleRoot, { preferAbsolute });
-  const roleList = agents.length
-    ? agents.map((a) => `\`${a.name}\``).join(", ")
-    : "`orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `security-agent`, `ui-agent`, `fast-executor`, `spec-reviewer`, `quality-reviewer`";
+  const roleList = agents.map((a) => `\`${a.name}\``).join(", ");
   const skillList = skills.map((name) => `\`.agent-swarm/${name}.md\``).join(", ");
 
   return [
@@ -266,10 +257,10 @@ export function renderGenericAgentsBlock(
     "",
     "### Manual Gate Commands",
     `1. **Detect presets (Phase 0):** \`${detectCmd} --repo . --write\``,
-    `2. **Plan readiness gate (Phase 0, hard gate):** \`${checkPlanCmd} --plan <repo-relative-plan-path> --json\` — must exit \`0\` (\`READY\`) before setting \`Status: ACTIVE\` with \`Source Plan:\` and \`Base Commit:\` in \`.swarm/SHARED_MEMORY.md\`. If \`SUGGEST_SINGLE_AGENT\` is reported, ask the user before starting a swarm.`,
+    `2. **Plan readiness gate (Phase 0, hard gate):** \`${swarmCmd} plan check <planDir> --json\` — must exit \`0\` before \`${swarmCmd} start <planDir> --as <harness>\`.`,
     `3. **Single-flight heavy builds/tests (Phase 2–3):** \`${runLockedCmd} --wait 120 -- <cmd>\``,
-    `4. **Diff fingerprint for reviews (Phase 2.5):** \`${checkCloseCmd} --repo . --fingerprint\` — \`spec-reviewer\` writes \`.swarm/reviews/spec.md\` first; \`quality-reviewer\` writes \`.swarm/reviews/quality.md\` after spec \`PASS\` (or \`SKIPPED\` below threshold); \`ui-agent\` writes \`.swarm/reviews/ui.md\` when UI review is required. All record \`Reviewed-Diff: sha256:<hex>\` and \`Evidence:\` for \`PASS\`.`,
-    `5. **Close gate (Phase 4, hard gate):** \`${checkCloseCmd} --repo . --json\` — must exit \`0\` (\`CLOSE_OK\`) before setting \`Status: CLOSED\`.`,
+    `4. **Diff fingerprint for reviews (Phase 2.5):** \`${swarmCmd} review start <kind> --model <m> --token <t>\` for each required kind (\`spec\` first, then \`quality\` after spec \`PASS\`, \`ui\` when required) — records the fingerprints, and the reviewer then writes its verdict to \`.swarm/current/reviews/<kind>.md\`.`,
+    `5. **Close gate (Phase 4, hard gate):** \`${swarmCmd} close --token <t>\` — must exit \`0\`.`,
     "",
     "### Five Non-Negotiable Laws",
     "1. **Single Owner per Lane:** Edit only paths inside your role's `owns` globs; never modify Orchestrator state files or another reviewer's verdict file.",
@@ -433,7 +424,7 @@ export function exportAdapters({
       rolesDir,
       planIntakeFile,
       skillFiles,
-      note: "Generic target is Tier 2 (best-effort, no hooks): run check-plan.mjs, run-locked.mjs, and check-close.mjs manually.",
+      note: "Generic target is Tier 2 (best-effort, no hooks): run swarm.mjs plan check, run-locked.mjs, and swarm.mjs close manually.",
       warnings
     };
   }

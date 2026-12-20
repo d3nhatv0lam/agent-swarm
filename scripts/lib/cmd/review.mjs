@@ -90,7 +90,7 @@ export async function start(args = [], ctx = {}) {
 
     // Snapshot & reset review file
     const fp = contentFp(paths.repoRoot, {
-      excludeDirs: [paths.swarmDir, specDirOf(run)],
+      excludeDirs: [paths.swarmDir, specDirOf(run), "docs/LESSONS.md"],
       ...gitOpts,
       ...(fsOverride ? { fs: fsImpl } : {})
     });

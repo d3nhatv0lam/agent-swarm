@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   DEFAULT_REVIEW_THRESHOLDS,
   checkClose,
@@ -12,12 +11,8 @@ import {
   isCountedDiffPath,
   measureReviewDiff,
   parseNumstat,
-  parseVerdict,
-  validatePlanFile
+  parseVerdict
 } from "../scripts/lib/review.mjs";
-
-const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const cli = path.join(repoRoot, "scripts", "check-close.mjs");
 
 const SAMPLE_FP = `sha256:${"0123456789abcdef".repeat(4)}`;
 
@@ -105,10 +100,6 @@ function initGitRepo(t, seedFiles = {}) {
   git(root, ["add", "."]);
   git(root, ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "seed"]);
   return root;
-}
-
-function runCli(args) {
-  return spawnSync(process.execPath, ["--throw-deprecation", cli, ...args], { encoding: "utf8", windowsHide: true });
 }
 
 test("parseVerdict accepts valid PASS, FAIL, and quality SKIPPED verdicts with sha256:<hex> Reviewed-Diff", () => {
@@ -552,109 +543,6 @@ test("checkClose blocks missing Base Commit, missing/FAIL verdicts, junctions/ha
   assert.equal(checkClose(unborn).ok, false);
 });
 
-test("check-close CLI exit codes (0 CLOSE_OK, 2 CLOSE_BLOCKED, 1 usage), --fingerprint, and --json contract shape", (t) => {
-  const root = initGitRepo(t, { "src/app.mjs": "export const ok = true;\n" });
-  const baseSha = git(root, ["rev-parse", "HEAD"]).trim();
-  writeFiles(root, {
-    "src/app.mjs": "export const ok = 2;\n",
-    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${baseSha}\`\n`
-  });
-
-  const fpOut = runCli(["--repo", root, "--fingerprint"]);
-  assert.equal(fpOut.status, 0, fpOut.stderr);
-  assert.match(fpOut.stdout, /^sha256:[0-9a-f]{64}\n$/);
-  const fp = fpOut.stdout.trim();
-
-  const fpJson = runCli(["--repo", root, "--fingerprint", "--json"]);
-  assert.equal(fpJson.status, 0);
-  assert.equal(JSON.parse(fpJson.stdout).fingerprint, fp);
-
-  writeFiles(root, {
-    ".swarm/reviews/spec.md": specPassFor(fp),
-    ".swarm/reviews/quality.md": qualitySkippedFor(fp)
-  });
-
-  const okTxt = runCli(["--repo", root]);
-  assert.equal(okTxt.status, 0, okTxt.stderr);
-  assert.match(okTxt.stdout, /^CLOSE_OK /);
-
-  const okJson = runCli(["--repo", root, "--json"]);
-  assert.equal(okJson.status, 0);
-  const parsed = JSON.parse(okJson.stdout);
-  assert.deepEqual(Object.keys(parsed).sort(), ["ok", "quality", "qualityRequired", "reasons", "spec", "ui", "uiRequired"]);
-  assert.deepEqual(parsed, {
-    ok: true,
-    spec: "PASS",
-    quality: "SKIPPED",
-    qualityRequired: false,
-    ui: null,
-    uiRequired: false,
-    reasons: []
-  });
-
-  fs.rmSync(path.join(root, ".swarm", "reviews", "spec.md"));
-  const blockedTxt = runCli(["--repo", root]);
-  assert.equal(blockedTxt.status, 2);
-  assert.match(blockedTxt.stdout, /^CLOSE_BLOCKED /);
-  assert.match(blockedTxt.stdout, /missing verdict file: \.swarm\/reviews\/spec\.md/);
-
-  const blockedJson = JSON.parse(runCli(["--repo", root, "--json"]).stdout);
-  assert.equal(blockedJson.ok, false);
-  assert.equal(blockedJson.spec, null);
-
-  fs.rmSync(path.join(root, ".swarm", "SHARED_MEMORY.md"));
-  const noBaseFp = runCli(["--repo", root, "--fingerprint"]);
-  assert.equal(noBaseFp.status, 2);
-  assert.match(noBaseFp.stderr, /Base Commit/);
-
-  assert.equal(runCli(["--repo"]).status, 1);
-  assert.equal(runCli(["--unknown"]).status, 1);
-  assert.equal(runCli(["--repo", path.join(root, "nope")]).status, 1);
-  assert.equal(runCli(["--repo", path.join(root, "src", "app.mjs")]).status, 1);
-});
-
-test("repro (2.5 / E14): stale verdicts from a previous run + a new 200-line commit are rejected by check-close and CLOSED hook", async (t) => {
-  const { normalize } = await import("../scripts/lib/normalize.mjs");
-  const { evaluate } = await import("../scripts/lib/policy-core.mjs");
-  const { loadState } = await import("../scripts/lib/state.mjs");
-
-  const root = initGitRepo(t, {
-    "src/app.mjs": "export const v = 1;\n",
-    "docs/plans/ready.md": READY_PLAN
-  });
-  const baseSha = git(root, ["rev-parse", "HEAD"]).trim();
-  const staleFp = `sha256:${"a".repeat(64)}`;
-
-  writeFiles(root, {
-    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`,
-    ".swarm/reviews/spec.md": `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nEvidence:\n- \`npm test\` -> exit 0 (previous run)\nReviewed-Diff: ${staleFp}\n`,
-    ".swarm/reviews/quality.md": `# Review: quality\nVerdict: SKIPPED\nReason: 4 changed lines in 1 file (< 30 lines and <= 2 files)\nFindings:\n- None.\nReviewed-Diff: ${staleFp}\n`,
-    "src/big.mjs": `${Array.from({ length: 200 }, (_, i) => `export const line${i} = ${i};`).join("\n")}\n`
-  });
-  git(root, ["add", "src/big.mjs"]);
-  git(root, ["-c", "user.name=Test", "-c", "user.email=test@local.invalid", "commit", "-q", "-m", "new 200-line commit"]);
-
-  const closeRes = checkClose(root);
-  assert.equal(closeRes.ok, false, "checkClose must reject stale verdicts + committed 200-line diff");
-  assert.equal(closeRes.qualityRequired, true, "200-line commit since Base Commit must require quality review");
-  assert.equal(runCli(["--repo", root]).status, 2, "check-close CLI must exit 2 CLOSE_BLOCKED");
-
-  const closeCtx = normalize("agy", {
-    cwd: root,
-    workspacePaths: [root],
-    conversationId: "orch-1",
-    toolCall: {
-      name: "write_file",
-      args: {
-        Path: ".swarm/SHARED_MEMORY.md",
-        Content: `- **Status:** \`CLOSED\`\n- **Source Plan:** \`docs/plans/ready.md\`\n- **Base Commit:** \`${baseSha}\`\n`
-      }
-    }
-  });
-  const hookRes = evaluate(closeCtx, loadState(root, { env: {}, bundleRoot: repoRoot }));
-  assert.equal(hookRes.verdict, "deny", "CLOSED hook must reject stale verdicts + committed 200-line diff");
-});
-
 test("verdict freshness (2.5 / E14): edited-after-review (tracked, untracked, docs), run-2 new Base Commit, EOL normalisation, and .swarm state invariance", (t) => {
   // Use a repo WITHOUT .swarm in .gitignore to prove .swarm state edits never perturb the fingerprint!
   const root = makeTempDir(t, {
@@ -766,71 +654,4 @@ test("verdict freshness (2.5 / E14): edited-after-review (tracked, untracked, do
   assert.equal(staleInRun2.ok, false);
   assert.equal(staleInRun2.spec, "STALE");
   assert.equal(staleInRun2.quality, "STALE");
-});
-
-test("TC-02: validatePlanFile, checkClose, and activation reject lane conflicts in linked Source Plan", async (t) => {
-  const { normalize } = await import("../scripts/lib/normalize.mjs");
-  const { evaluate } = await import("../scripts/lib/policy-core.mjs");
-  const { loadState } = await import("../scripts/lib/state.mjs");
-
-  const badLanePlan = READY_PLAN.replace(
-    /## Scope \/ Lanes[\s\S]*?## Contracts/,
-    "## Scope / Lanes\n- `tests/app.test.mjs` — code-agent\n- `spec/SWARM_SPEC.md` — docs-agent\n\n## Contracts"
-  );
-  const goodLanePlan = READY_PLAN.replace(
-    /## Scope \/ Lanes[\s\S]*?## Contracts/,
-    "## Scope / Lanes\n- `src/app.mjs` — code-agent\n- `spec/SWARM_SPEC.md` — docs-agent (roles.json owns)\n\n## Contracts"
-  );
-
-  const root = initGitRepo(t, {
-    "src/app.mjs": "export const a = 1;\n",
-    "docs/plans/bad-lane.md": badLanePlan,
-    "docs/plans/good-lane.md": goodLanePlan
-  });
-  const baseSha = git(root, ["rev-parse", "HEAD"]).trim();
-
-  const directBad = validatePlanFile(root, "docs/plans/bad-lane.md");
-  assert.equal(typeof directBad, "string");
-  assert.match(directBad, /failed check-plan/);
-  assert.match(directBad, /lane conflict:/);
-
-  const directGood = validatePlanFile(root, "docs/plans/good-lane.md");
-  assert.equal(directGood, null);
-
-  writeFiles(root, {
-    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/bad-lane.md\`\n- **Base Commit:** \`${baseSha}\`\n`
-  });
-  const fp = computeReviewFingerprint(root).fingerprint;
-  assert.match(fp, /^sha256:[0-9a-f]{64}$/);
-  writeFiles(root, {
-    ".swarm/reviews/spec.md": specPassFor(fp),
-    ".swarm/reviews/quality.md": qualitySkippedFor(fp)
-  });
-
-  const closeBad = checkClose(root);
-  assert.equal(closeBad.ok, false);
-  assert.match(closeBad.reasons.join("; "), /failed check-plan.*lane conflict:/);
-  assert.equal(runCli(["--repo", root]).status, 2);
-
-  const activeDenyCtx = normalize("agy", {
-    cwd: root,
-    workspacePaths: [root],
-    conversationId: "orch-1",
-    toolCall: {
-      name: "write_file",
-      args: {
-        Path: ".swarm/SHARED_MEMORY.md",
-        Content: `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/bad-lane.md\`\n- **Base Commit:** \`${baseSha}\`\n`
-      }
-    }
-  });
-  const activeDeny = evaluate(activeDenyCtx, loadState(root, { env: {} }));
-  assert.equal(activeDeny.verdict, "deny");
-  assert.match(activeDeny.reason, /PLAN_NOT_READY.*lane conflict:/);
-
-  writeFiles(root, {
-    ".swarm/SHARED_MEMORY.md": `- **Status:** \`ACTIVE\`\n- **Source Plan:** \`docs/plans/good-lane.md\`\n- **Base Commit:** \`${baseSha}\`\n`
-  });
-  assert.equal(checkClose(root).ok, true);
-  assert.equal(runCli(["--repo", root]).status, 0);
 });

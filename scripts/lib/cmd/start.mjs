@@ -12,6 +12,7 @@ import {
   hashToken
 } from "./common.mjs";
 import { branch, head, isClean, planFp } from "../git.mjs";
+import { DEFAULT_TEST_GLOBS, checkPlan, isClosed, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, validate } from "../schema.mjs";
 
@@ -201,6 +202,9 @@ export async function run(args = [], ctx = {}) {
     let rawPlanJson = null;
     let rawPlanMd = null;
     let planObj = null;
+    let specDir = null;
+    let specJsonExists = false;
+    let specObj = null;
     let specId = null;
     const contracts = {};
     let computedPlanFp = null;
@@ -237,9 +241,8 @@ export async function run(args = [], ctx = {}) {
       rawPlanMd = readRegularCappedFile(fsImpl, path.join(planDirReal, "plan.md"), "plan.md", errors);
 
       // specId check
-      const specDir = path.resolve(planDirReal, "..", "..");
+      specDir = path.resolve(planDirReal, "..", "..");
       const specJsonPath = path.join(specDir, "spec.json");
-      let specJsonExists = false;
       try {
         fsImpl.lstatSync(specJsonPath);
         specJsonExists = true;
@@ -250,7 +253,6 @@ export async function run(args = [], ctx = {}) {
       if (specJsonExists) {
         const rawSpec = readRegularCappedFile(fsImpl, specJsonPath, "spec.json", errors);
         if (rawSpec !== null) {
-          let specObj = null;
           try {
             specObj = JSON.parse(rawSpec);
           } catch {
@@ -348,6 +350,46 @@ export async function run(args = [], ctx = {}) {
       fail("E_PLAN_INVALID", { errors }, "Plan validation failed");
     }
 
+    // 4a. Full plan check (cycles, overlaps, test-shaped builder globs, warnings)
+    const testGlobs = Array.isArray(configObj?.testGlobs)
+      ? [...configObj.testGlobs]
+      : [...DEFAULT_TEST_GLOBS];
+    const checkRes = checkPlan(planDirReal, { schemas, testGlobs, fs: fsImpl });
+    if (checkRes.errors.length > 0) {
+      const allTestGlob = checkRes.errors.every((e) => e.kind === "test-glob");
+      fail(
+        allTestGlob ? "E_TEST_GLOB_IN_BUILDER" : "E_PLAN_INVALID",
+        { errors: checkRes.errors },
+        allTestGlob ? "Builder task has test-shaped glob" : "Plan check failed"
+      );
+    }
+
+    // 4b. spec.json schema, duplicate-id, membership, and open dependency gate
+    if (specJsonExists) {
+      const { errors: specErrors } = validateSpecObject(specObj, { schemas });
+      if (specErrors.length > 0) {
+        fail("E_PLAN_INVALID", { errors: specErrors }, "spec.json is invalid");
+      }
+      const specEntry = specObj.plans.find((p) => p.id === planObj.id);
+      if (!specEntry) {
+        fail(
+          "E_PLAN_INVALID",
+          { errors: [{ kind: "missing", file: "spec.json#plans" }] },
+          `Plan "${planObj.id}" is not listed in spec.json`
+        );
+      }
+      const openDeps = (specEntry.deps ?? []).filter(
+        (depId) => !isClosed(specDir, depId, fsImpl)
+      );
+      if (openDeps.length > 0) {
+        fail(
+          "E_DEPS_OPEN",
+          { open: openDeps },
+          `Plan "${planObj.id}" has open dependencies: ${openDeps.join(", ")}`
+        );
+      }
+    }
+
     // 5. Refuse if bundleRoot is equal to or inside repoRoot
     let realBundle;
     try {
@@ -410,7 +452,7 @@ export async function run(args = [], ctx = {}) {
     createRun(paths, runObj, snapshot, { bundleRoot });
     return {
       exitCode: 0,
-      result: envelope({ runId: runObj.runId, token })
+      result: envelope({ runId: runObj.runId, token, warnings: checkRes.warnings })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

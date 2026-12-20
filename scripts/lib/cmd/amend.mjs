@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  MAX_FILE_BYTES,
   SwarmError,
   checkToken,
   envelope,
@@ -14,10 +13,10 @@ import {
   readJsonCapped
 } from "./common.mjs";
 import { snapshotPlan } from "./guards.mjs";
-import { planFp } from "../git.mjs";
 import { confirmHuman } from "../human.mjs";
+import { checkPlan, loadTestGlobs } from "../plancheck.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
-import { loadSchemas, validate } from "../schema.mjs";
+import { loadSchemas } from "../schema.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -42,28 +41,58 @@ function parseArgs(args) {
   };
 }
 
-function readRegularCappedFile(fsImpl, filePath, label, errors) {
-  let st;
-  try {
-    st = fsImpl.lstatSync(filePath);
-  } catch {
-    errors.push({ path: label, message: "file missing or unreadable" });
-    return null;
+function compareCodePoint(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function makeReadCacheFs(fsImpl) {
+  const lstatCache = new Map();
+  const realpathCache = new Map();
+  const readCache = new Map();
+
+  function cached(map, key, fn) {
+    if (map.has(key)) {
+      const entry = map.get(key);
+      if (!entry.ok) throw entry.err;
+      return entry.val;
+    }
+    try {
+      const val = fn();
+      map.set(key, { ok: true, val });
+      return val;
+    } catch (err) {
+      map.set(key, { ok: false, err });
+      throw err;
+    }
   }
-  if (st.isSymbolicLink() || !st.isFile()) {
-    errors.push({ path: label, message: "not a regular file" });
-    return null;
+
+  return {
+    ...fsImpl,
+    lstatSync(p, opts) {
+      if (opts !== undefined) return fsImpl.lstatSync(p, opts);
+      return cached(lstatCache, path.resolve(String(p)), () => fsImpl.lstatSync(p));
+    },
+    realpathSync(p, opts) {
+      if (opts !== undefined) return fsImpl.realpathSync(p, opts);
+      return cached(realpathCache, path.resolve(String(p)), () => fsImpl.realpathSync(p));
+    },
+    readFileSync(p, opts) {
+      const isUtf8 = opts === "utf8" || opts === "utf-8";
+      if (!isUtf8) return fsImpl.readFileSync(p, opts);
+      return cached(readCache, path.resolve(String(p)), () => fsImpl.readFileSync(p, "utf8"));
+    }
+  };
+}
+
+// Hashes already-read plan bytes for a single-read amend; must stay identical to planFp (contract C-03).
+function hashPlanContents(rawPlanJson, rawPlanMd, contractPaths, contractsMap) {
+  const uniqueSorted = Array.from(new Set(contractPaths ?? [])).sort(compareCodePoint);
+  const hash = crypto.createHash("sha256");
+  hash.update(`${lf(rawPlanJson)}\0${lf(rawPlanMd)}`, "utf8");
+  for (const cp of uniqueSorted) {
+    hash.update(`\0${cp}\0${lf(contractsMap[cp])}`, "utf8");
   }
-  if (st.size > MAX_FILE_BYTES) {
-    errors.push({ path: label, message: `file exceeds ${MAX_FILE_BYTES} bytes` });
-    return null;
-  }
-  try {
-    return fsImpl.readFileSync(filePath, "utf8");
-  } catch {
-    errors.push({ path: label, message: "file unreadable" });
-    return null;
-  }
+  return `sha256:${hash.digest("hex")}`;
 }
 
 function lf(s) {
@@ -168,109 +197,56 @@ export async function amend(args = [], ctx = {}) {
       fail("E_PAUSED", {}, "Run is PAUSED");
     }
 
-    // Re-validate current plan.json, plan.md, and referenced contracts
+    // Re-validate current plan.json, plan.md, and referenced contracts (single-read via cache)
     const absPlanDir = planDirAbs(paths, run, fsImpl);
-    const errors = [];
     const schemas = loadSchemas(bundleRoot);
+    const testGlobs = loadTestGlobs(paths, { schemas, fs: fsImpl });
+    const cachedFs = makeReadCacheFs(fsImpl);
 
-    const rawPlanJson = readRegularCappedFile(fsImpl, path.join(absPlanDir, "plan.json"), "plan.json", errors);
-    let planObj = null;
-    if (rawPlanJson !== null) {
-      try {
-        planObj = JSON.parse(rawPlanJson);
-      } catch {
-        errors.push({ path: "plan.json", message: "plan.json is not valid JSON" });
+    const checkRes = checkPlan(absPlanDir, { schemas, testGlobs, fs: cachedFs });
+    if (checkRes.errors.some((e) => e.kind === "schema" || e.kind === "missing")) {
+      fail("E_PLAN_INVALID", { errors: checkRes.errors }, "Plan validation failed");
+    }
+
+    const rawPlanJson = cachedFs.readFileSync(path.join(absPlanDir, "plan.json"), "utf8");
+    const planObj = JSON.parse(rawPlanJson);
+
+    const newIdSet = new Set(planObj.tasks.map((t) => t.id));
+    for (const oldTask of run.tasks) {
+      if (!newIdSet.has(oldTask.id) && oldTask.state !== "pending") {
+        fail(
+          "E_BAD_TASK_STATE",
+          { task: oldTask.id, state: oldTask.state },
+          "Cannot remove non-pending task"
+        );
       }
     }
 
-    if (planObj !== null) {
-      const planRes = validate(schemas["plan.schema.json"], planObj, { schemas });
-      if (!planRes.ok) {
-        for (const e of planRes.errors) {
-          errors.push({
-            path: e.path === "$" ? "plan.json" : `plan.json:${e.path}`,
-            message: e.message
-          });
-        }
-      }
-      const dirBase = path.basename(absPlanDir);
-      if (typeof planObj.id === "string" && planObj.id !== dirBase) {
-        errors.push({
-          path: "plan.json.id",
-          message: `plan.json id "${planObj.id}" must match directory name "${dirBase}"`
-        });
-      }
+    if (checkRes.errors.length > 0) {
+      fail("E_PLAN_INVALID", { errors: checkRes.errors }, "Plan validation failed");
     }
 
-    const rawPlanMd = readRegularCappedFile(fsImpl, path.join(absPlanDir, "plan.md"), "plan.md", errors);
+    const rawPlanMd = cachedFs.readFileSync(path.join(absPlanDir, "plan.md"), "utf8");
 
-    const contractPaths = Array.isArray(planObj?.contracts) ? planObj.contracts : [];
+    const contractPaths = Array.isArray(planObj.contracts) ? planObj.contracts : [];
     const newContracts = {};
-    const specDir = path.resolve(absPlanDir, "..", "..");
-    let specReal = null;
-    try {
-      specReal = fsImpl.realpathSync(specDir);
-    } catch {
-      if (contractPaths.length > 0) {
-        errors.push({ path: "planDir", message: "spec directory unreadable" });
-      }
-    }
-
-    if (specReal && contractPaths.length > 0) {
+    if (contractPaths.length > 0) {
+      const specReal = cachedFs.realpathSync(path.resolve(absPlanDir, "..", ".."));
       for (const cp of contractPaths) {
-        if (typeof cp !== "string" || !cp || path.isAbsolute(cp)) {
-          errors.push({ path: String(cp), message: "invalid contract path" });
-          continue;
-        }
-        let real;
+        const real = cachedFs.realpathSync(path.resolve(specReal, cp));
         try {
-          real = fsImpl.realpathSync(path.resolve(specReal, cp));
+          newContracts[cp] = cachedFs.readFileSync(real, "utf8");
         } catch {
-          errors.push({ path: cp, message: "contract file missing or unreadable" });
-          continue;
-        }
-        if (real !== specReal && !real.startsWith(specReal + path.sep)) {
-          errors.push({ path: cp, message: "contract escapes spec directory" });
-          continue;
-        }
-        let st;
-        try {
-          st = fsImpl.statSync(real);
-        } catch {
-          errors.push({ path: cp, message: "contract file unreadable" });
-          continue;
-        }
-        if (!st.isFile() || st.size > MAX_FILE_BYTES) {
-          errors.push({ path: cp, message: `contract file invalid or exceeds ${MAX_FILE_BYTES} bytes` });
-          continue;
-        }
-        try {
-          newContracts[cp] = fsImpl.readFileSync(real, "utf8");
-        } catch {
-          errors.push({ path: cp, message: "contract file unreadable" });
+          fail(
+            "E_PLAN_INVALID",
+            { errors: [{ kind: "contract", path: cp, message: "contract file unreadable" }] },
+            "Plan validation failed"
+          );
         }
       }
     }
 
-    let newFp = null;
-    if (errors.length === 0) {
-      try {
-        newFp = planFp(absPlanDir, contractPaths);
-      } catch (err) {
-        if (err instanceof SwarmError && err.code === "E_PLAN_INVALID") {
-          const sub = Array.isArray(err.details?.errors)
-            ? err.details.errors
-            : [{ path: "planDir", message: err.message }];
-          errors.push(...sub);
-        } else {
-          throw err;
-        }
-      }
-    }
-
-    if (errors.length > 0) {
-      fail("E_PLAN_INVALID", { errors }, "Plan validation failed");
-    }
+    const newFp = hashPlanContents(rawPlanJson, rawPlanMd, contractPaths, newContracts);
 
     // Risk detection against plan.snapshot.json
     const snapshotPath = path.join(paths.currentDir, "plan.snapshot.json");
@@ -297,17 +273,6 @@ export async function amend(args = [], ctx = {}) {
 
     // Task merge by id
     const oldById = new Map(run.tasks.map((t) => [t.id, t]));
-    const newIdSet = new Set(planObj.tasks.map((t) => t.id));
-
-    for (const oldTask of run.tasks) {
-      if (!newIdSet.has(oldTask.id) && oldTask.state !== "pending") {
-        fail(
-          "E_BAD_TASK_STATE",
-          { task: oldTask.id, state: oldTask.state },
-          "Cannot remove non-pending task"
-        );
-      }
-    }
 
     const mergedTasks = planObj.tasks.map((pt) => {
       if (oldById.has(pt.id)) {
