@@ -129,41 +129,27 @@ for (const { harness, url, expectedHost } of FIXTURES) {
   });
 }
 
-test("TC-10: README.md documents Spine-First / worktree lanes, Two-Stage Plan Gate, and models.json per-harness routing", () => {
-  const readmePath = new URL("../README.md", import.meta.url);
-  const readme = fs.readFileSync(readmePath, "utf8");
-
-  // Shared-file Spine-First workflow & optional (worktree) escape hatch
-  assert.match(readme, /spine-first/i, "README.md should document Spine-First shared-file workflow");
-  assert.match(readme, /worktree/i, "README.md should document optional worktree escape hatch");
-
-  // Two-Stage Plan Gate (check-plan.mjs + Phase-0 spec-reviewer plan-audit + requireAudit)
-  assert.match(readme, /two-stage|plan-audit/i, "README.md should document Two-Stage Plan Gate / plan-audit");
-  assert.match(readme, /check-plan\.mjs/, "README.md should reference check-plan.mjs");
-  assert.match(readme, /spec-reviewer/i, "README.md should reference spec-reviewer plan audit");
-  assert.match(readme, /requireAudit/, "README.md should document optional plan.requireAudit");
-
-  // Multi-harness models.json routing & .swarm/swarm.config.json overrides
-  assert.match(readme, /models\.json/, "README.md should document models.json");
-  assert.match(readme, /swarm\.config\.json/, "README.md should document .swarm/swarm.config.json overrides");
-  assert.match(readme, /claude/i, "README.md should mention Claude harness mapping");
-  assert.match(readme, /codex/i, "README.md should mention Codex harness mapping");
-  assert.match(readme, /agy|antigravity/i, "README.md should mention Antigravity harness mapping");
-});
-
-test("TC-10 (v2.2): README.md documents task folders, composable skills, Companion Skills, Exit Record, LESSONS.md, and check-plan is READY for legacy + v2.2 plans", () => {
-  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-  const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+test("TC-10: README.md documents v3 CLI, config.json, models.json, skills, and names no deleted scripts", () => {
+  const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
   for (const [label, re] of [
-    ["docs/tasks/", /docs\/tasks\//],
+    ["d3n-swarm", /d3n-swarm/],
+    ["run.json", /run\.json/],
+    ["config.json", /\.swarm\/config\.json/],
+    ["models.json", /models\.json/],
+    ["LESSONS.md", /LESSONS\.md/],
+    ["MIGRATION-v3.md", /MIGRATION-v3\.md/],
+    ["claude", /claude/i],
+    ["codex", /codex/i],
+    ["agy", /agy|antigravity/i],
     ["brainstorm", /brainstorm/],
     ["nfr-audit", /nfr-audit/],
-    ["ui-audit", /ui-audit/],
-    ["Companion Skills", /Companion Skills/i],
-    ["Exit Record", /Exit Record/],
-    ["LESSONS.md", /LESSONS\.md/]
+    ["ui-audit", /ui-audit/]
   ]) {
     assert.match(readme, re, `README.md must document ${label}`);
+  }
+
+  for (const removed of ["check-plan.mjs", "check-task.mjs", "check-close.mjs", "run-locked.mjs", "detect-presets.mjs", "resume.mjs", "archive-run.mjs", "worktree.mjs", "fast-executor"]) {
+    assert.equal(readme.includes(removed), false, `README.md must not reference deleted "${removed}"`);
   }
 });

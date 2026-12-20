@@ -6,34 +6,19 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
-test("TC-15: v2.2.0 release metadata, CHANGELOG, READY plans, task folder, and superseded plan", () => {
+test("release metadata: package.json, plugin.json, CHANGELOG.md, and MIGRATION-v3.md are aligned at 3.0.0", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
   const plugin = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugin.json"), "utf8"));
-  assert.equal(pkg.version, "2.2.0");
-  assert.equal(plugin.version, "2.2.0");
+  assert.equal(pkg.version, "3.0.0");
+  assert.equal(plugin.version, pkg.version);
 
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8").replace(/\r\n?/g, "\n");
-  assert.ok(changelog.includes("## [2.2.0] - 2026-12-20"));
-  assert.match(changelog, /## \[Unreleased\]\s*\n\s*## \[2\.2\.0\] - 2026-12-20/);
+  const m = changelog.match(/## \[Unreleased\]\s*\n+## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}/);
+  assert.ok(m, "CHANGELOG.md must have a dated release heading directly under ## [Unreleased]");
+  assert.equal(m[1], pkg.version);
 
-  const legacyDir = path.join(repoRoot, "docs", "plans");
-  const legacyReady = fs
-    .readdirSync(legacyDir)
-    .filter((f) => f.endsWith(".md"))
-    .sort()
-    .filter((f) => /^>\s*Status:\s*READY\b/mi.test(fs.readFileSync(path.join(legacyDir, f), "utf8")))
-    .map((f) => `docs/plans/${f}`);
-  assert.ok(legacyReady.length >= 1, "expected READY plans in docs/plans/");
-
-  const taskRel = "docs/tasks/2026-12-18-agent-swarm-v2.2";
-  const taskPlansDir = path.join(repoRoot, taskRel, "plans");
-  const taskPlans = fs
-    .readdirSync(taskPlansDir)
-    .filter((f) => f.endsWith(".md"))
-    .sort()
-    .map((f) => `${taskRel}/plans/${f}`);
-  assert.ok(taskPlans.length >= 1, "expected task plans under docs/tasks/2026-12-18-agent-swarm-v2.2/plans/");
-
-  const superseded = fs.readFileSync(path.join(repoRoot, "docs", "plans", "2026-12-13-state-resume-archive.md"), "utf8");
-  assert.ok(superseded.includes("Status: SUPERSEDED"));
+  const migration = fs.readFileSync(path.join(repoRoot, "docs", "MIGRATION-v3.md"), "utf8");
+  for (const item of ["fast-executor", "SHARED_MEMORY.md", "run-locked.mjs", "detect-presets.mjs", "--profile", "byok"]) {
+    assert.ok(migration.includes(item), `docs/MIGRATION-v3.md must mention removed item "${item}"`);
+  }
 });

@@ -4,6 +4,26 @@ All notable changes to `agent-swarm` are documented in this file.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-20
+
+### Breaking Changes
+- Replaced v2.2 markdown/regex runtime state (`SHARED_MEMORY.md`, `CHECKPOINT.md`, `roles.json`, `.hook-sessions.json`, `swarm.config.json`) with CLI-managed JSON state (`.swarm/current/run.json`, `.swarm/config.json`) driven by `d3n-swarm` (`scripts/swarm.mjs`).
+- Removed legacy v2.2 scripts and modules (`policy-core.mjs`, `shell.mjs`, `review.mjs`, `plan.mjs`, `lanes.mjs`, `state.mjs`, `archive-run.mjs`, `resume.mjs`, `run-locked.mjs`, `worktree.mjs`, `detect-presets.mjs`, `presets/`).
+- Removed `fast-executor`, legacy `TIER_*` / `roleOverrides` model routing, installer `--profile`, and experimental `byok` adapter export. Per-task models are dispatched via `models.json` (`weights`, `reviewer`, `orchestrator`).
+- See [docs/MIGRATION-v3.md](docs/MIGRATION-v3.md) for upgrade steps and stale 2.x files to clean up.
+
+### Added
+- `d3n-swarm` CLI (`scripts/swarm.mjs`): `start`, `status`, `pause`, `resume`, `abort`, `takeover`, `close`, `task start|brief|done|fail`, `verify [--red]`, `review start`, `plan check|amend`, `spec check|status`.
+- Thin one-pass PreToolUse hook (`scripts/lib/guard-v3.mjs`, `hook-rules.mjs`, `publish.mjs`) with Law #5 human confirmation (`force_ask` / `ask`) on idle protected pushes and fail-closed enforcement during active runs.
+- `self-update.mjs` now refuses promotion whenever `.swarm/current` exists.
+
+### Fixed
+- Eliminated catastrophic glob backtracking by evaluating `matchesGlob` on the linear NFA in `scripts/lib/glob.mjs` (and updated `perm.mjs` `attribute()`).
+- Escaped special shell characters and added a 1 MB read cap in `scripts/lib/shim.mjs`.
+- Reclaimed stale empty/corrupt `run.lock` files older than 5 seconds in `scripts/lib/lock.mjs`.
+- Removed the unlock-before-rename race window in `scripts/lib/run.mjs` `archiveRun`.
+- Scrubbed inherited `SWARM_ROLE` and `AGENT_SWARM_ALLOW_PUBLISH` from test helpers.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added
