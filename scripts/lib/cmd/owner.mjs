@@ -170,6 +170,7 @@ export async function resume(args = [], ctx = {}) {
           ...nextRun,
           base: curHead,
           reviews: {},
+          verify: [],
           amendments: [
             ...run.amendments,
             {

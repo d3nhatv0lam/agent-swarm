@@ -255,29 +255,262 @@ export function listFilesRecursive(dir) {
   return out;
 }
 
+function readSnapshotPlan(paths) {
+  const snapPath = path.join(paths.currentDir, "plan.snapshot.json");
+  if (!fs.existsSync(snapPath)) return null;
+  try {
+    const snap = JSON.parse(fs.readFileSync(snapPath, "utf8"));
+    if (typeof snap?.planJson === "string") {
+      return JSON.parse(snap.planJson);
+    }
+    return snap?.planJson ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function pickModelForTask(task, snapPlan, models) {
+  const list = snapPlan?.models?.[task.weight] ?? models.weights[task.weight];
+  assert.ok(Array.isArray(list) && list.length > 0, `no allowed model for weight ${task.weight}`);
+  return list[0].model;
+}
+
+export function makeTestFirstRepo(t, opts = {}) {
+  const { config, ...repoOpts } = opts;
+  const planId = repoOpts.planId ?? "01-demo";
+
+  let plan = repoOpts.plan;
+  if (plan === undefined || plan === null) {
+    plan = makePlanObject({
+      id: planId,
+      tasks: [
+        {
+          id: "t-test",
+          role: "test-agent",
+          globs: ["tests/**"],
+          weight: "normal",
+          deps: [],
+          acs: ["AC-1"]
+        },
+        {
+          id: "t-1",
+          role: "code-agent",
+          globs: ["src/**"],
+          weight: "normal",
+          deps: ["t-test"],
+          acs: ["AC-1"]
+        }
+      ]
+    });
+  } else if (typeof plan === "object" && !Array.isArray(plan)) {
+    const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
+    const hasTestTask = tasks.some((task) => task && task.role === "test-agent");
+    if (!hasTestTask) {
+      const acIds =
+        Array.isArray(plan.acs) && plan.acs.length > 0
+          ? plan.acs.map((a) => a.id).filter((id) => typeof id === "string")
+          : ["AC-1"];
+      plan = {
+        ...plan,
+        tasks: [
+          {
+            id: "t-test",
+            role: "test-agent",
+            globs: ["tests/**"],
+            weight: "normal",
+            deps: [],
+            acs: acIds.length > 0 ? acIds : ["AC-1"]
+          },
+          ...tasks
+        ]
+      };
+    }
+  }
+
+  const repo = makeTempRepo(t, { ...repoOpts, plan });
+
+  if (config !== null) {
+    const defaultConfig = {
+      schema: "d3n-swarm/config@1",
+      verify: {
+        test: [process.execPath, "--test"],
+        testFile: [process.execPath, "--test", "{file}"],
+        timeoutSec: 60
+      }
+    };
+    const merged = config !== undefined ? { ...defaultConfig, ...config } : defaultConfig;
+    const swarmDir = path.join(repo.repoRoot, ".swarm");
+    fs.mkdirSync(swarmDir, { recursive: true });
+    fs.writeFileSync(path.join(swarmDir, "config.json"), `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+  }
+
+  return repo;
+}
+
+export function seedRed(repoRoot, token, opts = {}) {
+  const paths = resolveRun(repoRoot);
+  const { run } = readRun(paths);
+  const models = loadModels(opts.bundleRoot ?? REPO_ROOT);
+  const snapPlan = readSnapshotPlan(paths);
+
+  const testTask = opts.taskId
+    ? run.tasks.find((t) => t.id === opts.taskId)
+    : run.tasks.find((t) => t.role === "test-agent");
+  assert.ok(testTask, "seedRed requires a test-agent task in run.tasks");
+
+  if (testTask.state === "pending" || testTask.state === "failed") {
+    const m = opts.model ?? pickModelForTask(testTask, snapPlan, models);
+    const startRes = runSwarmCli(
+      ["task", "start", testTask.id, "--model", m, "--token", token, "--json"],
+      { cwd: repoRoot }
+    );
+    assert.equal(
+      startRes.status,
+      0,
+      `seedRed task start ${testTask.id} failed: ${startRes.stdout} ${startRes.stderr}`
+    );
+  }
+
+  if (testTask.state !== "done") {
+    const acIds =
+      Array.isArray(snapPlan?.acs) && snapPlan.acs.length > 0
+        ? snapPlan.acs.map((a) => a.id).filter((id) => typeof id === "string")
+        : ["AC-1"];
+    const testPath = path.join(repoRoot, "tests", "seed.test.mjs");
+    fs.mkdirSync(path.dirname(testPath), { recursive: true });
+    const acLabel = acIds.join(", ");
+    fs.writeFileSync(
+      testPath,
+      [
+        'import { test } from "node:test";',
+        'import assert from "node:assert/strict";',
+        'import { version } from "../src/app.js";',
+        "",
+        `test(${JSON.stringify(`${acLabel}: src/app.js exports version 2`)}, () => {`,
+        "  assert.equal(version, 2);",
+        "});",
+        ""
+      ].join("\n"),
+      "utf8"
+    );
+
+    const doneRes = runSwarmCli(
+      ["task", "done", testTask.id, "--token", token, "--json"],
+      { cwd: repoRoot }
+    );
+    assert.equal(
+      doneRes.status,
+      0,
+      `seedRed task done ${testTask.id} failed: ${doneRes.stdout} ${doneRes.stderr}`
+    );
+  }
+
+  const verifyRes = runSwarmCli(
+    ["verify", "--red", "--token", token, "--json"],
+    { cwd: repoRoot, env: { NODE_TEST_CONTEXT: undefined, ...(opts.env ?? {}) } }
+  );
+  assert.equal(
+    verifyRes.status,
+    0,
+    `seedRed verify --red failed: ${verifyRes.stdout} ${verifyRes.stderr}`
+  );
+  assert.equal(
+    verifyRes.json?.pass,
+    true,
+    `seedRed verify --red pass !== true: ${verifyRes.stdout} ${verifyRes.stderr}`
+  );
+  return verifyRes.json;
+}
+
+export function seedGreen(repoRoot, token, opts = {}) {
+  const appPath = path.join(repoRoot, "src", "app.js");
+  if (fs.existsSync(appPath)) {
+    const cur = fs.readFileSync(appPath, "utf8");
+    if (cur.trim() === "export const version = 1;") {
+      fs.writeFileSync(appPath, "export const version = 2;\n", "utf8");
+    }
+  }
+
+  const verifyRes = runSwarmCli(
+    ["verify", "--token", token, "--json"],
+    { cwd: repoRoot, env: { NODE_TEST_CONTEXT: undefined, ...(opts.env ?? {}) } }
+  );
+  assert.equal(
+    verifyRes.status,
+    0,
+    `seedGreen verify failed: ${verifyRes.stdout} ${verifyRes.stderr}`
+  );
+  assert.equal(
+    verifyRes.json?.pass,
+    true,
+    `seedGreen verify pass !== true: ${verifyRes.stdout} ${verifyRes.stderr}`
+  );
+  return verifyRes.json;
+}
+
 export function seedClosable(repoRoot, token, opts = {}) {
   const paths = resolveRun(repoRoot);
   const { run } = readRun(paths);
   const models = loadModels(opts.bundleRoot ?? REPO_ROOT);
+  const snapPlan = readSnapshotPlan(paths);
   const builderModels = new Set();
 
-  for (const t of run.tasks) {
+  const testTasks = run.tasks.filter((t) => t.role === "test-agent");
+  const primaryTest = testTasks[0] ?? null;
+  for (const t of testTasks.slice(1)) {
+    if (t.state === "done") continue;
+    if (t.state === "pending" || t.state === "failed") {
+      const m = pickModelForTask(t, snapPlan, models);
+      const startRes = runSwarmCli(
+        ["task", "start", t.id, "--model", m, "--token", token, "--json"],
+        { cwd: repoRoot }
+      );
+      assert.equal(
+        startRes.status,
+        0,
+        `seedClosable task start ${t.id} failed: ${startRes.stdout} ${startRes.stderr}`
+      );
+    }
+    const doneRes = runSwarmCli(
+      ["task", "done", t.id, "--token", token, "--json"],
+      { cwd: repoRoot }
+    );
+    assert.equal(
+      doneRes.status,
+      0,
+      `seedClosable task done ${t.id} failed: ${doneRes.stdout} ${doneRes.stderr}`
+    );
+  }
+
+  const hasRedOk = Array.isArray(run.verify) && run.verify.some((v) => v.mode === "red" && v.ok === true);
+  if (primaryTest && (primaryTest.state !== "done" || !hasRedOk)) {
+    seedRed(repoRoot, token, { ...opts, taskId: primaryTest.id });
+  }
+
+  const { run: afterRed } = readRun(paths);
+  for (const t of afterRed.tasks) {
+    if (t.role === "test-agent") continue;
     if (t.state === "done") {
       if ((t.role === "code-agent" || t.role === "docs-agent") && t.model) {
         builderModels.add(t.model);
       }
       continue;
     }
-    const m = models.weights[t.weight][0].model;
-    const startRes = runSwarmCli(
-      ["task", "start", t.id, "--model", m, "--token", token, "--json"],
-      { cwd: repoRoot }
-    );
-    assert.equal(
-      startRes.status,
-      0,
-      `seedClosable task start ${t.id} failed: ${startRes.stdout} ${startRes.stderr}`
-    );
+    const m = t.state === "running" && t.model ? t.model : pickModelForTask(t, snapPlan, models);
+    if (t.state === "pending" || t.state === "failed") {
+      const startRes = runSwarmCli(
+        ["task", "start", t.id, "--model", m, "--token", token, "--json"],
+        { cwd: repoRoot }
+      );
+      assert.equal(
+        startRes.status,
+        0,
+        `seedClosable task start ${t.id} failed: ${startRes.stdout} ${startRes.stderr}`
+      );
+    }
+    if (Array.isArray(t.globs) && t.globs.length > 0) {
+      seedGreen(repoRoot, token, opts);
+    }
     const doneRes = runSwarmCli(
       ["task", "done", t.id, "--token", token, "--json"],
       { cwd: repoRoot }
@@ -292,11 +525,19 @@ export function seedClosable(repoRoot, token, opts = {}) {
     }
   }
 
-  const revEntry = models.reviewer.find((e) => !builderModels.has(e.model));
+  const { run: afterTasks } = readRun(paths);
+  const hasGreenOk =
+    Array.isArray(afterTasks.verify) && afterTasks.verify.some((v) => v.mode === "green" && v.ok === true);
+  if (!hasGreenOk) {
+    seedGreen(repoRoot, token, opts);
+  }
+
+  const reviewerList = snapPlan?.models?.reviewer ?? models.reviewer;
+  const revEntry = reviewerList.find((e) => !builderModels.has(e.model));
   assert.ok(revEntry, "seedClosable could not find a diverse reviewer model");
   const revModel = revEntry.model;
 
-  for (const kind of run.requiredReviews) {
+  for (const kind of afterTasks.requiredReviews) {
     const revRes = runSwarmCli(
       ["review", "start", kind, "--model", revModel, "--token", token, "--json"],
       { cwd: repoRoot }
@@ -310,7 +551,7 @@ export function seedClosable(repoRoot, token, opts = {}) {
   }
 
   fs.writeFileSync(
-    path.join(paths.repoRoot, run.planDir, "handover.md"),
+    path.join(paths.repoRoot, afterTasks.planDir, "handover.md"),
     "## Pitfalls & Lessons\n- fixture\nLessons: none — fixture\n",
     "utf8"
   );

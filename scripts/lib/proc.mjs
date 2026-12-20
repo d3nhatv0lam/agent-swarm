@@ -1,0 +1,122 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fail } from "./cmd/common.mjs";
+
+const IS_POSIX = process.platform !== "win32";
+
+function assertAllowedCommand(argv) {
+  if (!Array.isArray(argv) || argv.length === 0 || typeof argv[0] !== "string" || argv[0].length === 0) {
+    fail("E_PLAN_INVALID", { argv }, "Command argv must be a non-empty string array");
+  }
+  const base = path.basename(argv[0]).toLowerCase();
+  if (base === "git" || base === "git.exe") {
+    fail("E_PLAN_INVALID", { command: argv[0] }, "Refusing to execute git through proc.mjs");
+  }
+}
+
+export async function runArgv(
+  argv,
+  { cwd, env = process.env, timeoutMs, logFile, append = false } = {}
+) {
+  assertAllowedCommand(argv);
+
+  const openFlags =
+    fs.constants.O_WRONLY |
+    fs.constants.O_CREAT |
+    (append ? fs.constants.O_APPEND : fs.constants.O_TRUNC) |
+    (fs.constants.O_NOFOLLOW ?? 0);
+  const fd = fs.openSync(logFile, openFlags, 0o644);
+  let fdClosed = false;
+
+  const closeFd = () => {
+    if (fdClosed) return;
+    fdClosed = true;
+    try {
+      fs.closeSync(fd);
+    } catch {}
+  };
+
+  return await new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+
+    const cleanup = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      closeFd();
+    };
+
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const rejectOnce = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    let child;
+    try {
+      child = spawn(argv[0], argv.slice(1), {
+        shell: false,
+        cwd,
+        env,
+        detached: IS_POSIX,
+        stdio: ["ignore", fd, fd]
+      });
+    } catch (err) {
+      if (err?.code === "ENOENT") {
+        settle({ exit: 127, timedOut: false });
+        return;
+      }
+      rejectOnce(err);
+      return;
+    }
+
+    if (typeof timeoutMs === "number" && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        if (child.pid) {
+          try {
+            if (IS_POSIX) {
+              process.kill(-child.pid, "SIGKILL");
+            } else {
+              child.kill();
+            }
+          }
+          // Process group may already be gone
+          catch {}
+        }
+        settle({ exit: 124, timedOut: true });
+      }, timeoutMs);
+    }
+
+    child.on("error", (err) => {
+      if (err?.code === "ENOENT") {
+        settle({ exit: 127, timedOut: false });
+        return;
+      }
+      rejectOnce(err);
+    });
+
+    child.on("exit", (code, signal) => {
+      if (code !== null) {
+        settle({ exit: code, timedOut: false });
+        return;
+      }
+      const sigNum = signal ? os.constants.signals[signal] : undefined;
+      settle({
+        exit: typeof sigNum === "number" ? 128 + sigNum : 128,
+        timedOut: false
+      });
+    });
+  });
+}

@@ -19,18 +19,22 @@ import {
   makePlanObject,
   makeTempDir,
   makeTempRepo,
-  runSwarmCli
+  makeTestFirstRepo,
+  runSwarmCli,
+  seedGreen,
+  seedRed
 } from "./helpers.mjs";
 
 describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
   test("AC-10(a): worker dies mid-edit -> stays running, resume lists it, task done still gates diff", (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const models = loadModels(REPO_ROOT);
     const m = models.weights.normal[0].model;
 
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0, started.stdout || started.stderr);
 
+    seedRed(repoRoot, started.json.token);
     const tStart = runSwarmCli(
       ["task", "start", "t-1", "--model", m, "--token", started.json.token, "--json"],
       { cwd: repoRoot }
@@ -46,7 +50,7 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
     assert.deepEqual(resumed.json.running, ["t-1"]);
 
     const paths = resolveRun(repoRoot);
-    assert.equal(readRun(paths).run.tasks[0].state, "running");
+    assert.equal(readRun(paths).run.tasks.find((x) => x.id === "t-1").state, "running");
 
     // task done with new token still gates diff and rejects stray.txt
     const badDone = runSwarmCli(["task", "done", "t-1", "--token", resumed.json.token, "--json"], {
@@ -58,19 +62,20 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
 
     // After removing stray, task done succeeds and records src/work.js
     fs.unlinkSync(path.join(repoRoot, "stray.txt"));
+    seedGreen(repoRoot, resumed.json.token);
     const okDone = runSwarmCli(["task", "done", "t-1", "--token", resumed.json.token, "--json"], {
       cwd: repoRoot
     });
     assert.equal(okDone.status, 0, okDone.stdout || okDone.stderr);
     assert.equal(okDone.json.ok, true);
-    assert.equal(okDone.json.files, 1);
-    const after = readRun(paths).run.tasks[0];
+    assert.equal(okDone.json.files, 2);
+    const after = readRun(paths).run.tasks.find((x) => x.id === "t-1");
     assert.equal(after.state, "done");
     assert.match(after.files["src/work.js"], /^sha256:[0-9a-f]{64}$/);
   });
 
   test("AC-10(b): quota fallback -> task fail --exit quota then task start next model keeps attempts=0, quotaRetries=1", (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const models = loadModels(REPO_ROOT);
     assert.ok(models.weights.normal.length >= 2, "normal weight must have at least 2 models");
     const m1 = models.weights.normal[0].model;
@@ -80,6 +85,7 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
     assert.equal(started.status, 0);
     const tok = started.json.token;
 
+    seedRed(repoRoot, tok);
     const s1 = runSwarmCli(["task", "start", "t-1", "--model", m1, "--token", tok, "--json"], { cwd: repoRoot });
     assert.equal(s1.status, 0);
 
@@ -93,7 +99,7 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
     const s2 = runSwarmCli(["task", "start", "t-1", "--model", m2, "--token", tok, "--json"], { cwd: repoRoot });
     assert.equal(s2.status, 0, s2.stdout || s2.stderr);
 
-    const task = readRun(resolveRun(repoRoot)).run.tasks[0];
+    const task = readRun(resolveRun(repoRoot)).run.tasks.find((x) => x.id === "t-1");
     assert.equal(task.state, "running");
     assert.equal(task.model, m2);
     assert.equal(task.attempts, 0);
@@ -101,7 +107,7 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
   });
 
   test("AC-10(c): human takeover --as agy invalidates old token with E_NOT_OWNER", async (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const models = loadModels(REPO_ROOT);
     const m = models.weights.normal[0].model;
 
@@ -123,6 +129,7 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
     assert.equal(oldStart.status, 2);
     assert.equal(oldStart.json.code, "E_NOT_OWNER");
 
+    seedRed(repoRoot, took.result.token);
     const newStart = runSwarmCli(["task", "start", "t-1", "--model", m, "--token", took.result.token, "--json"], {
       cwd: repoRoot
     });
@@ -152,7 +159,14 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
       ]
     });
     const baseTestContent = "export const baseTest = 1;\n";
-    const { repoRoot, planRelDir } = makeTempRepo(t, {
+    const newTestContent = [
+      'import { test } from "node:test";',
+      'import assert from "node:assert/strict";',
+      'import { version } from "../src/app.js";',
+      'test("AC-1: version is 2", () => { assert.equal(version, 2); });',
+      ""
+    ].join("\n");
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t, {
       plan,
       extraFiles: { "tests/base.test.mjs": baseTestContent }
     });
@@ -169,12 +183,13 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
     );
     const newTestPath = path.join(repoRoot, "tests", "new.test.mjs");
     const baseTestPath = path.join(repoRoot, "tests", "base.test.mjs");
-    fs.writeFileSync(newTestPath, "export const v = 1;\n", "utf8");
+    fs.writeFileSync(newTestPath, newTestContent, "utf8");
     fs.writeFileSync(baseTestPath, "export const baseTest = 2;\n", "utf8");
     assert.equal(
       runSwarmCli(["task", "done", "t-test", "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
     );
+    seedRed(repoRoot, tok);
 
     assert.equal(
       runSwarmCli(["task", "start", "t-code", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
@@ -192,7 +207,7 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
     ]);
 
     // Restore new.test.mjs, then revert base.test.mjs back to base commit content (TC-06: absent from git diff)
-    fs.writeFileSync(newTestPath, "export const v = 1;\n", "utf8");
+    fs.writeFileSync(newTestPath, newTestContent, "utf8");
     fs.writeFileSync(baseTestPath, baseTestContent, "utf8");
     const reverted = runSwarmCli(["task", "done", "t-code", "--token", tok, "--json"], { cwd: repoRoot });
     assert.equal(reverted.status, 2);
@@ -203,13 +218,14 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
   });
 
   test("AC-10(e): two error fails -> blocked -> E_ATTEMPTS_EXHAUSTED -> plan amend --reset-task -> pending", async (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const models = loadModels(REPO_ROOT);
     const m = models.weights.normal[0].model;
 
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const tok = started.json.token;
+    seedRed(repoRoot, tok);
 
     // Attempt 1 -> failed
     assert.equal(
@@ -248,11 +264,12 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
     assert.equal(amended.result.ok, true);
     assert.deepEqual(amended.result.reset, ["t-1"]);
 
-    const task = readRun(resolveRun(repoRoot)).run.tasks[0];
+    const task = readRun(resolveRun(repoRoot)).run.tasks.find((x) => x.id === "t-1");
     assert.equal(task.state, "pending");
     assert.equal(task.attempts, 0);
     assert.equal(task.history.at(-1).event, "reset");
 
+    seedRed(repoRoot, tok);
     const retryStart = runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], {
       cwd: repoRoot
     });
@@ -260,12 +277,13 @@ describe("AC-10 / TC-08: Plan 02 failure recovery scenarios (a)–(j)", () => {
   });
 
   test("AC-10(f) / TC-03: agy PostToolUse(invoke_subagent) writes current/sessions.json, dedups, skips non-workers, and authorizes child Write", (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const models = loadModels(REPO_ROOT);
     const m = models.weights.normal[0].model;
 
     const started = runSwarmCli(["start", planRelDir, "--as", "agy", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
+    seedRed(repoRoot, started.json.token);
     assert.equal(
       runSwarmCli(["task", "start", "t-1", "--model", m, "--token", started.json.token, "--json"], { cwd: repoRoot })
         .status,

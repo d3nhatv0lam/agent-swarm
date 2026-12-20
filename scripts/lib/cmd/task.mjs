@@ -1,7 +1,20 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { head } from "../git.mjs";
+import {
+  checkGreen,
+  checkRed,
+  isBuilder,
+  planAcIds,
+  readCapped,
+  redChecked,
+  splitTestFiles
+} from "../evidence.mjs";
+import { changedPaths, contentFp, head } from "../git.mjs";
+import { toPosix } from "../glob.mjs";
 import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
+import { specDirOf } from "../perm.mjs";
+import { loadTestGlobs } from "../plancheck.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
 import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags } from "./common.mjs";
 import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
@@ -114,6 +127,27 @@ export async function start(args = [], ctx = {}) {
       );
     }
 
+    if (isBuilder(task)) {
+      const fsEff = fsImpl ? { ...fs, ...fsImpl } : fs;
+      const swarmRel = toPosix(path.relative(paths.repoRoot, paths.swarmDir)).replace(/\/+$/, "");
+      const specRel = toPosix(specDirOf(run)).replace(/^\.\//, "").replace(/\/+$/, "");
+      const changed = changedPaths(paths.repoRoot, run.base, gitOpts).filter((p) => {
+        if (swarmRel && (p === swarmRel || p.startsWith(`${swarmRel}/`))) return false;
+        if (specRel && specRel !== "." && (p === specRel || p.startsWith(`${specRel}/`))) return false;
+        return true;
+      });
+      const testGlobs = loadTestGlobs(paths, { fs: fsImpl });
+      const { runnable } = splitTestFiles(changed, testGlobs, (rel) =>
+        fsEff.existsSync(path.join(paths.repoRoot, rel))
+      );
+      const acIds = planAcIds(snapPlan);
+      const redFiles = redChecked(runnable, acIds, (rel) => readCapped(paths.repoRoot, rel));
+      const redErr = checkRed(run, redFiles);
+      if (redErr) {
+        throwFail(redErr.code, redErr.details, `Red test evidence required (${redErr.details.reason})`);
+      }
+    }
+
     const nextEffort = entry.effort ?? null;
     const histEntry = { at: now().toISOString(), event: "start", model };
     const nextTasks = run.tasks.map((t) =>
@@ -171,6 +205,18 @@ export async function done(args = [], ctx = {}) {
     const { strays, byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
     if (strays.length > 0) {
       throwFail("E_OUT_OF_SCOPE", { paths: strays }, "Out-of-scope or tampered paths detected");
+    }
+
+    if (isBuilder(task)) {
+      const fp = contentFp(paths.repoRoot, {
+        excludeDirs: [paths.swarmDir, specDirOf(run), "docs/LESSONS.md"],
+        ...gitOpts,
+        ...(fsImpl ? { fs: fsImpl } : {})
+      });
+      const greenErr = checkGreen(run, fp);
+      if (greenErr) {
+        throwFail(greenErr.code, greenErr.details, `Green verify evidence required (${greenErr.details.reason})`);
+      }
     }
 
     const owned = byTask[id] ?? [];

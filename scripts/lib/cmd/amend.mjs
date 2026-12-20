@@ -345,6 +345,7 @@ export async function amend(args = [], ctx = {}) {
       verifyCmd,
       tasks: mergedTasks,
       reviews: {},
+      verify: [],
       amendments: [
         ...run.amendments,
         {

@@ -22,6 +22,7 @@ import {
   makeSpecObject,
   makeTempDir,
   makeTempRepo,
+  makeTestFirstRepo,
   runSwarmCli,
   seedClosable
 } from "./helpers.mjs";
@@ -457,7 +458,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
   });
 
   test("AC-5 / TC-02, TC-07: token validation (64-hex vs 63/65/missing) and resume harness checks", (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     const tok1 = started.json.token;
 
@@ -675,7 +676,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.json.code, "E_NOT_OWNER");
       assert.deepEqual(
         res.json.details.failures.map((f) => f.code),
-        ["E_NOT_OWNER", "E_PAUSED", "E_TASKS_OPEN", "E_HEAD_MOVED", "E_PLAN_CHANGED", "E_OUT_OF_SCOPE", "E_REVIEW_INVALID", "E_REVIEW_INVALID", "E_NO_LESSONS"]
+        ["E_NOT_OWNER", "E_PAUSED", "E_TASKS_OPEN", "E_HEAD_MOVED", "E_PLAN_CHANGED", "E_OUT_OF_SCOPE", "E_REVIEW_INVALID", "E_REVIEW_INVALID", "E_NO_EVIDENCE", "E_AC_UNTESTED", "E_NO_LESSONS"]
       );
       for (const f of res.json.details.failures) {
         assert.ok(f.rule, `failure ${f.code} must carry rule id`);
@@ -684,7 +685,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
 
     // Pre-existing handover.md refuses before any write
     {
-      const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       const paths = resolveRun(repoRoot);
       seedClosable(repoRoot, started.json.token);
@@ -705,7 +706,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
 
     // Happy path close + double close -> E_NO_RUN
     {
-      const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
       const baseSha = head(repoRoot);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       const paths = resolveRun(repoRoot);
@@ -733,9 +734,9 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(second.json.code, "E_NO_RUN");
     }
 
-    // handover.md write failure (EACCES) -> E_ARCHIVE_FAILED with reason "handover write failed" and archived path
+    // handover.md write failure (EACCES) -> E_ARCHIVE_FAILED with reason "handover write failed" before archive
     {
-      const { repoRoot, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const paths = resolveRun(repoRoot);
@@ -749,6 +750,8 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       };
 
       seedClosable(repoRoot, started.json.token);
+      const handoverPath = path.join(planDir, "handover.md");
+      const originalDraft = fs.readFileSync(handoverPath, "utf8");
       const res = await closeCmd.run(
         ["--token", started.json.token, "--json"],
         makeCmdCtx(repoRoot, { fs: eaccesFs })
@@ -756,15 +759,14 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.exitCode, 2);
       assert.equal(res.result.code, "E_ARCHIVE_FAILED");
       assert.equal(res.result.details.reason, "handover write failed");
-      assert.equal(typeof res.result.details.archived, "string");
-      assert.ok(res.result.details.archived.length > 0);
-      assert.equal(fs.existsSync(paths.currentDir), false);
-      assert.equal(fs.existsSync(path.join(repoRoot, res.result.details.archived, "run.json")), true);
+      assert.equal(res.result.details.archived, undefined);
+      assert.equal(fs.existsSync(paths.currentDir), true);
+      assert.equal(fs.readFileSync(handoverPath, "utf8"), originalDraft);
     }
 
     // Concurrent token invalidation before close archives -> refuses E_STALE_REV or E_NOT_OWNER and never archives
     {
-      const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const paths = resolveRun(repoRoot);
@@ -893,7 +895,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
 
     // EXDEV on close via injected ctx.fs.renameSync -> E_ARCHIVE_FAILED, currentDir intact, no handover.md
     {
-      const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       const paths = resolveRun(repoRoot);
       const fakeFs = {
@@ -937,7 +939,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
     const realGit = String(whichRes.stdout ?? "").trim();
     assert.ok(realGit, "real git binary must be locatable");
 
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const binDir = makeTempDir(t, "swarm-git-count-");
     const countFile = path.join(binDir, "count.log");
     const shimPath = path.join(binDir, "git");
@@ -975,7 +977,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
   });
 
   test("regression: close refuses dangling symlink at handover.md with E_NO_LESSONS (NO_HANDOVER) and leaves currentDir intact", async (t) => {
-    const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const paths = resolveRun(repoRoot);

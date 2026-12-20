@@ -14,11 +14,12 @@ import {
   planDirAbs,
   readJsonCapped
 } from "./common.mjs";
-import { diffGate, resolveContractPaths } from "./guards.mjs";
+import { diffGate, resolveContractPaths, snapshotPlan } from "./guards.mjs";
+import { checkGreen, planAcIds, readCapped, splitTestFiles, unreferencedAcs } from "../evidence.mjs";
 import { contentFp, head, planFp } from "../git.mjs";
-import { matchesAny } from "../glob.mjs";
+import { matchesAny, toPosix } from "../glob.mjs";
 import { specDirOf } from "../perm.mjs";
-import { lessonsFailure } from "../plancheck.mjs";
+import { lessonsFailure, loadTestGlobs } from "../plancheck.mjs";
 import { archiveRun, readRun, resolveRun } from "../run.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -101,8 +102,9 @@ export async function run(args = [], ctx = {}) {
 
     // 5. E_PLAN_CHANGED
     let planChanged = false;
+    let snapshot = null;
     try {
-      const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
+      snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
       const contractPaths = resolveContractPaths(absPlanDir, snapshot, fsImpl);
       planChanged = planFp(absPlanDir, contractPaths) !== runObj.planFp;
     } catch (err) {
@@ -124,17 +126,25 @@ export async function run(args = [], ctx = {}) {
 
     // 7. E_REVIEW_INVALID
     const config = readJsonCapped(fsImpl, paths.configFile);
+    const specRel = toPosix(specDirOf(runObj)).replace(/^\.\//, "").replace(/\/+$/, "");
+    const nonSpecChanged = changed.filter(
+      (p) => !(specRel && specRel !== "." && (p === specRel || p.startsWith(`${specRel}/`)))
+    );
     const requiredKinds = [...runObj.requiredReviews];
     if (
       Array.isArray(config?.uiGlobs) &&
       config.uiGlobs.length > 0 &&
       !requiredKinds.includes("ui") &&
-      changed.some((p) => matchesAny(p, config.uiGlobs))
+      nonSpecChanged.some((p) => matchesAny(p, config.uiGlobs))
     ) {
       requiredKinds.push("ui");
     }
 
-    let curContentFp = null;
+    const curContentFp = contentFp(paths.repoRoot, {
+      excludeDirs: [paths.swarmDir, specDirOf(runObj), "docs/LESSONS.md"],
+      ...gitOpts,
+      ...(fsOverride ? { fs: fsImpl } : {})
+    });
     for (const kind of requiredKinds) {
       const snap = runObj.reviews?.[kind];
       const verdict = readReviewVerdict(fsImpl, paths.currentDir, kind);
@@ -152,28 +162,45 @@ export async function run(args = [], ctx = {}) {
           kind,
           reason: "NOT_PASS"
         });
-      } else {
-        if (curContentFp === null) {
-          curContentFp = contentFp(paths.repoRoot, {
-            excludeDirs: [paths.swarmDir, specDirOf(runObj), "docs/LESSONS.md"],
-            ...gitOpts,
-            ...(fsOverride ? { fs: fsImpl } : {})
-          });
-        }
-        if (snap.planFp !== runObj.planFp || snap.contentFp !== curContentFp) {
-          failures.push({
-            code: "E_REVIEW_INVALID",
-            rule: RULE_OF.E_REVIEW_INVALID,
-            kind,
-            reason: "STALE"
-          });
-        }
+      } else if (snap.planFp !== runObj.planFp || snap.contentFp !== curContentFp) {
+        failures.push({
+          code: "E_REVIEW_INVALID",
+          rule: RULE_OF.E_REVIEW_INVALID,
+          kind,
+          reason: "STALE"
+        });
       }
     }
 
-    // 8. E_NO_LESSONS (R-009, always last)
+    // 8. E_NO_EVIDENCE
+    const greenErr = checkGreen(runObj, curContentFp);
+    if (greenErr) {
+      failures.push({
+        code: greenErr.code,
+        rule: RULE_OF[greenErr.code],
+        ...greenErr.details
+      });
+    }
+
+    // 9. E_AC_UNTESTED
+    const acIds = planAcIds(snapshotPlan(snapshot));
+    const testGlobs = loadTestGlobs(paths, { fs: fsImpl });
+    const { runnable } = splitTestFiles(nonSpecChanged, testGlobs, (rel) =>
+      fsImpl.existsSync(path.join(paths.repoRoot, rel))
+    );
+    const missingAcs = unreferencedAcs(acIds, runnable, (rel) => readCapped(paths.repoRoot, rel));
+    if (missingAcs.length > 0) {
+      failures.push({
+        code: "E_AC_UNTESTED",
+        rule: RULE_OF.E_AC_UNTESTED,
+        missing: missingAcs
+      });
+    }
+
+    // 10. E_NO_LESSONS (R-009, always last)
     const handoverPath = path.join(absPlanDir, "handover.md");
     const handoverRel = path.relative(paths.repoRoot, handoverPath).split(path.sep).join("/");
+    const handoverHeader = `Outcome: closed\nRun: ${runObj.runId}\nBase: ${runObj.base}\n\n`;
     let draftHandover = null;
     let lessonsReason = null;
     {
@@ -194,8 +221,24 @@ export async function run(args = [], ctx = {}) {
           }
         }
       }
+      if (
+        lessonsReason === null &&
+        Buffer.byteLength(`${handoverHeader}${draftHandover}`, "utf8") > MAX_FILE_BYTES
+      ) {
+        lessonsReason = "NO_HANDOVER";
+      }
       if (lessonsReason === null) {
-        lessonsReason = lessonsFailure(draftHandover, changed);
+        let lessonsIsRegular = false;
+        try {
+          const lst = fsImpl.lstatSync(path.join(paths.repoRoot, "docs", "LESSONS.md"));
+          lessonsIsRegular = !lst.isSymbolicLink() && lst.isFile();
+        } catch {
+          lessonsIsRegular = false;
+        }
+        const lessonsChanged = lessonsIsRegular
+          ? changed
+          : changed.filter((p) => toPosix(p).replace(/^\.\//, "") !== "docs/LESSONS.md");
+        lessonsReason = lessonsFailure(draftHandover, lessonsChanged);
       }
       if (lessonsReason !== null) {
         failures.push({
@@ -227,23 +270,8 @@ export async function run(args = [], ctx = {}) {
       );
     }
 
-    // Step 1+2: set outcome and archive
-    const archived = archiveRun(paths, {
-      outcome: "closed",
-      specId: runObj.specId,
-      runId: runObj.runId,
-      expectedRev: runObj.rev,
-      check: (cur) => {
-        checkToken(cur, token);
-        if (cur.status === "PAUSED") fail("E_PAUSED", {}, "Run is PAUSED");
-      },
-      renameSync: fsImpl.renameSync,
-      now,
-      bundleRoot
-    });
-
-    // Step 3: write final handover.md atomically (tmp + rename in plan dir)
-    const handoverText = `Outcome: closed\nRun: ${runObj.runId}\nBase: ${runObj.base}\n\n${draftHandover}`;
+    // Step 1: write and fsync final handover.md to tmp file before archiveRun
+    const handoverText = `${handoverHeader}${draftHandover}`;
     const tmpHandover = path.join(
       absPlanDir,
       `.handover.md.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
@@ -256,15 +284,49 @@ export async function run(args = [], ctx = {}) {
       } finally {
         fsImpl.closeSync(fd);
       }
-      fsImpl.renameSync(tmpHandover, handoverPath);
     } catch {
       try {
         fsImpl.unlinkSync(tmpHandover);
       } catch {}
       fail(
         "E_ARCHIVE_FAILED",
-        { reason: "handover write failed", archived },
-        "run archived but handover.md write failed"
+        { reason: "handover write failed" },
+        "handover.md write failed"
+      );
+    }
+
+    // Step 2: set outcome and archive
+    let archived;
+    try {
+      archived = archiveRun(paths, {
+        outcome: "closed",
+        specId: runObj.specId,
+        runId: runObj.runId,
+        expectedRev: runObj.rev,
+        check: (cur) => {
+          checkToken(cur, token);
+          if (cur.status === "PAUSED") fail("E_PAUSED", {}, "Run is PAUSED");
+        },
+        renameSync: fsImpl.renameSync,
+        now,
+        bundleRoot
+      });
+    } catch (err) {
+      try {
+        fsImpl.unlinkSync(tmpHandover);
+      } catch {}
+      throw err;
+    }
+
+    // Step 3: rename pre-written handover.md over draft
+    try {
+      fsImpl.renameSync(tmpHandover, handoverPath);
+    } catch {
+      const pending = path.relative(paths.repoRoot, tmpHandover).split(path.sep).join("/");
+      fail(
+        "E_ARCHIVE_FAILED",
+        { reason: "handover write failed", archived, pending },
+        "run archived but handover.md rename failed"
       );
     }
 

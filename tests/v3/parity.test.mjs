@@ -12,8 +12,9 @@ import {
   makeMockIo,
   makePlanObject,
   makeTempDir,
-  makeTempRepo,
-  runSwarmCli
+  makeTestFirstRepo,
+  runSwarmCli,
+  seedRed
 } from "./helpers.mjs";
 
 function assertDeniedWithAnyPrefix(res, prefixes, label) {
@@ -106,12 +107,13 @@ function setupHarnessRepo(t, harness, extraTasks = []) {
       ...extraTasks
     ]
   });
-  const ctx = makeTempRepo(t, { plan });
+  const ctx = makeTestFirstRepo(t, { plan });
   const started = runSwarmCli(["start", ctx.planRelDir, "--as", harness, "--json"], {
     cwd: ctx.repoRoot
   });
   assert.equal(started.status, 0, started.stdout || started.stderr);
 
+  seedRed(ctx.repoRoot, started.json.token);
   const models = loadModels(REPO_ROOT);
   const startCode = runSwarmCli(
     ["task", "start", "t-code", "--model", models.weights.normal[0].model, "--token", started.json.token, "--json"],

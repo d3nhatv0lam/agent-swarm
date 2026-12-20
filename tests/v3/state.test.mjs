@@ -8,7 +8,15 @@ import { MAX_FILE_BYTES, SwarmError, hashToken } from "../../scripts/lib/cmd/com
 import { contentFp, head, listFiles, planFp } from "../../scripts/lib/git.mjs";
 import { withRunLock } from "../../scripts/lib/lock.mjs";
 import { archiveRun, createRun, readRun, resolveRun, writeRun } from "../../scripts/lib/run.mjs";
-import { REPO_ROOT, getDeadPid, makeTempDir, makeTempRepo, runSwarmCli, seedClosable } from "./helpers.mjs";
+import {
+  REPO_ROOT,
+  getDeadPid,
+  makeTempDir,
+  makeTempRepo,
+  makeTestFirstRepo,
+  runSwarmCli,
+  seedClosable
+} from "./helpers.mjs";
 
 function makeValidRun(repoRoot, planRelDir, token = "a".repeat(64), overrides = {}) {
   return {
@@ -122,13 +130,45 @@ describe("AC-3 / TC-02, TC-03, TC-05, TC-06: state, lock, archive, and fingerpri
   });
 
   test("TC-03 / AC-3: live-pid lock fails fast with E_LOCK_BUSY (CLI exit 73); dead-pid lock on same host reclaimed", (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
     const token = "c".repeat(64);
     const paths = resolveRun(repoRoot);
     const run = makeValidRun(repoRoot, planRelDir, token, {
-      planFp: planFp(path.join(repoRoot, planRelDir), [])
+      planFp: planFp(planDir, []),
+      verifyCmd: [process.execPath, "--test"],
+      tasks: [
+        {
+          id: "t-test",
+          role: "test-agent",
+          globs: ["tests/**"],
+          weight: "normal",
+          deps: [],
+          state: "pending",
+          attempts: 0,
+          quotaRetries: 0,
+          model: null,
+          history: []
+        },
+        {
+          id: "t-1",
+          role: "code-agent",
+          globs: ["src/**"],
+          weight: "normal",
+          deps: ["t-test"],
+          state: "pending",
+          attempts: 0,
+          quotaRetries: 0,
+          model: null,
+          history: []
+        }
+      ]
     });
-    createRun(paths, run, { planJson: "{}", planMd: "", contracts: {} });
+    createRun(paths, run, {
+      planJson: fs.readFileSync(path.join(planDir, "plan.json"), "utf8"),
+      planMd: fs.readFileSync(path.join(planDir, "plan.md"), "utf8"),
+      contracts: {},
+      planFp: run.planFp
+    });
     seedClosable(repoRoot, token);
 
     fs.writeFileSync(

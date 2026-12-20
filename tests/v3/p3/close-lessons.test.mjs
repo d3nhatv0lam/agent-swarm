@@ -13,6 +13,7 @@ import {
   makeMockIo,
   makeTempDir,
   makeTempRepo,
+  makeTestFirstRepo,
   runSwarmCli,
   seedClosable
 } from "../helpers.mjs";
@@ -37,7 +38,7 @@ describe("P3 AC-8 / TC-01, TC-02, TC-03, TC-05, TC-06, TC-09: close lessons gate
   });
 
   test("AC-8 / TC-01, TC-02, TC-05, TC-09: E_NO_LESSONS reasons leave run.json byte-identical", (t) => {
-    const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const tok = started.json.token;
@@ -107,7 +108,7 @@ describe("P3 AC-8 / TC-01, TC-02, TC-03, TC-05, TC-06, TC-09: close lessons gate
   });
 
   test("AC-8 / TC-06: editing docs/LESSONS.md after review start does not stale reviews or trigger E_OUT_OF_SCOPE and satisfies R-009", (t) => {
-    const { repoRoot, planDir, planRelDir } = makeTempRepo(t, {
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t, {
       extraFiles: { "docs/LESSONS.md": "# Lessons\n" }
     });
     const baseSha = head(repoRoot);
@@ -139,8 +140,8 @@ describe("P3 AC-8 / TC-01, TC-02, TC-03, TC-05, TC-06, TC-09: close lessons gate
     assert.equal(second.json?.code, "E_NO_RUN");
   });
 
-  test("AC-8 / TC-06: handover write failure after archive returns E_ARCHIVE_FAILED and leaves draft untouched", async (t) => {
-    const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+  test("AC-8 / TC-06: handover write failure before archive returns E_ARCHIVE_FAILED and leaves draft untouched", async (t) => {
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const tok = started.json.token;
@@ -164,12 +165,13 @@ describe("P3 AC-8 / TC-01, TC-02, TC-03, TC-05, TC-06, TC-09: close lessons gate
     assert.equal(res.exitCode, 2);
     assert.equal(res.result?.code, "E_ARCHIVE_FAILED");
     assert.equal(res.result?.details?.reason, "handover write failed");
-    assert.equal(fs.existsSync(paths.currentDir), false);
+    assert.equal(res.result?.details?.archived, undefined);
+    assert.equal(fs.existsSync(paths.currentDir), true);
     assert.equal(fs.readFileSync(handoverPath, "utf8"), originalDraft, "draft handover must remain untouched");
   });
 
   test("AC-8: pre-existing closed handover refuses E_ARCHIVE_FAILED (handover exists) after failure list", (t) => {
-    const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const tok = started.json.token;

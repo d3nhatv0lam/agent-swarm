@@ -14,16 +14,25 @@ const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 async function runTask(rest, ctx) {
   const sub = rest[0];
+  if (sub === "brief") {
+    const mod = await import("./lib/cmd/brief.mjs");
+    return mod.run(rest.slice(1), ctx);
+  }
   if (sub !== "start" && sub !== "done" && sub !== "fail") {
     const err = new SwarmError(
       "E_USAGE",
       { subcommand: sub ?? null },
-      "Expected: task start|done|fail"
+      "Expected: task start|done|fail|brief"
     );
     return { exitCode: exitFor(err.code), result: envelope(err) };
   }
   const mod = await import("./lib/cmd/task.mjs");
   return mod[sub](rest.slice(1), ctx);
+}
+
+async function runVerify(rest, ctx) {
+  const mod = await import("./lib/cmd/verify.mjs");
+  return mod.run(rest, ctx);
 }
 
 async function runReview(rest, ctx) {
@@ -87,10 +96,11 @@ const COMMANDS = {
   task: runTask,
   review: runReview,
   plan: runPlan,
-  spec: runSpec
+  spec: runSpec,
+  verify: runVerify
 };
 
-function formatHumanSuccess(subcmd, result) {
+async function formatHumanSuccess(subcmd, rest, result) {
   switch (subcmd) {
     case "start": {
       const lines = [`runId: ${result.runId}`, `token: ${result.token}`];
@@ -129,6 +139,11 @@ function formatHumanSuccess(subcmd, result) {
     case "abort":
       return `archived: ${result.archived}\n`;
     case "task": {
+      if (rest[0] === "brief") {
+        const mod = await import("./lib/cmd/brief.mjs");
+        const text = mod.formatBrief(result);
+        return text.endsWith("\n") ? text : `${text}\n`;
+      }
       const lines = [];
       if (result.task !== undefined) lines.push(`task: ${result.task}`);
       if (result.state !== undefined) lines.push(`state: ${result.state}`);
@@ -183,6 +198,14 @@ function formatHumanSuccess(subcmd, result) {
           lines.push(`plan: ${p.id} ${state}`);
         }
       }
+      return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
+    }
+    case "verify": {
+      const lines = [];
+      if (result.mode !== undefined) lines.push(`mode: ${result.mode}`);
+      if (result.pass !== undefined) lines.push(`pass: ${result.pass}`);
+      if (result.exit !== undefined) lines.push(`exit: ${result.exit}`);
+      if (result.log !== undefined) lines.push(`log: ${result.log}`);
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     default:
@@ -266,6 +289,22 @@ function formatHumanFailure(subcmd, rest, result) {
       }
     }
   }
+  if (
+    (result?.code === "E_VACUOUS_TEST" || result?.code === "E_AC_UNTESTED") &&
+    result?.details &&
+    typeof result.details === "object"
+  ) {
+    if (Array.isArray(result.details.files)) {
+      for (const file of result.details.files) {
+        lines.push(sanitizeLine(file));
+      }
+    }
+    if (Array.isArray(result.details.missing)) {
+      for (const ac of result.details.missing) {
+        lines.push(sanitizeLine(ac));
+      }
+    }
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -279,8 +318,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify"
     );
     const res = envelope(err);
     if (wantsJson) {
@@ -308,7 +347,7 @@ async function main(argv = process.argv.slice(2)) {
   } else if (!result.ok) {
     process.stderr.write(formatHumanFailure(subcmd, rest, result));
   } else {
-    process.stdout.write(formatHumanSuccess(subcmd, result));
+    process.stdout.write(await formatHumanSuccess(subcmd, rest, result));
   }
 
   process.exitCode = exitCode;

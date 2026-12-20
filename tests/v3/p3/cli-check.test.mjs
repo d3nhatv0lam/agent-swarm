@@ -13,8 +13,10 @@ import {
   makePlanObject,
   makeSpecObject,
   makeTempRepo,
+  makeTestFirstRepo,
   runSwarmCli,
   seedClosable,
+  seedRed,
   toPosix
 } from "../helpers.mjs";
 
@@ -378,11 +380,12 @@ describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec
 
     // 1. Builder src/** writes src/a.test.js -> E_OUT_OF_SCOPE unowned
     {
-      const { repoRoot, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planRelDir } = makeTestFirstRepo(t);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const tok = started.json.token;
 
+      seedRed(repoRoot, tok);
       assert.equal(
         runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
         0
@@ -462,7 +465,7 @@ describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec
   });
 
   test("AC-2: builder src/** run with stray src/a.test.js fails close with E_OUT_OF_SCOPE (unowned)", (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0, started.stdout || started.stderr);
     const tok = started.json.token;

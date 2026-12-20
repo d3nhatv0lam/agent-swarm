@@ -70,18 +70,23 @@ User-visible outcome:
   - **Runs:** for each red-checked file, sorted, run `testFile` with `"{file}"` replaced by `"./" + rel`, with `cwd: wt` and the same timeout. Output is appended to `verify-red.log`. Exit 0 without a timeout → the file is **vacuous**.
   - **Cleanup in `finally`:** `git worktree remove --force wt`, then `rmSync(tmp)`; if either fails, `git worktree prune`.
   - **Record:** `{at, mode: "red", exit: vacuous.length, ok, timedOut: any, contentFp: fpBefore, files: redChecked}` replaces the earlier red entry, where `ok = vacuous=[] && missing=[] && skipped=[]`.
-  - **Result:** vacuous files → exit 2 `E_VACUOUS_TEST`, `details: {files: vacuous, missing, skipped, log}`; else missing ACs → `E_AC_UNTESTED` (AC-3); else `{ok: true, mode: "red", pass: true, files, log}`. The record is written in every case.
+  - **Result:** vacuous files → exit 2 `E_VACUOUS_TEST`, `details: {files: vacuous, missing, skipped, log}`; else missing ACs → `E_AC_UNTESTED` (AC-3); else, if only `skipped` is non-empty, `{ok: true, mode: "red", pass: false, files, skipped, log}` with exit 0; else `{ok: true, mode: "red", pass: true, files, log}`. The record is written in every case.
 - [ ] **AC-3** (P4-AC3; R-003) — **AC coverage.**
   - `acIds` = the `acs[].id` of `snapshotPlan(snapshot)` (`guards.mjs:11`).
   - `unreferencedAcs(acIds, runnable, readCapped)` returns every id with no `new RegExp("\\b" + id + "\\b")` match in any runnable file. A file over 1 MB is unreadable and contributes nothing.
   - No runnable files at all → every id is missing.
   - `verify --red` refuses as in AC-2. `close` adds the failure `{code: "E_AC_UNTESTED", rule: "R-003", missing}`, reusing the `changed` list `close` already gets from `diffGate` (`close.mjs:120`).
 - [ ] **AC-4** (P4-AC4; R-001) — **Green evidence.**
-  - `checkGreen(run, currentFp)` returns `null` only if the green entry exists, has `ok: true`, and has `contentFp === currentFp`. Otherwise `E_NO_EVIDENCE` with `details.reason` = `MISSING`, `NOT_OK` or `STALE` (plus `expected`/`actual` for `STALE`).
+  - `checkGreen(run, currentFp)` returns `null` only if the green entry exists, has `ok: true`, and has `contentFp === currentFp`. Otherwise `E_NO_EVIDENCE` with `details.reason` = `MISSING`, `NOT_OK` or `STALE` (plus, for `STALE`, `expected` = the entry's `contentFp` and `actual` = the current one).
   - `task done` of a builder task with ≥1 glob: a new check 9, after P2's `E_OUT_OF_SCOPE` (`task.mjs:171-174`). It computes `contentFp` once.
   - `close`: new failures after `E_REVIEW_INVALID` (`close.mjs:125-172`) and before P3's `E_NO_LESSONS`. It reuses the single `contentFp` (`close.mjs:156-162`), computing it unconditionally now.
   - `task done` of a `test-agent` task, or of a task with no globs, is exempt.
   - **Deferred P2 finding:** the `ui` review kind is derived from `changed` minus `specDir` paths (`close.mjs:126-135` today tests `changed` unfiltered).
+  - **Evidence lifetime (review round 1):**
+    - `plan amend`, and a `resume` that rebases `base` to HEAD, set `run.verify` to `[]` together with `reviews`: evidence belongs to one plan, one `verifyCmd` and one base.
+    - The final write of `verify` compares the fresh run with the run it verified: a different `planFp` or `verifyCmd` → `E_PLAN_CHANGED`; a different `base` → `E_HEAD_MOVED`. Nothing is recorded.
+    - A `plan.snapshot.json` that yields no plan or no AC ids (missing, corrupt, over 1 MB) → `E_STATE_CORRUPT` in `verify`, builder `task start`, `task brief` and `close`. The plan schema requires at least one AC, so an empty list is always a damaged snapshot.
+    - The timeout passed to `setTimeout` is capped at 2^31−1 ms.
 - [ ] **AC-5** (P4-AC5; R-007) — **Red evidence.** In `task start` of a builder task with ≥1 glob, a new check 10 after P2's `E_MODEL_NOT_ALLOWED` (`task.mjs:105-115`). It also applies to the re-dispatch of a `running` task.
   - `checkRed(run, redCheckedNow)` returns `E_RED_REQUIRED` with `details.reason`:
     - `MISSING` — no red entry;
@@ -112,7 +117,7 @@ User-visible outcome:
 ## Scope / Lanes
 - `scripts/lib/proc.mjs` (new), `scripts/lib/evidence.mjs` (new), `scripts/lib/lock.mjs` (`withRunLockAsync`), `scripts/lib/cmd/common.mjs` (`FIX_HINTS`), `scripts/swarm.mjs` (`verify`, `task brief`) — code-agent (lane `core`, Phase 1A spine)
 - `scripts/lib/cmd/verify.mjs` (new) — code-agent (lane `verify`)
-- `scripts/lib/cmd/task.mjs`, `scripts/lib/cmd/close.mjs` — code-agent (lane `gates`)
+- `scripts/lib/cmd/task.mjs`, `scripts/lib/cmd/close.mjs`, `scripts/lib/cmd/amend.mjs`, `scripts/lib/cmd/owner.mjs` — code-agent (lane `gates`)
 - `scripts/lib/cmd/brief.mjs` (new) — code-agent (lane `brief`)
 - `tests/v3/**` — test-agent (first, red-first). Never touch `tests/v3/guard.test.mjs` or `tests/v3/p5/**`: they belong to P5.
 - **Order:** `t-tests` → `t-core` → `t-verify`, `t-gates`, `t-brief`. `plan.json` has no `deps` on purpose: a `done` task is frozen, and every task stays `running` until all reviews PASS. The orchestrator keeps the order and checks by hand that each reviewer model differs from every builder model (the CLI compares only `done` builders).
@@ -180,6 +185,7 @@ Pinned to the P3 close commit `fdf7065`. Only these edits are allowed.
 | E3 | `tests/v3/cli.test.mjs` "AC-7 / TC-03, TC-06: close collects ordered failures" (`:664`, list at `:678`) | Insert `"E_NO_EVIDENCE", "E_AC_UNTESTED"` before P3's trailing `"E_NO_LESSONS"`. |
 | E4 | P1/P2 NFR "<= 5 git spawns" tests (`tests/v3/perf-p2.test.mjs`, `tests/v3/cli.test.mjs:931`) | Seeding happens outside `measure()`; the bound is unchanged. |
 | E5 | "handover write failure" cases: `tests/v3/cli.test.mjs:736-764` and `tests/v3/p3/close-lessons.test.mjs:142-169` | Assert the AC-8 behaviour: no `details.archived`, `currentDir` still exists, draft untouched. |
+| E6 | Eleven tests that E2 cannot adapt (they index `tasks[0]`, build `run.json` by hand, or order their tasks builder-first). Lines at `fdf7065`: `state.test.mjs:121-165`; `scenarios-p2.test.mjs:25-68`, `:71-99`, `:130-200`, `:202-259`; `tasks-reviews-amend.test.mjs:56-168`, `:249-286`, `:347-397`, `:461-575`, `:577-727`, `:730-874` | Change only the setup (fixture plan, added test-agent task, config, seed calls, an AC id inside a fixture test) and how an assertion finds its subject (`tasks.find` by id instead of `tasks[0]`; a count, list or file map that now also includes the seeded task or `src/app.js`). Every P1–P3 behaviour each test checks stays asserted: same codes, exit codes, states, hashes. No test is deleted, skipped or split. |
 
 ### 7. Deferred findings folded in
 - P2 handover: `close.mjs:126-135` `uiGlobs` over unfiltered `changed` → AC-4; close at the 5/5 spawn cap → AC-7 (no new spawn).

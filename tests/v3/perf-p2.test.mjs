@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { loadModels } from "../../scripts/lib/models.mjs";
-import { REPO_ROOT, makeTempRepo, runHookClaude, runSwarmCli } from "./helpers.mjs";
+import { REPO_ROOT, makeTestFirstRepo, runHookClaude, runSwarmCli, seedRed } from "./helpers.mjs";
 
 describe("NFR (Plan 02): v3 hook decision latency budget with role resolution (Linux p95 <= 150 ms)", () => {
   test("50 spawned hook-claude.mjs code-agent Write decisions against an ACTIVE v3 run stay <= 150 ms p95", (t) => {
@@ -12,10 +12,11 @@ describe("NFR (Plan 02): v3 hook decision latency budget with role resolution (L
       return;
     }
 
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0, started.stderr || started.stdout);
 
+    seedRed(repoRoot, started.json.token);
     const models = loadModels(REPO_ROOT);
     const taskStarted = runSwarmCli(
       ["task", "start", "t-1", "--model", models.weights.normal[0].model, "--token", started.json.token, "--json"],

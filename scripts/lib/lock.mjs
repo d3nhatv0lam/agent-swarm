@@ -41,8 +41,7 @@ function writeLockDirect(lockFile, payload, fsImpl = fs) {
   }
 }
 
-// shortcut: the 3-racer dead-lock reclaim window stays; upgrade to an fcntl-style lock if it is ever observed.
-export function withRunLock(paths, fn, opts = {}) {
+function acquireLock(paths, opts = {}) {
   const fsImpl = opts.fs ? { ...fs, ...opts.fs } : fs;
   const checkAlive = opts.isPidAlive ?? isPidAlive;
   const lockFile = paths.lockFile;
@@ -152,15 +151,34 @@ export function withRunLock(paths, fn, opts = {}) {
     fail("E_LOCK_BUSY", { pid: lastHolder?.pid ?? null, host: lastHolder?.host ?? null }, "Run lock is busy");
   }
 
+  return { lockFile, ownToken, fsImpl };
+}
+
+function releaseLock({ lockFile, ownToken, fsImpl }) {
+  const currentRead = readLockJson(lockFile, fsImpl);
+  const current = currentRead ? currentRead.holder : null;
+  if (current && current.token === ownToken) {
+    try {
+      fsImpl.unlinkSync(lockFile);
+    } catch {}
+  }
+}
+
+// shortcut: the 3-racer dead-lock reclaim window stays; upgrade to an fcntl-style lock if it is ever observed.
+export function withRunLock(paths, fn, opts = {}) {
+  const handle = acquireLock(paths, opts);
   try {
     return fn();
   } finally {
-    const currentRead = readLockJson(lockFile, fsImpl);
-    const current = currentRead ? currentRead.holder : null;
-    if (current && current.token === ownToken) {
-      try {
-        fsImpl.unlinkSync(lockFile);
-      } catch {}
-    }
+    releaseLock(handle);
+  }
+}
+
+export async function withRunLockAsync(paths, fn, opts = {}) {
+  const handle = acquireLock(paths, opts);
+  try {
+    return await fn();
+  } finally {
+    releaseLock(handle);
   }
 }

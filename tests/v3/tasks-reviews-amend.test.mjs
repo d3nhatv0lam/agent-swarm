@@ -22,8 +22,11 @@ import {
   makePlanObject,
   makeTempDir,
   makeTempRepo,
+  makeTestFirstRepo,
   runSwarmCli,
-  seedClosable
+  seedClosable,
+  seedGreen,
+  seedRed
 } from "./helpers.mjs";
 
 function manualContentFp(repoRoot, excludeDirs = [], skipRel = null) {
@@ -58,11 +61,12 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       const plan = makePlanObject({
         id: "01-demo",
         tasks: [
+          { id: "t-seed", role: "test-agent", globs: ["tests/seed.test.mjs"], weight: "normal", deps: [], acs: ["AC-1"] },
           { id: "t-1", role: "code-agent", globs: ["src/**"], weight: "normal", deps: [], acs: ["AC-1"] },
-          { id: "t-2", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: ["t-1"], acs: ["AC-1"] }
+          { id: "t-2", role: "test-agent", globs: ["tests/other/**"], weight: "normal", deps: ["t-1"], acs: ["AC-1"] }
         ]
       });
-      const { repoRoot, planDir, planRelDir } = makeTempRepo(t, { plan });
+      const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t, { plan });
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const tok = started.json.token;
@@ -136,6 +140,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       }
 
       // Happy path start
+      seedRed(repoRoot, tok2, { taskId: "t-seed" });
       const s1 = runSwarmCli(
         ["task", "start", "t-1", "--model", normalEntry.model, "--token", tok2, "--json"],
         { cwd: repoRoot }
@@ -153,12 +158,13 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
         { cwd: repoRoot }
       );
       assert.equal(sAgain.status, 0);
-      const t1 = readRun(resolveRun(repoRoot)).run.tasks[0];
+      const t1 = readRun(resolveRun(repoRoot)).run.tasks.find((x) => x.id === "t-1");
       assert.equal(t1.state, "running");
       assert.equal(t1.attempts, 0);
       assert.equal(t1.history.filter((h) => h.event === "start").length, 2);
 
       // Done task -> E_BAD_TASK_STATE
+      seedGreen(repoRoot, tok2);
       assert.equal(runSwarmCli(["task", "done", "t-1", "--token", tok2, "--json"], { cwd: repoRoot }).status, 0);
       const sDone = runSwarmCli(
         ["task", "start", "t-1", "--model", normalEntry.model, "--token", tok2, "--json"],
@@ -177,7 +183,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
           normal: [{ model: "generic:custom-override", effort: "low" }]
         }
       });
-      const { repoRoot, planRelDir } = makeTempRepo(t, { plan });
+      const { repoRoot, planRelDir } = makeTestFirstRepo(t, { plan });
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
 
@@ -189,6 +195,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       assert.equal(deniedDefault.json.code, "E_MODEL_NOT_ALLOWED");
       assert.deepEqual(deniedDefault.json.details.allowed, ["generic:custom-override"]);
 
+      seedRed(repoRoot, started.json.token);
       const okOverride = runSwarmCli(
         ["task", "start", "t-1", "--model", "generic:custom-override", "--effort", "low", "--token", started.json.token, "--json"],
         { cwd: repoRoot }
@@ -256,7 +263,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
 
     // 2. CLI task done: specDir ignored, deleted file recorded as null, second done -> E_BAD_TASK_STATE, HEAD moved -> E_HEAD_MOVED
     {
-      const { repoRoot, specDir, planRelDir } = makeTempRepo(t, {
+      const { repoRoot, specDir, planRelDir } = makeTestFirstRepo(t, {
         extraFiles: { "src/to-delete.js": "bye\n" }
       });
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
@@ -268,6 +275,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       assert.equal(notRunning.status, 2);
       assert.equal(notRunning.json.code, "E_BAD_TASK_STATE");
 
+      seedRed(repoRoot, tok);
       assert.equal(
         runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
         0
@@ -277,13 +285,16 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       fs.writeFileSync(path.join(specDir, "design.md"), "# Spec notes\n", "utf8");
       fs.unlinkSync(path.join(repoRoot, "src", "to-delete.js"));
 
+      seedGreen(repoRoot, tok);
       const done1 = runSwarmCli(["task", "done", "t-1", "--token", tok, "--json"], { cwd: repoRoot });
       assert.equal(done1.status, 0, done1.stdout || done1.stderr);
-      assert.equal(done1.json.files, 1);
+      assert.equal(done1.json.files, 2);
 
-      const t1 = readRun(resolveRun(repoRoot)).run.tasks[0];
+      const t1 = readRun(resolveRun(repoRoot)).run.tasks.find((x) => x.id === "t-1");
       assert.equal(t1.state, "done");
-      assert.deepEqual(t1.files, { "src/to-delete.js": null });
+      assert.deepEqual(Object.keys(t1.files).sort(), ["src/app.js", "src/to-delete.js"]);
+      assert.equal(t1.files["src/to-delete.js"], null);
+      assert.match(t1.files["src/app.js"], /^sha256:[0-9a-f]{64}$/);
 
       // Second task done -> E_BAD_TASK_STATE (TC-03)
       const done2 = runSwarmCli(["task", "done", "t-1", "--token", tok, "--json"], { cwd: repoRoot });
@@ -293,10 +304,11 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
 
     // 3. HEAD moved -> E_HEAD_MOVED on task done
     {
-      const { repoRoot, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planRelDir } = makeTestFirstRepo(t);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const tok = started.json.token;
+      seedRed(repoRoot, tok);
       assert.equal(
         runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
         0
@@ -350,13 +362,14 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
 
     // 6. Regression (ENOTDIR): replacing tracked directory src/a/ (containing src/a/b.js) with regular file src/a
     {
-      const { repoRoot, planRelDir } = makeTempRepo(t, {
+      const { repoRoot, planRelDir } = makeTestFirstRepo(t, {
         extraFiles: { "src/a/b.js": "export const b = 1;\n" }
       });
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const tok = started.json.token;
 
+      seedRed(repoRoot, tok);
       assert.equal(
         runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
         0
@@ -365,11 +378,12 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       fs.rmSync(path.join(repoRoot, "src", "a"), { recursive: true, force: true });
       fs.writeFileSync(path.join(repoRoot, "src", "a"), "now a file\n", "utf8");
 
+      seedGreen(repoRoot, tok);
       const doneRes = runSwarmCli(["task", "done", "t-1", "--token", tok, "--json"], { cwd: repoRoot });
       assert.equal(doneRes.status, 0, doneRes.stdout || doneRes.stderr);
 
       const paths = resolveRun(repoRoot);
-      const files = readRun(paths).run.tasks[0].files;
+      const files = readRun(paths).run.tasks.find((x) => x.id === "t-1").files;
       assert.equal(files["src/a/b.js"], null);
       assert.match(files["src/a"], /^sha256:[0-9a-f]{64}$/);
 
@@ -397,7 +411,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
   test("AC-4 / TC-02: task fail check order, exit kinds, attempts vs quotaRetries", async (t) => {
     const models = loadModels(REPO_ROOT);
     const m = models.weights.normal[0].model;
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const tok = started.json.token;
@@ -417,6 +431,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
     assert.equal(notRunning.json.code, "E_BAD_TASK_STATE");
 
     // model-unavailable increments quotaRetries only
+    seedRed(repoRoot, tok);
     assert.equal(
       runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
@@ -473,12 +488,13 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
           ]
         },
         tasks: [
+          { id: "t-seed", role: "test-agent", globs: ["tests/seed.test.mjs"], weight: "normal", deps: [], acs: ["AC-1"] },
           { id: "t-code", role: "code-agent", globs: ["src/**"], weight: "normal", deps: [], acs: ["AC-1"] },
-          { id: "t-test", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: [], acs: ["AC-1"] },
+          { id: "t-test", role: "test-agent", globs: ["tests/other/**"], weight: "normal", deps: [], acs: ["AC-1"] },
           { id: "t-docs", role: "docs-agent", globs: ["docs-out/**"], weight: "normal", deps: [], acs: ["AC-1"] }
         ]
       });
-      const { repoRoot, planRelDir } = makeTempRepo(t, { plan });
+      const { repoRoot, planRelDir } = makeTestFirstRepo(t, { plan });
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
       const tok = started.json.token;
@@ -499,6 +515,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       assert.equal(badRevModel.json.code, "E_MODEL_NOT_ALLOWED");
 
       // t-code fails with quota on revA, then finishes with revB (which IS in reviewer list)
+      seedRed(repoRoot, tok, { taskId: "t-seed", model: builderOnly });
       assert.equal(
         runSwarmCli(["task", "start", "t-code", "--model", revA, "--token", tok, "--json"], { cwd: repoRoot })
           .status,
@@ -514,6 +531,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
         }).status,
         0
       );
+      seedGreen(repoRoot, tok);
       assert.equal(
         runSwarmCli(["task", "done", "t-code", "--token", tok, "--json"], { cwd: repoRoot }).status,
         0
@@ -581,22 +599,10 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
 
     // 2. Close gate verdicts: MISSING, NOT_PASS (first match wins), STALE, trailing space/CRLF, specDir & git add stability, dynamic uiGlobs
     {
-      const { repoRoot, specDir, planRelDir } = makeTempRepo(t);
+      const { repoRoot, specDir, planRelDir } = makeTestFirstRepo(t, {
+        config: { uiGlobs: ["src/ui/**"] }
+      });
       const paths = resolveRun(repoRoot);
-      fs.mkdirSync(paths.swarmDir, { recursive: true });
-      fs.writeFileSync(
-        paths.configFile,
-        JSON.stringify(
-          {
-            schema: "d3n-swarm/config@1",
-            verify: { test: ["node", "--test"] },
-            uiGlobs: ["src/ui/**"]
-          },
-          null,
-          2
-        ),
-        "utf8"
-      );
 
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(started.status, 0);
@@ -606,6 +612,8 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
         "## Pitfalls & Lessons\n- fixture\nLessons: none — fixture\n",
         "utf8"
       );
+
+      seedRed(repoRoot, tok);
 
       // Open task -> E_TASKS_OPEN with details.open (R-008)
       const openClose = runSwarmCli(["close", "--token", tok, "--json"], { cwd: repoRoot });
@@ -626,6 +634,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       );
       fs.mkdirSync(path.join(repoRoot, "src", "ui"), { recursive: true });
       fs.writeFileSync(path.join(repoRoot, "src", "ui", "button.js"), "export const Btn = 1;\n", "utf8");
+      seedGreen(repoRoot, tok);
       assert.equal(runSwarmCli(["task", "done", "t-1", "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
 
       const revModel = models.reviewer.find((e) => e.model !== models.weights.normal[0].model).model;
@@ -691,7 +700,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       assert.ok(cStale.json.details.failures.some((f) => f.code === "E_REVIEW_INVALID" && f.reason === "STALE"));
 
       // Revert src/app.js so contentFp matches snapshot again; verify STALE when snapshot planFp != run.planFp
-      fs.writeFileSync(path.join(repoRoot, "src", "app.js"), "export const version = 1;\n", "utf8");
+      fs.writeFileSync(path.join(repoRoot, "src", "app.js"), "export const version = 2;\n", "utf8");
       {
         const { run: cur } = readRun(paths);
         const origSpecPlanFp = cur.reviews.spec.planFp;
@@ -738,11 +747,12 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       id: "01-demo",
       contracts: ["contracts/api.txt"],
       tasks: [
+        { id: "t-seed", role: "test-agent", globs: ["tests/seed.test.mjs"], weight: "normal", deps: [], acs: ["AC-1"] },
         { id: "t-1", role: "code-agent", globs: ["src/**"], weight: "normal", deps: [], acs: ["AC-1"] },
-        { id: "t-2", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: [], acs: ["AC-1"] }
+        { id: "t-2", role: "test-agent", globs: ["tests/other/**"], weight: "normal", deps: [], acs: ["AC-1"] }
       ]
     });
-    const { repoRoot, specDir, planDir, planRelDir } = makeTempRepo(t, {
+    const { repoRoot, specDir, planDir, planRelDir } = makeTestFirstRepo(t, {
       plan,
       contracts: { "contracts/api.txt": "v1\n" }
     });
@@ -756,6 +766,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
     const paths = resolveRun(repoRoot);
 
     // Start t-1 and start a spec review so we verify task state preservation + review clearing
+    seedRed(repoRoot, tok, { taskId: "t-seed" });
     assert.equal(
       runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
@@ -769,6 +780,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
     const safePlan = {
       ...plan,
       tasks: [
+        { id: "t-seed", role: "test-agent", globs: ["tests/seed.test.mjs"], weight: "normal", deps: [], acs: ["AC-1"] },
         { id: "t-1", role: "code-agent", globs: ["src/**", "lib/**"], weight: "heavy", deps: [], acs: ["AC-1"] },
         { id: "t-3", role: "docs-agent", globs: ["docs-out/**"], weight: "light", deps: ["t-1"], acs: ["AC-1"] }
       ]
@@ -788,14 +800,16 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
     assert.deepEqual(afterSafe.reviews, {});
     assert.equal(afterSafe.amendments.length, 1);
     assert.equal(afterSafe.amendments[0].human, false);
-    assert.equal(afterSafe.tasks.length, 2);
-    assert.equal(afterSafe.tasks[0].id, "t-1");
-    assert.equal(afterSafe.tasks[0].state, "running"); // preserved!
-    assert.equal(afterSafe.tasks[0].model, m); // preserved!
-    assert.deepEqual(afterSafe.tasks[0].globs, ["src/**", "lib/**"]); // updated!
-    assert.equal(afterSafe.tasks[0].weight, "heavy"); // updated!
-    assert.equal(afterSafe.tasks[1].id, "t-3");
-    assert.equal(afterSafe.tasks[1].state, "pending");
+    assert.equal(afterSafe.tasks.length, 3);
+    const t1After = afterSafe.tasks.find((x) => x.id === "t-1");
+    assert.ok(t1After);
+    assert.equal(t1After.state, "running"); // preserved!
+    assert.equal(t1After.model, m); // preserved!
+    assert.deepEqual(t1After.globs, ["src/**", "lib/**"]); // updated!
+    assert.equal(t1After.weight, "heavy"); // updated!
+    const t3After = afterSafe.tasks.find((x) => x.id === "t-3");
+    assert.ok(t3After);
+    assert.equal(t3After.state, "pending");
 
     const snap = JSON.parse(fs.readFileSync(path.join(paths.currentDir, "plan.snapshot.json"), "utf8"));
     assert.equal(snap.planFp, afterSafe.planFp);
@@ -803,7 +817,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
     // 2. Removing a non-pending task (t-1 is running) -> E_BAD_TASK_STATE
     fs.writeFileSync(
       path.join(planDir, "plan.json"),
-      JSON.stringify({ ...safePlan, tasks: [safePlan.tasks[1]] }, null, 2),
+      JSON.stringify({ ...safePlan, tasks: safePlan.tasks.filter((x) => x.id !== "t-1") }, null, 2),
       "utf8"
     );
     const removeRunning = runSwarmCli(["plan", "amend", "--reason", "drop running", "--token", tok, "--json"], {
@@ -954,7 +968,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
   });
 
   test("TC-06 / Contracts §8 D6: archiveRun EXDEV rolls back outcome so status and subsequent close succeed", async (t) => {
-    const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const tok = started.json.token;
