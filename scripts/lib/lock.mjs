@@ -5,43 +5,46 @@ import path from "node:path";
 import { isPidAlive } from "../run-locked.mjs";
 import { MAX_FILE_BYTES, fail } from "./cmd/common.mjs";
 
-function readLockJson(filePath) {
+function readLockJson(filePath, fsImpl = fs) {
   try {
-    const st = fs.lstatSync(filePath);
+    const st = fsImpl.lstatSync(filePath);
     if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) {
       return null;
     }
-    const raw = fs.readFileSync(filePath, "utf8");
+    const raw = fsImpl.readFileSync(filePath, "utf8");
     if (!raw.trim()) return null;
     const parsed = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null ? parsed : null;
+    return typeof parsed === "object" && parsed !== null ? { holder: parsed, raw } : null;
   } catch (err) {
     if (err?.code === "ENOENT") return undefined;
     return null;
   }
 }
 
-function isReclaimable(holder, currentHost) {
+function isReclaimable(holder, currentHost, checkAlive = isPidAlive) {
   return (
     holder !== null &&
     holder !== undefined &&
     holder.host === currentHost &&
     Number.isInteger(holder.pid) &&
-    !isPidAlive(holder.pid)
+    !checkAlive(holder.pid)
   );
 }
 
-function writeLockDirect(lockFile, payload) {
-  const fd = fs.openSync(lockFile, "wx");
+function writeLockDirect(lockFile, payload, fsImpl = fs) {
+  const fd = fsImpl.openSync(lockFile, "wx");
   try {
-    fs.writeFileSync(fd, payload, "utf8");
-    fs.fsyncSync(fd);
+    fsImpl.writeFileSync(fd, payload, "utf8");
+    fsImpl.fsyncSync(fd);
   } finally {
-    fs.closeSync(fd);
+    fsImpl.closeSync(fd);
   }
 }
 
-export function withRunLock(paths, fn) {
+// shortcut: the 3-racer dead-lock reclaim window stays; upgrade to an fcntl-style lock if it is ever observed.
+export function withRunLock(paths, fn, opts = {}) {
+  const fsImpl = opts.fs ? { ...fs, ...opts.fs } : fs;
+  const checkAlive = opts.isPidAlive ?? isPidAlive;
   const lockFile = paths.lockFile;
 
   const ownToken = crypto.randomBytes(16).toString("hex");
@@ -59,26 +62,26 @@ export function withRunLock(paths, fn) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const tmpLock = `${lockFile}.tmp-${process.pid}-${ownToken.slice(0, 8)}`;
-      const fd = fs.openSync(tmpLock, "wx");
+      const fd = fsImpl.openSync(tmpLock, "wx");
       try {
         try {
-          fs.writeFileSync(fd, payload, "utf8");
-          fs.fsyncSync(fd);
+          fsImpl.writeFileSync(fd, payload, "utf8");
+          fsImpl.fsyncSync(fd);
         } finally {
-          fs.closeSync(fd);
+          fsImpl.closeSync(fd);
         }
         try {
-          fs.linkSync(tmpLock, lockFile);
+          fsImpl.linkSync(tmpLock, lockFile);
         } catch (linkErr) {
           if (linkErr?.code === "EPERM" || linkErr?.code === "ENOTSUP" || linkErr?.code === "EXDEV") {
-            writeLockDirect(lockFile, payload);
+            writeLockDirect(lockFile, payload, fsImpl);
           } else {
             throw linkErr;
           }
         }
       } finally {
         try {
-          fs.unlinkSync(tmpLock);
+          fsImpl.unlinkSync(tmpLock);
         } catch {}
       }
       acquired = true;
@@ -88,28 +91,56 @@ export function withRunLock(paths, fn) {
         fail("E_NO_RUN", { currentDir: path.dirname(lockFile) }, "No active run");
       }
       if (err?.code !== "EEXIST") throw err;
-      const holder = readLockJson(lockFile);
-      if (holder === undefined) continue;
+      const read = readLockJson(lockFile, fsImpl);
+      if (read === undefined) continue;
+      const holder = read ? read.holder : null;
       lastHolder = holder;
-      if (isReclaimable(holder, currentHost)) {
+      if (isReclaimable(holder, currentHost, checkAlive)) {
         const stalePath = `${lockFile}.stale.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}`;
         try {
-          fs.renameSync(lockFile, stalePath);
+          fsImpl.renameSync(lockFile, stalePath);
         } catch {
           continue;
         }
-        const moved = readLockJson(stalePath);
-        if (moved && !isReclaimable(moved, currentHost)) {
+        const movedRead = readLockJson(stalePath, fsImpl);
+        const moved = movedRead ? movedRead.holder : null;
+        if (moved && !isReclaimable(moved, currentHost, checkAlive)) {
+          let restored = false;
           try {
-            fs.linkSync(stalePath, lockFile);
-          } catch {}
-          try {
-            fs.unlinkSync(stalePath);
-          } catch {}
-          fail("E_LOCK_BUSY", { pid: moved.pid ?? null, host: moved.host ?? null }, "Run lock is busy");
+            fsImpl.linkSync(stalePath, lockFile);
+            restored = true;
+          } catch (linkErr) {
+            if (linkErr?.code === "EEXIST") {
+              restored = true;
+            } else if (
+              linkErr?.code === "EPERM" ||
+              linkErr?.code === "ENOTSUP" ||
+              linkErr?.code === "EXDEV"
+            ) {
+              try {
+                writeLockDirect(lockFile, movedRead.raw, fsImpl);
+                restored = true;
+              } catch (wErr) {
+                if (wErr?.code === "EEXIST") {
+                  restored = true;
+                }
+              }
+            }
+          }
+          if (restored) {
+            try {
+              fsImpl.unlinkSync(stalePath);
+            } catch {}
+            fail("E_LOCK_BUSY", { pid: moved.pid ?? null, host: moved.host ?? null }, "Run lock is busy");
+          }
+          fail(
+            "E_LOCK_BUSY",
+            { pid: moved.pid ?? null, host: moved.host ?? null, stale: stalePath },
+            "Run lock is busy"
+          );
         }
         try {
-          fs.unlinkSync(stalePath);
+          fsImpl.unlinkSync(stalePath);
         } catch {}
         continue;
       }
@@ -124,10 +155,11 @@ export function withRunLock(paths, fn) {
   try {
     return fn();
   } finally {
-    const current = readLockJson(lockFile);
+    const currentRead = readLockJson(lockFile, fsImpl);
+    const current = currentRead ? currentRead.holder : null;
     if (current && current.token === ownToken) {
       try {
-        fs.unlinkSync(lockFile);
+        fsImpl.unlinkSync(lockFile);
       } catch {}
     }
   }

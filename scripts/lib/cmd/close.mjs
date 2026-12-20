@@ -8,38 +8,30 @@ import {
   checkToken,
   envelope,
   exitFor,
-  fail
+  fail,
+  parseFlags,
+  planDirAbs,
+  readJsonCapped
 } from "./common.mjs";
-import { head, planFp } from "../git.mjs";
+import { diffGate, resolveContractPaths } from "./guards.mjs";
+import { contentFp, head, planFp } from "../git.mjs";
+import { matchesAny } from "../glob.mjs";
+import { specDirOf } from "../perm.mjs";
 import { archiveRun, readRun, resolveRun } from "../run.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
 function parseArgs(args) {
-  let token;
-  let json = false;
-
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === "--json") {
-      json = true;
-    } else if (arg === "--token") {
-      if (i + 1 < args.length && args[i + 1] !== "--json") {
-        token = args[++i];
-      } else {
-        token = "";
-      }
-    } else if (arg.startsWith("--token=")) {
-      token = arg.slice("--token=".length);
-    } else {
-      fail("E_USAGE", { arg }, `Unknown argument: ${arg}`);
-    }
-  }
-
-  return { token, json };
+  const { flags } = parseFlags(args, {
+    value: ["--token"],
+    allowEmpty: ["--token"],
+    maxPositionals: 0
+  });
+  return { token: flags.token, json: flags.json };
 }
 
-function readJsonCapped(fsImpl, filePath) {
+function readReviewVerdict(fsImpl, currentDir, kind) {
+  const filePath = path.join(currentDir, "reviews", `${kind}.md`);
   let st;
   try {
     st = fsImpl.lstatSync(filePath);
@@ -49,23 +41,14 @@ function readJsonCapped(fsImpl, filePath) {
   if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) {
     return null;
   }
+  let text;
   try {
-    return JSON.parse(fsImpl.readFileSync(filePath, "utf8"));
+    text = fsImpl.readFileSync(filePath, "utf8");
   } catch {
     return null;
   }
-}
-
-function readContractPaths(paths, planDirAbs, fsImpl) {
-  const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
-  if (snapshot && typeof snapshot.contracts === "object" && snapshot.contracts !== null) {
-    return Object.keys(snapshot.contracts);
-  }
-  const planObj = readJsonCapped(fsImpl, path.join(planDirAbs, "plan.json"));
-  if (planObj && Array.isArray(planObj.contracts)) {
-    return planObj.contracts;
-  }
-  return [];
+  const m = /^Verdict: (PASS|FAIL|INCONCLUSIVE)\s*$/m.exec(text);
+  return m ? m[1] : null;
 }
 
 export async function run(args = [], ctx = {}) {
@@ -83,6 +66,7 @@ export async function run(args = [], ctx = {}) {
     const { token } = parseArgs(args);
     const paths = resolveRun(cwd, gitOpts);
     const { run: runObj } = readRun(paths, { bundleRoot });
+    const absPlanDir = planDirAbs(paths, runObj, fsImpl);
 
     const failures = [];
 
@@ -102,17 +86,23 @@ export async function run(args = [], ctx = {}) {
       failures.push({ code: "E_PAUSED", rule: RULE_OF.E_PAUSED });
     }
 
-    // 3. E_HEAD_MOVED
+    // 3. E_TASKS_OPEN
+    const openTasks = runObj.tasks.filter((t) => t.state !== "done").map((t) => t.id);
+    if (openTasks.length > 0) {
+      failures.push({ code: "E_TASKS_OPEN", rule: RULE_OF.E_TASKS_OPEN, open: openTasks });
+    }
+
+    // 4. E_HEAD_MOVED
     if (head(paths.repoRoot, gitOpts) !== runObj.base) {
       failures.push({ code: "E_HEAD_MOVED", rule: RULE_OF.E_HEAD_MOVED });
     }
 
-    // 4. E_PLAN_CHANGED
-    const planDirAbs = path.join(paths.repoRoot, runObj.planDir);
+    // 5. E_PLAN_CHANGED
     let planChanged = false;
     try {
-      const contractPaths = readContractPaths(paths, planDirAbs, fsImpl);
-      planChanged = planFp(planDirAbs, contractPaths) !== runObj.planFp;
+      const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
+      const contractPaths = resolveContractPaths(paths, absPlanDir, snapshot, fsImpl);
+      planChanged = planFp(absPlanDir, contractPaths) !== runObj.planFp;
     } catch (err) {
       if (err instanceof SwarmError && err.code === "E_PLAN_INVALID") {
         planChanged = true;
@@ -124,16 +114,75 @@ export async function run(args = [], ctx = {}) {
       failures.push({ code: "E_PLAN_CHANGED", rule: RULE_OF.E_PLAN_CHANGED });
     }
 
+    // 6. E_OUT_OF_SCOPE
+    const { changed, strays } = diffGate(paths, runObj, { fs: fsImpl, gitOpts });
+    if (strays.length > 0) {
+      failures.push({ code: "E_OUT_OF_SCOPE", rule: RULE_OF.E_OUT_OF_SCOPE, paths: strays });
+    }
+
+    // 7. E_REVIEW_INVALID
+    const config = readJsonCapped(fsImpl, paths.configFile);
+    const requiredKinds = [...runObj.requiredReviews];
+    if (
+      Array.isArray(config?.uiGlobs) &&
+      config.uiGlobs.length > 0 &&
+      !requiredKinds.includes("ui") &&
+      changed.some((p) => matchesAny(p, config.uiGlobs))
+    ) {
+      requiredKinds.push("ui");
+    }
+
+    let curContentFp = null;
+    for (const kind of requiredKinds) {
+      const snap = runObj.reviews?.[kind];
+      const verdict = readReviewVerdict(fsImpl, paths.currentDir, kind);
+      if (!snap || verdict === null) {
+        failures.push({
+          code: "E_REVIEW_INVALID",
+          rule: RULE_OF.E_REVIEW_INVALID,
+          kind,
+          reason: "MISSING"
+        });
+      } else if (verdict !== "PASS") {
+        failures.push({
+          code: "E_REVIEW_INVALID",
+          rule: RULE_OF.E_REVIEW_INVALID,
+          kind,
+          reason: "NOT_PASS"
+        });
+      } else {
+        if (curContentFp === null) {
+          curContentFp = contentFp(paths.repoRoot, {
+            excludeDirs: [paths.swarmDir, specDirOf(runObj)],
+            ...gitOpts,
+            ...(fsOverride ? { fs: fsImpl } : {})
+          });
+        }
+        if (snap.planFp !== runObj.planFp || snap.contentFp !== curContentFp) {
+          failures.push({
+            code: "E_REVIEW_INVALID",
+            rule: RULE_OF.E_REVIEW_INVALID,
+            kind,
+            reason: "STALE"
+          });
+        }
+      }
+    }
+
     if (failures.length > 0) {
+      const details = { failures };
+      if (openTasks.length > 0) {
+        details.open = openTasks;
+      }
       fail(
         failures[0].code,
-        { failures },
+        details,
         `close refused: ${failures.map((f) => f.code).join(", ")}`
       );
     }
 
     // Check pre-existing handover.md before any write (including dangling symlinks)
-    const handoverPath = path.join(planDirAbs, "handover.md");
+    const handoverPath = path.join(absPlanDir, "handover.md");
     const handoverRel = path.relative(paths.repoRoot, handoverPath).split(path.sep).join("/");
     let handoverExists = fsImpl.existsSync(handoverPath);
     if (!handoverExists) {

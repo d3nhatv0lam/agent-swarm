@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { normalize, normalizeRoleName } from "./normalize.mjs";
 import { loadRoleDefaults, loadState, resolveSwarmDir } from "./state.mjs";
 import { evaluate, PASS } from "./policy-core.mjs";
+import { MAX_FILE_BYTES } from "./cmd/common.mjs";
 import { guardV3 } from "./guard-v3.mjs";
 import { resolveRun } from "./run.mjs";
 
@@ -130,6 +131,97 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
   const childId = extractChildConversationId(payload?.result);
   if (!role || !childId) return;
   if (FORBIDDEN_SESSION_KEYS.has(childId) || childId === ctx.sessionId || childId === ctx.rootSessionId) return;
+
+  let v3Paths = null;
+  try {
+    const candidate = resolveRun(ctx.repoRoot);
+    const cst = fs.lstatSync(candidate.currentDir);
+    if (!cst.isSymbolicLink() && cst.isDirectory()) {
+      v3Paths = candidate;
+    }
+  } catch {}
+
+  if (v3Paths) {
+    const defaults = loadRoleDefaults(bundleRoot);
+    if (role === "orchestrator" || !Object.hasOwn(defaults, role)) return;
+    let swarmStat;
+    try {
+      swarmStat = fs.lstatSync(v3Paths.swarmDir);
+    } catch {
+      return;
+    }
+    if (swarmStat.isSymbolicLink() || !swarmStat.isDirectory()) return;
+
+    const lockPath = path.join(v3Paths.swarmDir, ".sessions.lock");
+    if (!acquireSessionLock(lockPath)) return;
+
+    try {
+      const target = v3Paths.sessionsFile;
+      let existing = { sessions: {} };
+      let fileExists = false;
+      try {
+        const lst = fs.lstatSync(target);
+        fileExists = true;
+        if (
+          lst.isSymbolicLink() ||
+          !lst.isFile() ||
+          (typeof lst.nlink === "number" && lst.nlink > 1) ||
+          lst.size > MAX_FILE_BYTES
+        ) {
+          return;
+        }
+      } catch (err) {
+        if (err?.code !== "ENOENT") return;
+      }
+
+      if (fileExists) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(target, "utf8"));
+          if (
+            parsed &&
+            typeof parsed === "object" &&
+            !Array.isArray(parsed) &&
+            parsed.sessions &&
+            typeof parsed.sessions === "object" &&
+            !Array.isArray(parsed.sessions)
+          ) {
+            const clean = {};
+            for (const k of Object.keys(parsed.sessions)) {
+              if (!FORBIDDEN_SESSION_KEYS.has(k)) {
+                clean[k] = parsed.sessions[k];
+              }
+            }
+            existing = { sessions: clean };
+          }
+        } catch {}
+      }
+
+      if (!Object.hasOwn(existing.sessions, childId)) {
+        existing.sessions[childId] = {
+          role,
+          parentId: ctx.sessionId ?? ctx.rootSessionId ?? null,
+          ts: new Date().toISOString()
+        };
+        const tmp = path.join(
+          v3Paths.swarmDir,
+          `.sessions.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+        );
+        try {
+          fs.writeFileSync(tmp, `${JSON.stringify(existing, null, 2)}\n`, "utf8");
+          renameWithRetry(tmp, target);
+        } catch {
+          try {
+            fs.unlinkSync(tmp);
+          } catch {}
+        }
+      }
+    } finally {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {}
+    }
+    return;
+  }
 
   const swarmDir = resolveSwarmDir(ctx.repoRoot);
   if (!fs.existsSync(swarmDir)) {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as abortCmd from "../../scripts/lib/cmd/abort.mjs";
 import { resolveRun } from "../../scripts/lib/run.mjs";
-import { makeCmdCtx, makeMockIo, makeTempRepo, runSwarmCli } from "./helpers.mjs";
+import { makeCmdCtx, makeMockIo, makeTempRepo, runSwarmCli, seedClosable } from "./helpers.mjs";
 
 describe("AC-9(a, b, c) / TC-07: v3 failure recovery scenarios", () => {
   test("AC-9(a): orchestrator death — start in child A, resume in child B rotates token and invalidates A", (t) => {
@@ -48,6 +48,7 @@ describe("AC-9(a, b, c) / TC-07: v3 failure recovery scenarios", () => {
     assert.equal(aClose.status, 2);
     assert.equal(aClose.json.code, "E_NOT_OWNER");
 
+    seedClosable(repoRoot, tokB);
     const bClose = runSwarmCli(["close", "--token", tokB, "--json"], { cwd: repoRoot });
     assert.equal(bClose.status, 0, bClose.stderr || bClose.stdout);
     assert.equal(bClose.json.ok, true);

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_FILE_BYTES, SwarmError, envelope, exitFor, fail } from "./common.mjs";
+import { SwarmError, envelope, exitFor, fail, planDirAbs, readJsonCapped } from "./common.mjs";
 import { head, planFp } from "../git.mjs";
 import { readRun, resolveRun } from "../run.mjs";
 
@@ -19,29 +19,12 @@ function parseArgs(args) {
   return { json };
 }
 
-function readJsonCapped(fsImpl, filePath) {
-  let st;
-  try {
-    st = fsImpl.lstatSync(filePath);
-  } catch {
-    return null;
-  }
-  if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) {
-    return null;
-  }
-  try {
-    return JSON.parse(fsImpl.readFileSync(filePath, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function readContractPaths(paths, planDirAbs, fsImpl) {
+function readContractPaths(paths, absPlanDir, fsImpl) {
   const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
   if (snapshot && typeof snapshot.contracts === "object" && snapshot.contracts !== null) {
     return Object.keys(snapshot.contracts);
   }
-  const planObj = readJsonCapped(fsImpl, path.join(planDirAbs, "plan.json"));
+  const planObj = readJsonCapped(fsImpl, path.join(absPlanDir, "plan.json"));
   if (planObj && Array.isArray(planObj.contracts)) {
     return planObj.contracts;
   }
@@ -81,12 +64,12 @@ export async function run(args = [], ctx = {}) {
     }
 
     const headMoved = head(paths.repoRoot, gitOpts) !== runObj.base;
-    const planDirAbs = path.join(paths.repoRoot, runObj.planDir);
+    const absPlanDir = planDirAbs(paths, runObj, fsImpl);
 
     let planChanged = false;
     try {
-      const contractPaths = readContractPaths(paths, planDirAbs, fsImpl);
-      planChanged = planFp(planDirAbs, contractPaths) !== runObj.planFp;
+      const contractPaths = readContractPaths(paths, absPlanDir, fsImpl);
+      planChanged = planFp(absPlanDir, contractPaths) !== runObj.planFp;
     } catch (err) {
       if (err instanceof SwarmError && err.code === "E_PLAN_INVALID") {
         planChanged = true;

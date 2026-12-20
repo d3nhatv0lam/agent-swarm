@@ -1085,7 +1085,7 @@ function runsArchiveRun(command) {
   return false;
 }
 
-function checkRoleCommands(commands, roleEntry, state) {
+export function checkRoleCommands(commands, roleEntry, state) {
   if (!roleEntry || commands.length === 0) return null;
   if (isResumeOnlyCommandSet(commands, state)) return null;
   const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;

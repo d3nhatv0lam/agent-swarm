@@ -5,17 +5,22 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { MAX_FILE_BYTES } from "./cmd/common.mjs";
+import { relativeTo } from "./glob.mjs";
 import { HOOK_CONFIG_FILES, resolveRealPath } from "./lanes.mjs";
+import { allowedWrite, resolveV3Role, specDirOf } from "./perm.mjs";
 import {
   ALWAYS_RULES,
   PASS,
   SWARM_RULES,
+  checkRoleCommands,
   commandEntriesFor,
   findDependencyMutation,
   firstRuleHit
 } from "./policy-core.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
 import { executedText, expandShellSegments, hasShellWrite, stripLeadingEnv } from "./shell.mjs";
+import { loadRoleDefaults } from "./state.mjs";
 
 export const V3_HISTORY_RE =
   /^git(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*\s+(commit|rebase|reset|cherry-pick|merge|am|revert|pull|switch|checkout)(?=\s|$)/i;
@@ -24,8 +29,58 @@ const IS_WIN = process.platform === "win32";
 const CD_SEG_RE = /^(?:cd|chdir|pushd|Set-Location|Push-Location|sl)\s+(?:\/d\s+)?(.+)$/i;
 const REDIR_OP_RE = /^(?:&|\d*)(?:>>|>|<>)/;
 const ESCAPABLE_OUTSIDE_QUOTE = new Set([" ", "\t", '"', "'", ">", "<", "|", ";", "&", "(", ")"]);
+const FORBIDDEN_SESSION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const deny = (reason) => ({ verdict: "deny", reason });
+
+function hasForbiddenOwnKey(obj) {
+  if (!obj || typeof obj !== "object") return false;
+  for (const k of Object.keys(obj)) {
+    if (FORBIDDEN_SESSION_KEYS.has(k)) return true;
+  }
+  return false;
+}
+
+function readV3Sessions(paths) {
+  try {
+    const dst = fs.lstatSync(paths.currentDir);
+    if (dst.isSymbolicLink() || !dst.isDirectory()) return { sessions: {} };
+    const target = paths.sessionsFile;
+    const lst = fs.lstatSync(target);
+    if (lst.isSymbolicLink() || !lst.isFile()) return { sessions: {} };
+    if (typeof lst.nlink === "number" && lst.nlink > 1) return { sessions: {} };
+    if (lst.size > MAX_FILE_BYTES) return { sessions: {} };
+    const realCurrent = fs.realpathSync.native(paths.currentDir);
+    const realTarget = fs.realpathSync.native(target);
+    if (relativeTo(realTarget, path.join(realCurrent, path.basename(target))) !== "") {
+      return { sessions: {} };
+    }
+    const parsed = JSON.parse(fs.readFileSync(target, "utf8"));
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      hasForbiddenOwnKey(parsed) ||
+      !parsed.sessions ||
+      typeof parsed.sessions !== "object" ||
+      Array.isArray(parsed.sessions) ||
+      hasForbiddenOwnKey(parsed.sessions)
+    ) {
+      return { sessions: {} };
+    }
+    const clean = {};
+    for (const k of Object.keys(parsed.sessions)) {
+      const entry = parsed.sessions[k];
+      if (hasForbiddenOwnKey(entry)) {
+        return { sessions: {} };
+      }
+      clean[k] = entry;
+    }
+    return { sessions: clean };
+  } catch {
+    return { sessions: {} };
+  }
+}
 
 export function isRootSession(ctx, env = process.env) {
   return !ctx?.isSubagent && !env?.SWARM_ROLE;
@@ -261,12 +316,13 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
       }
 
       // (g) Corrupt run.json fails closed on every file-tool edit and shell write inside repoRoot.
+      let run = null;
       if (repoReal !== null) {
         const hasRepoEdit = editPaths.some((p) => isSameOrInside(normAbs(p), repoReal));
         const hasRepoShellWrite = !hasRepoEdit && shellWriteTargets.some((t) => isSameOrInside(t.absReal, repoReal));
         if (hasRepoEdit || hasRepoShellWrite) {
           try {
-            readRun(paths, bundleRoot ? { bundleRoot } : {});
+            ({ run } = readRun(paths, bundleRoot ? { bundleRoot } : {}));
           } catch (err) {
             if (err?.code === "E_STATE_CORRUPT") {
               return deny(
@@ -278,6 +334,68 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
             if (err?.code !== "E_NO_RUN") {
               throw err;
             }
+          }
+        }
+      }
+
+      // (h) Role resolution, file-tool write permissions, and role command allowlists.
+      if (editPaths.length === 0 && commands.length === 0) {
+        return PASS;
+      }
+      if (!run) {
+        try {
+          ({ run } = readRun(paths, bundleRoot ? { bundleRoot } : {}));
+        } catch {
+          return PASS;
+        }
+      }
+
+      const roleDefaults = loadRoleDefaults(bundleRoot);
+      const workerRoles = new Set(Object.keys(roleDefaults).filter((r) => r !== "orchestrator"));
+      const sessions = readV3Sessions(paths);
+      const role = resolveV3Role(ctx, { run, sessions, env, workerRoles });
+
+      if (editPaths.length > 0) {
+        const specDir = specDirOf(run);
+        for (const p of editPaths) {
+          const real = normAbs(p);
+          if (repoReal === null || !isSameOrInside(real, repoReal)) {
+            continue;
+          }
+          if (run.status === "PAUSED") {
+            if (role === "orchestrator") {
+              continue;
+            }
+            if (!role) {
+              return deny("[E_ROLE_UNKNOWN] Unmapped session cannot edit files while run is PAUSED.");
+            }
+            return deny(`[E_OUT_OF_SCOPE] Role "${role}" cannot edit files while run is PAUSED.`);
+          }
+          if (run.status === "ACTIVE") {
+            if (!role) {
+              return deny("[E_ROLE_UNKNOWN] Unmapped session cannot edit files during an active run.");
+            }
+            if (!allowedWrite(run, role, p, { paths, specDir })) {
+              return deny(`[E_OUT_OF_SCOPE] Role "${role}" is not allowed to write: ${p}`);
+            }
+          }
+        }
+      }
+
+      if (run.status === "ACTIVE" && commands.length > 0) {
+        if (!role) {
+          for (const cmd of commands) {
+            for (const seg of expandShellSegments(cmd)) {
+              if (hasShellWrite(seg)) {
+                return deny("[E_ROLE_UNKNOWN] Unmapped session cannot run shell write commands during an active run.");
+              }
+            }
+          }
+        } else {
+          const roleDef = roleDefaults[role] ?? {};
+          const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef }, { bundleRoot, repoRoot });
+          if (roleCmdErr !== null) {
+            return deny(`[E_OUT_OF_SCOPE] ${roleCmdErr}`);
           }
         }
       }

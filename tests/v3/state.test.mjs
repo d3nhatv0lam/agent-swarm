@@ -8,7 +8,7 @@ import { MAX_FILE_BYTES, SwarmError, hashToken } from "../../scripts/lib/cmd/com
 import { contentFp, head, listFiles, planFp } from "../../scripts/lib/git.mjs";
 import { withRunLock } from "../../scripts/lib/lock.mjs";
 import { archiveRun, createRun, readRun, resolveRun, writeRun } from "../../scripts/lib/run.mjs";
-import { REPO_ROOT, getDeadPid, makeTempDir, makeTempRepo, runSwarmCli } from "./helpers.mjs";
+import { REPO_ROOT, getDeadPid, makeTempDir, makeTempRepo, runSwarmCli, seedClosable } from "./helpers.mjs";
 
 function makeValidRun(repoRoot, planRelDir, token = "a".repeat(64), overrides = {}) {
   return {
@@ -129,6 +129,7 @@ describe("AC-3 / TC-02, TC-03, TC-05, TC-06: state, lock, archive, and fingerpri
       planFp: planFp(path.join(repoRoot, planRelDir), [])
     });
     createRun(paths, run, { planJson: "{}", planMd: "", contracts: {} });
+    seedClosable(repoRoot, token);
 
     fs.writeFileSync(
       paths.lockFile,

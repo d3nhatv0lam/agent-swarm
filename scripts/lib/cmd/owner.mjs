@@ -70,6 +70,9 @@ export async function pause(args = [], ctx = {}) {
     parseOwnerArgs(args, { allowAs: false, requireAs: false });
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
+    if (run.status === "PAUSED") {
+      return { exitCode: 0, result: envelope({ status: "PAUSED" }) };
+    }
     await requireHuman(run.planId, io, "pause");
     writeRun(paths, { ...run, status: "PAUSED" }, run.rev, { bundleRoot });
     return { exitCode: 0, result: envelope({ status: "PAUSED" }) };
@@ -147,6 +150,14 @@ export async function resume(args = [], ctx = {}) {
       };
       writeRun(paths, { ...run, owner: nextOwner }, run.rev, { bundleRoot });
       return { exitCode: 0, result: envelope({ token, running }) };
+    }
+
+    if (harness && harness !== run.owner.harness) {
+      fail(
+        "E_TAKEOVER_REQUIRED",
+        { currentOwner: run.owner.harness, requested: harness },
+        `run owned by ${run.owner.harness}; use takeover --as ${harness}`
+      );
     }
 
     await requireHuman(run.planId, io, "resume");

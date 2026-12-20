@@ -179,23 +179,30 @@ export function changedPaths(repoRoot, base, opts = {}) {
   return Array.from(seen).sort(compareCodePoint);
 }
 
-function hashFileChunked(abs) {
+export function hashFileChunked(abs, fsImpl = fs) {
+  let fd;
+  try {
+    fd = fsImpl.openSync(abs, "r");
+  } catch (err) {
+    if (err?.code === "ENOENT" || err?.code === "ENOTDIR") return null;
+    throw err;
+  }
   const fileHash = crypto.createHash("sha256");
   const buf = Buffer.allocUnsafe(65536);
-  const fd = fs.openSync(abs, "r");
   try {
     while (true) {
-      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      const n = fsImpl.readSync(fd, buf, 0, buf.length, null);
       if (n === 0) break;
       fileHash.update(n === buf.length ? buf : buf.subarray(0, n));
     }
   } finally {
-    fs.closeSync(fd);
+    fsImpl.closeSync(fd);
   }
   return fileHash.digest("hex");
 }
 
-export function contentFp(repoRoot, { excludeDirs = [], spawn } = {}) {
+export function contentFp(repoRoot, { excludeDirs = [], spawn, fs: fsOverride } = {}) {
+  const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const files = listFiles(repoRoot, { spawn });
   const normDirs = normalizeExcludeDirs(repoRoot, excludeDirs);
   const hash = crypto.createHash("sha256");
@@ -205,16 +212,24 @@ export function contentFp(repoRoot, { excludeDirs = [], spawn } = {}) {
     const abs = path.join(repoRoot, p);
     let st;
     try {
-      st = fs.lstatSync(abs);
+      st = fsImpl.lstatSync(abs);
     } catch (err) {
-      if (err?.code === "ENOENT") continue;
+      if (err?.code === "ENOENT" || err?.code === "ENOTDIR") continue;
       throw err;
     }
     let fileHex;
     if (st.isSymbolicLink()) {
-      fileHex = crypto.createHash("sha256").update(Buffer.from(fs.readlinkSync(abs), "utf8")).digest("hex");
+      let target;
+      try {
+        target = fsImpl.readlinkSync(abs);
+      } catch (err) {
+        if (err?.code === "ENOENT" || err?.code === "ENOTDIR") continue;
+        throw err;
+      }
+      fileHex = crypto.createHash("sha256").update(Buffer.from(target, "utf8")).digest("hex");
     } else if (st.isFile()) {
-      fileHex = hashFileChunked(abs);
+      fileHex = hashFileChunked(abs, fsImpl);
+      if (fileHex === null) continue;
     } else {
       continue;
     }

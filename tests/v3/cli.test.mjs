@@ -22,7 +22,8 @@ import {
   makeSpecObject,
   makeTempDir,
   makeTempRepo,
-  runSwarmCli
+  runSwarmCli,
+  seedClosable
 } from "./helpers.mjs";
 
 function assertSwarmOnlyContains(swarmDir, allowed = []) {
@@ -491,6 +492,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
     assert.equal(oldClose.status, 2);
     assert.equal(oldClose.json?.code, "E_NOT_OWNER");
 
+    seedClosable(repoRoot, resumed.json.token);
     const newClose = runSwarmCli(["close", "--token", resumed.json.token, "--json"], { cwd: repoRoot });
     assert.equal(newClose.status, 0, newClose.stdout || newClose.stderr);
 
@@ -673,7 +675,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.json.code, "E_NOT_OWNER");
       assert.deepEqual(
         res.json.details.failures.map((f) => f.code),
-        ["E_NOT_OWNER", "E_PAUSED", "E_HEAD_MOVED", "E_PLAN_CHANGED"]
+        ["E_NOT_OWNER", "E_PAUSED", "E_TASKS_OPEN", "E_HEAD_MOVED", "E_PLAN_CHANGED", "E_OUT_OF_SCOPE", "E_REVIEW_INVALID", "E_REVIEW_INVALID"]
       );
       for (const f of res.json.details.failures) {
         assert.ok(f.rule, `failure ${f.code} must carry rule id`);
@@ -685,6 +687,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       const { repoRoot, planDir, planRelDir } = makeTempRepo(t);
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       const paths = resolveRun(repoRoot);
+      seedClosable(repoRoot, started.json.token);
       const revBefore = readRun(paths).run.rev;
       fs.writeFileSync(path.join(planDir, "handover.md"), "existing\n", "utf8");
 
@@ -703,6 +706,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       const paths = resolveRun(repoRoot);
 
+      seedClosable(repoRoot, started.json.token);
       const closed = runSwarmCli(["close", "--token", started.json.token, "--json"], { cwd: repoRoot });
       assert.equal(closed.status, 0, closed.stdout || closed.stderr);
       assert.equal(closed.json.ok, true);
@@ -739,6 +743,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
         }
       };
 
+      seedClosable(repoRoot, started.json.token);
       const res = await closeCmd.run(
         ["--token", started.json.token, "--json"],
         makeCmdCtx(repoRoot, { fs: eaccesFs })
@@ -782,6 +787,8 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
         }
       };
 
+      seedClosable(repoRoot, started.json.token);
+      const revAfterSeed = readRun(paths).run.rev;
       const res = await closeCmd.run(
         ["--token", started.json.token, "--json"],
         makeCmdCtx(repoRoot, { fs: racingFs })
@@ -794,7 +801,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       );
       assert.equal(fs.existsSync(paths.currentDir), true, "currentDir must remain intact");
       assert.equal(fs.existsSync(handoverPath), false, "handover.md must not be written");
-      assert.equal(readRun(paths).run.rev, 2);
+      assert.equal(readRun(paths).run.rev, revAfterSeed + 1);
     }
   });
 
@@ -889,6 +896,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
         }
       };
 
+      seedClosable(repoRoot, started.json.token);
       const res = await closeCmd.run(
         ["--token", started.json.token, "--json"],
         makeCmdCtx(repoRoot, { fs: fakeFs })
@@ -948,6 +956,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
     assert.equal(r.res.status, 0);
     assert.ok(r.count <= 5, `resume spawned git ${r.count} times (> 5)`);
 
+    seedClosable(repoRoot, r.res.json.token);
     const c = measure(["close", "--token", r.res.json.token, "--json"]);
     assert.equal(c.res.status, 0);
     assert.ok(c.count <= 5, `close spawned git ${c.count} times (> 5)`);
@@ -958,6 +967,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0);
     const paths = resolveRun(repoRoot);
+    seedClosable(repoRoot, started.json.token);
     const revBefore = readRun(paths).run.rev;
 
     const missingTarget = path.join(makeTempDir(t, "swarm-dangling-"), "does-not-exist.md");

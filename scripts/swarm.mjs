@@ -12,6 +12,48 @@ import { createDefaultIo } from "./lib/human.mjs";
 
 const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
+async function runTask(rest, ctx) {
+  const sub = rest[0];
+  if (sub !== "start" && sub !== "done" && sub !== "fail") {
+    const err = new SwarmError(
+      "E_USAGE",
+      { subcommand: sub ?? null },
+      "Expected: task start|done|fail"
+    );
+    return { exitCode: exitFor(err.code), result: envelope(err) };
+  }
+  const mod = await import("./lib/cmd/task.mjs");
+  return mod[sub](rest.slice(1), ctx);
+}
+
+async function runReview(rest, ctx) {
+  const sub = rest[0];
+  if (sub !== "start") {
+    const err = new SwarmError(
+      "E_USAGE",
+      { subcommand: sub ?? null },
+      "Expected: review start"
+    );
+    return { exitCode: exitFor(err.code), result: envelope(err) };
+  }
+  const mod = await import("./lib/cmd/review.mjs");
+  return mod.start(rest.slice(1), ctx);
+}
+
+async function runPlan(rest, ctx) {
+  const sub = rest[0];
+  if (sub !== "amend") {
+    const err = new SwarmError(
+      "E_USAGE",
+      { subcommand: sub ?? null },
+      "Expected: plan amend"
+    );
+    return { exitCode: exitFor(err.code), result: envelope(err) };
+  }
+  const mod = await import("./lib/cmd/amend.mjs");
+  return mod.amend(rest.slice(1), ctx);
+}
+
 const COMMANDS = {
   start: runStart,
   status: runStatus,
@@ -19,7 +61,10 @@ const COMMANDS = {
   resume: runResume,
   pause: runPause,
   takeover: runTakeover,
-  abort: runAbort
+  abort: runAbort,
+  task: runTask,
+  review: runReview,
+  plan: runPlan
 };
 
 function formatHumanSuccess(subcmd, result) {
@@ -55,6 +100,32 @@ function formatHumanSuccess(subcmd, result) {
       return `token: ${result.token}\n`;
     case "abort":
       return `archived: ${result.archived}\n`;
+    case "task": {
+      const lines = [];
+      if (result.task !== undefined) lines.push(`task: ${result.task}`);
+      if (result.state !== undefined) lines.push(`state: ${result.state}`);
+      if (typeof result.attempts === "number") lines.push(`attempts: ${result.attempts}`);
+      if (result.model !== undefined) lines.push(`model: ${result.model}`);
+      if (typeof result.files === "number") {
+        lines.push(`files: ${result.files}`);
+      } else if (result.files && typeof result.files === "object") {
+        lines.push(`files: ${Object.keys(result.files).length}`);
+      }
+      return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
+    }
+    case "review": {
+      const lines = [];
+      if (result.kind !== undefined) lines.push(`kind: ${result.kind}`);
+      if (result.model !== undefined) lines.push(`model: ${result.model}`);
+      if (result.contentFp !== undefined) lines.push(`contentFp: ${result.contentFp}`);
+      return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
+    }
+    case "plan": {
+      const lines = [];
+      if (result.planFp !== undefined) lines.push(`planFp: ${result.planFp}`);
+      if (result.rev !== undefined) lines.push(`rev: ${result.rev}`);
+      return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
+    }
     default:
       return `${JSON.stringify(result)}\n`;
   }
@@ -70,8 +141,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan"
     );
     const res = envelope(err);
     if (wantsJson) {
@@ -108,6 +179,18 @@ async function main(argv = process.argv.slice(2)) {
 try {
   await main();
 } catch (err) {
-  process.stderr.write(`${err?.message ?? String(err)}\n`);
+  if (process.argv.slice(2).includes("--json")) {
+    process.stdout.write(
+      `${JSON.stringify({
+        ok: false,
+        code: "E_INTERNAL",
+        rule: null,
+        message: err?.message ?? String(err),
+        details: {}
+      })}\n`
+    );
+  } else {
+    process.stderr.write(`${err?.message ?? String(err)}\n`);
+  }
   process.exitCode = 1;
 }

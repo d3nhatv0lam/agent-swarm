@@ -104,11 +104,20 @@ describe("AC-8 / TC-05, TC-09, TC-10: v3 hook guard and legacy parity", () => {
       fs.unlinkSync(paths.lockFile);
     }
 
-    // .swarm/swarm.config.json is NOT denied by guardV3
+    // .swarm/swarm.config.json is NOT denied as [E_STATE_WRITE] (it is [E_OUT_OF_SCOPE] for orchestrator),
+    // while orchestrator role dir <currentDir>/orchestrator/x.md passes
     {
       const { ctx, env } = claudeWriteCtx(repoRoot, path.join(paths.swarmDir, "swarm.config.json"));
       const res = guardV3(ctx, { paths, bundleRoot: REPO_ROOT, env });
-      assert.notEqual(res.verdict, "deny", `swarm.config.json should not be denied by guardV3: ${res.reason}`);
+      assert.equal(
+        res.verdict === "deny" && String(res.reason).startsWith("[E_STATE_WRITE]"),
+        false,
+        `swarm.config.json should not be denied as [E_STATE_WRITE]: ${res.reason}`
+      );
+
+      const orch = claudeWriteCtx(repoRoot, path.join(paths.currentDir, "orchestrator", "x.md"));
+      const orchRes = guardV3(orch.ctx, { paths, bundleRoot: REPO_ROOT, env: orch.env });
+      assert.notEqual(orchRes.verdict, "deny", `orchestrator dir write should pass: ${orchRes.reason}`);
     }
 
     // Shell writes targeting protected state or .swarm dir -> deny [E_STATE_WRITE]

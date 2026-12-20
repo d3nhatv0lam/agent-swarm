@@ -11,8 +11,10 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { SwarmError } from "./lib/cmd/common.mjs";
 import { relativeTo } from "./lib/glob.mjs";
 import { resolveRealPath } from "./lib/lanes.mjs";
+import { writeShim } from "./lib/shim.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
 import { EXPORTED_SKILLS, exportAdapters } from "./sync-adapters.mjs";
 
@@ -36,6 +38,7 @@ const PROFILE_LABELS = Object.freeze({
 });
 
 const failureExitCodes = new WeakMap();
+const foreignShimFailures = new WeakSet();
 
 function sameResolvedPath(a, b) {
   return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -929,7 +932,8 @@ export function installBundle({
   skipTests = true,
   homeDir = os.homedir(),
   runTests = defaultRunTests,
-  stderr = process.stderr
+  stderr = process.stderr,
+  shimDir = null
 } = {}) {
   const srcReal = resolveRealPath(path.resolve(sourceRoot));
   const homeReal = resolveRealPath(path.resolve(homeDir));
@@ -1124,6 +1128,11 @@ export function installBundle({
       adaptersExported.push(harness);
     }
 
+    const extra = {};
+    if (shimDir) {
+      extra.shim = writeShim({ binDir: path.resolve(shimDir), bundleRoot: promo.dest });
+    }
+
     return buildResult(true, 0, {
       harnesses: selectedHarnesses,
       dest: promo.dest,
@@ -1135,9 +1144,24 @@ export function installBundle({
       adaptersExported,
       cleanedLooseSkills,
       keptLooseSkills,
-      gitignoreUpdated
+      gitignoreUpdated,
+      ...extra
     });
   } catch (err) {
+    if (err instanceof SwarmError && err.code === "E_SHIM_FOREIGN") {
+      const foreignPath = err.details?.path ?? path.resolve(shimDir);
+      const res = buildResult(false, 2, {
+        harnesses: selectedHarnesses,
+        dest: promo.dest,
+        version: promo.version,
+        gitCommit: promo.gitCommit,
+        gitDirty: promo.gitDirty,
+        testsRan: promo.testsRan,
+        error: `shim: refusing to overwrite foreign ${foreignPath}`
+      });
+      foreignShimFailures.add(res);
+      return res;
+    }
     return buildResult(false, err?.exitCode ?? 2, {
       harnesses: selectedHarnesses,
       dest: promo.dest,
@@ -1161,6 +1185,7 @@ function printHelp(stdout) {
       "  --project <dir>               Target project directory for local install (default: cwd)",
       "  --source <dir>                Source bundle repository (default: package root)",
       "  --dest <dir>                  Override bundle destination directory",
+      "  --shim-dir <dir>              Write opt-in d3n-swarm CLI shim into <dir>",
       "  --harness <csv|all>           Harnesses: agy, claude, codex, generic (local only), or all",
       "  --profile <name>              Model profile: balanced (default) | quota-saver | max-frontier",
       "  --clean-loose-skills          Remove loose bundled agent-swarm skills under .agents/skills/ before export",
@@ -1181,6 +1206,7 @@ function parseCliArgs(argv) {
     project: null,
     source: null,
     dest: null,
+    shimDir: null,
     harness: null,
     profile: "balanced",
     cleanLoose: false,
@@ -1193,7 +1219,7 @@ function parseCliArgs(argv) {
     error: null
   };
 
-  const valueFlags = new Set(["--project", "--source", "--dest", "--harness", "--profile"]);
+  const valueFlags = new Set(["--project", "--source", "--dest", "--shim-dir", "--harness", "--profile"]);
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -1232,6 +1258,7 @@ function parseCliArgs(argv) {
         if (flag === "--project") opts.project = val;
         else if (flag === "--source") opts.source = val;
         else if (flag === "--dest") opts.dest = val;
+        else if (flag === "--shim-dir") opts.shimDir = val;
         else if (flag === "--harness") opts.harness = val;
         else if (flag === "--profile") opts.profile = val;
       } else {
@@ -1374,11 +1401,15 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     skipTests: opts.skipTests,
     homeDir: homeReal,
     runTests,
-    stderr
+    stderr,
+    shimDir: opts.shimDir !== null ? path.resolve(cwd, opts.shimDir) : null
   });
 
   if (opts.json) {
     stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+    if (!res.ok && (foreignShimFailures.has(res) || res.error?.startsWith("shim: refusing to overwrite foreign "))) {
+      stderr.write(`${res.error}\n`);
+    }
   } else if (res.ok) {
     const label = res.dryRun ? "DRY_RUN" : "INSTALLED";
     stdout.write(
@@ -1396,9 +1427,14 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     if (res.gitignoreUpdated) {
       stdout.write("  Updated .gitignore with .swarm/\n");
     }
+    if (res.shim) {
+      stdout.write(`  Shim written: ${res.shim}\n`);
+    }
     if (!res.dryRun && res.harnesses.includes("codex")) {
       stdout.write("  Note: Run /hooks inside Codex CLI to approve .codex/hooks.json.\n");
     }
+  } else if (foreignShimFailures.has(res) || res.error?.startsWith("shim: refusing to overwrite foreign ")) {
+    stderr.write(`${res.error}\n`);
   } else {
     stderr.write(`[agent-swarm] ${res.error}\n`);
   }

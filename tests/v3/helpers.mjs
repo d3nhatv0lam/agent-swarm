@@ -1,8 +1,11 @@
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadModels } from "../../scripts/lib/models.mjs";
+import { readRun, resolveRun } from "../../scripts/lib/run.mjs";
 
 export const REPO_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const SWARM_CLI = path.join(REPO_ROOT, "scripts", "swarm.mjs");
@@ -250,4 +253,61 @@ export function listFilesRecursive(dir) {
     }
   }
   return out;
+}
+
+export function seedClosable(repoRoot, token, opts = {}) {
+  const paths = resolveRun(repoRoot);
+  const { run } = readRun(paths);
+  const models = loadModels(opts.bundleRoot ?? REPO_ROOT);
+  const builderModels = new Set();
+
+  for (const t of run.tasks) {
+    if (t.state === "done") {
+      if ((t.role === "code-agent" || t.role === "docs-agent") && t.model) {
+        builderModels.add(t.model);
+      }
+      continue;
+    }
+    const m = models.weights[t.weight][0].model;
+    const startRes = runSwarmCli(
+      ["task", "start", t.id, "--model", m, "--token", token, "--json"],
+      { cwd: repoRoot }
+    );
+    assert.equal(
+      startRes.status,
+      0,
+      `seedClosable task start ${t.id} failed: ${startRes.stdout} ${startRes.stderr}`
+    );
+    const doneRes = runSwarmCli(
+      ["task", "done", t.id, "--token", token, "--json"],
+      { cwd: repoRoot }
+    );
+    assert.equal(
+      doneRes.status,
+      0,
+      `seedClosable task done ${t.id} failed: ${doneRes.stdout} ${doneRes.stderr}`
+    );
+    if (t.role === "code-agent" || t.role === "docs-agent") {
+      builderModels.add(m);
+    }
+  }
+
+  const revEntry = models.reviewer.find((e) => !builderModels.has(e.model));
+  assert.ok(revEntry, "seedClosable could not find a diverse reviewer model");
+  const revModel = revEntry.model;
+
+  for (const kind of run.requiredReviews) {
+    const revRes = runSwarmCli(
+      ["review", "start", kind, "--model", revModel, "--token", token, "--json"],
+      { cwd: repoRoot }
+    );
+    assert.equal(
+      revRes.status,
+      0,
+      `seedClosable review start ${kind} failed: ${revRes.stdout} ${revRes.stderr}`
+    );
+    fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+  }
+
+  return { rev: readRun(paths).run.rev };
 }

@@ -1,4 +1,71 @@
 {
+  "schema": "d3n-swarm/models@1",
+  "weights": {
+    "heavy": [
+      {
+        "model": "agy:gemini-4-neon",
+        "effort": "high"
+      },
+      {
+        "model": "agy:gemini-4-carbon",
+        "effort": "high"
+      },
+      {
+        "model": "claude:opus",
+        "effort": "high"
+      }
+    ],
+    "normal": [
+      {
+        "model": "agy:gemini-4-neon",
+        "effort": "medium"
+      },
+      {
+        "model": "agy:gemini-4-hydrogen",
+        "effort": "high"
+      },
+      {
+        "model": "claude:sonnet",
+        "effort": "medium"
+      }
+    ],
+    "light": [
+      {
+        "model": "agy:gemini-4-hydrogen",
+        "effort": "low"
+      },
+      {
+        "model": "agy:gemini-4-neon",
+        "effort": "low"
+      },
+      {
+        "model": "claude:sonnet",
+        "effort": "low"
+      }
+    ]
+  },
+  "reviewer": [
+    {
+      "model": "claude:opus",
+      "effort": "high"
+    },
+    {
+      "model": "claude:sonnet",
+      "effort": "high"
+    },
+    {
+      "model": "agy:gemini-4-carbon",
+      "effort": "high"
+    }
+  ],
+  "orchestrator": [
+    {
+      "model": "agy:gemini-pro-orchestrator-neon"
+    },
+    {
+      "model": "claude:opus"
+    }
+  ],
   "tiers": {
     "TIER_1_FRONTIER": {
       "agy": { "subagentModel": "pro", "swarmPin": "gemini-4-carbon" },

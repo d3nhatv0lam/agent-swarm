@@ -241,38 +241,76 @@ export function archiveRun(
   const relTarget = path.relative(paths.repoRoot, targetDir).split(path.sep).join("/");
 
   if (corrupt) {
-    if (!fs.existsSync(paths.currentDir)) {
-      fail("E_NO_RUN", { currentDir: paths.currentDir }, "No active run");
-    }
-    let stillCorrupt = false;
+    let st;
     try {
-      readAndValidateRun(paths, { bundleRoot });
+      st = fs.lstatSync(paths.currentDir);
     } catch (err) {
-      if (err instanceof SwarmError && err.code === "E_STATE_CORRUPT") {
-        stillCorrupt = true;
-      } else {
-        throw err;
+      if (err?.code === "ENOENT") {
+        fail("E_NO_RUN", { currentDir: paths.currentDir }, "No active run");
       }
-    }
-    if (!stillCorrupt) {
-      fail("E_STALE_REV", { reason: "run is no longer corrupt" }, "Run was replaced with a valid run; refusing corrupt abort");
-    }
-    const cleanup = ensureDirTracked(paths.archiveDir, path.dirname(targetDir), relTarget);
-    try {
-      fs.unlinkSync(paths.lockFile);
-    } catch {}
-    try {
-      renameSync(paths.currentDir, targetDir);
-    } catch (err) {
-      cleanup();
+      const reason = err?.code ?? err?.message ?? "lstat failed";
       fail(
         "E_ARCHIVE_FAILED",
-        { reason: err?.code ?? err?.message ?? "rename failed", target: relTarget },
-        `Failed to archive corrupt run: ${err?.code ?? err?.message ?? "rename failed"}`
+        { reason, target: relTarget },
+        `Failed to inspect corrupt run: ${reason}`
       );
     }
+
+    if (st.isSymbolicLink() || !st.isDirectory()) {
+      const cleanup = ensureDirTracked(paths.archiveDir, path.dirname(targetDir), relTarget);
+      try {
+        renameSync(paths.currentDir, targetDir);
+      } catch (err) {
+        cleanup();
+        const reason = err?.code ?? err?.message ?? "rename failed";
+        fail(
+          "E_ARCHIVE_FAILED",
+          { reason, target: relTarget },
+          `Failed to archive corrupt run: ${reason}`
+        );
+      }
+      return relTarget;
+    }
+
+    withRunLock(paths, () => {
+      let stillCorrupt = false;
+      try {
+        readRun(paths, { bundleRoot });
+      } catch (err) {
+        if (err instanceof SwarmError && err.code === "E_STATE_CORRUPT") {
+          stillCorrupt = true;
+        } else {
+          throw err;
+        }
+      }
+      if (!stillCorrupt) {
+        fail(
+          "E_STALE_REV",
+          { reason: "run is no longer corrupt" },
+          "Run was replaced with a valid run; refusing corrupt abort"
+        );
+      }
+      const cleanup = ensureDirTracked(paths.archiveDir, path.dirname(targetDir), relTarget);
+      try {
+        fs.unlinkSync(paths.lockFile);
+      } catch {}
+      try {
+        renameSync(paths.currentDir, targetDir);
+      } catch (err) {
+        cleanup();
+        const reason = err?.code ?? err?.message ?? "rename failed";
+        fail(
+          "E_ARCHIVE_FAILED",
+          { reason, target: relTarget },
+          `Failed to archive corrupt run: ${reason}`
+        );
+      }
+    });
     return relTarget;
   }
+
+  let rollbackNeeded = null;
+  let archiveErr = null;
 
   withRunLock(paths, () => {
     const { run: current } = readAndValidateRun(paths, { bundleRoot });
@@ -295,8 +333,13 @@ export function archiveRun(
     }
     const updated = { ...current, outcome, rev: current.rev + 1 };
     validateRunObject(updated, bundleRoot);
-    writeFileAtomicSync(paths.runFile, `${JSON.stringify(updated, null, 2)}\n`);
     const cleanup = ensureDirTracked(paths.archiveDir, path.dirname(targetDir), relTarget);
+    try {
+      writeFileAtomicSync(paths.runFile, `${JSON.stringify(updated, null, 2)}\n`);
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
     try {
       fs.unlinkSync(paths.lockFile);
     } catch {}
@@ -304,13 +347,28 @@ export function archiveRun(
       renameSync(paths.currentDir, targetDir);
     } catch (err) {
       cleanup();
-      fail(
+      const withoutOutcome = { ...updated };
+      delete withoutOutcome.outcome;
+      rollbackNeeded = { withoutOutcome, expectedRev: updated.rev };
+      const reason = err?.code ?? err?.message ?? "rename failed";
+      archiveErr = new SwarmError(
         "E_ARCHIVE_FAILED",
-        { reason: err?.code ?? err?.message ?? "rename failed", target: relTarget },
-        `Failed to archive run: ${err?.code ?? err?.message ?? "rename failed"}`
+        { reason, target: relTarget },
+        `Failed to archive run: ${reason}`
       );
     }
   });
+
+  if (archiveErr) {
+    try {
+      writeRun(paths, rollbackNeeded.withoutOutcome, rollbackNeeded.expectedRev, { bundleRoot });
+    } catch (rbErr) {
+      if (!(rbErr instanceof SwarmError && rbErr.code === "E_STALE_REV")) {
+        // Do not mask archiveErr if rollback fails for another reason
+      }
+    }
+    throw archiveErr;
+  }
 
   return relTarget;
 }
