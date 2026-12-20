@@ -203,6 +203,7 @@ PLAN-DRAFT §8 table, unchanged.
 - **P5-AC4** (R-010, ADR-0018)
   - WHILE no run exists, in a repo with `.swarm/`, THE hook SHALL ask the human before an agent deploys, publishes, merges a PR, or pushes to a branch in `config.publish.protectedBranches` (default `main`, `master`, plus `config.defaultBranch`), to a tag, or to a target it cannot determine. Where the tool cannot ask, it SHALL deny.
   - Pushes to other branches SHALL pass. WHERE the mode is `allow`, the opt-in is in the hook's own environment, or the repo has no `.swarm/`, all publish commands SHALL pass.
+  - A command that sets `AGENT_SWARM_ALLOW_PUBLISH` SHALL be denied in every state.
   - WHILE a run exists, every agent publish command SHALL stay denied. An absent mode SHALL mean `pr-only`; an invalid config SHALL make every push ask.
 - **P5-AC5**
   - THE hook SHALL decide only through the v3 guard; `evaluate(loadState())` is no longer called. Deleting the v2.2 modules is P6-AC7.

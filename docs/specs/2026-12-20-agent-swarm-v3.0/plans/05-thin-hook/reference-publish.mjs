@@ -3,6 +3,7 @@
  * Decides one publish-type hit of inspect(): null (pass), "ask" or "deny", with a reason.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { MAX_FILE_BYTES } from "./cmd/common.mjs";
 import { git } from "./git.mjs";
 import { matchesGlob } from "./glob.mjs";
@@ -11,7 +12,7 @@ import { loadSchemas, validate } from "./schema.mjs";
 export const UNKNOWN = "__UNKNOWN__";
 const VALUE_OPTS = /^(-o|--push-option|--receive-pack|--exec)$/;
 const FLAGS = /^(-[ufqvd]+|--(set-upstream|force|force-with-lease(=.*)?|force-if-includes|delete|quiet|verbose|progress|no-verify|atomic|porcelain|push-option=.*))$/;
-const VERSION_TAG = /^v?\d+\.\d+/; // a tag push often starts a release
+const VERSION_TAG = /^(v?\d+\.\d+|v\d+$|tag$)/; // a tag push often starts a release
 
 /** The config, {} when there is none, null when it cannot be trusted. */
 export function readPublishConfig(paths, bundleRoot) {
@@ -49,10 +50,10 @@ export function pushTargets(argv, { branch }) {
 
 /**
  * @param {{group: string, argv: string[]}} hit group: optIn | publish | deploy
- * @param {{paths: object|null, env: object, bundleRoot: string|null, runExists: boolean, canAsk: boolean}} ctx
+ * @param {{paths: object|null, cwd: string|null, env: object, bundleRoot: string|null, runExists: boolean, canAsk: boolean}} ctx
  * @returns {{verdict: "ask"|"deny", reason: string}|null}
  */
-export function publishDecision({ group, argv }, { paths, env, bundleRoot, runExists, canAsk }) {
+export function publishDecision({ group, argv, cd = ".", branch: moved }, { paths, cwd, env, bundleRoot, runExists, canAsk }) {
   const said = argv.join(" ").slice(0, 120);
   const deny = (why) => ({ verdict: "deny", reason: `[E_PUBLISH_BLOCKED] [Law #5] ${why}: ${said}` });
   if (group === "optIn") return deny("Agents may not set AGENT_SWARM_ALLOW_PUBLISH");
@@ -64,7 +65,11 @@ export function publishDecision({ group, argv }, { paths, env, bundleRoot, runEx
   if (group === "publish" && argv[0] === "git") {
     const guarded = [...(config?.publish?.protectedBranches ?? ["main", "master"]), config?.defaultBranch].filter(Boolean);
     const branch = () => {
-      const r = git(paths.repoRoot, ["symbolic-ref", "--short", "-q", "HEAD"], { env });
+      if (cd === null || moved === null) return null;
+      if (moved?.sure) return moved.name;
+      const dir = path.resolve(cwd ?? paths.repoRoot, cd);
+      if (moved) return git(dir, ["show-ref", "--verify", "--quiet", "refs/heads/" + moved.name], { env }).status === 0 ? moved.name : null; // else a file or a new branch
+      const r = git(dir, ["symbolic-ref", "--short", "-q", "HEAD"], { env });
       return r.status === 0 ? String(r.stdout).trim() : null;
     };
     const targets = [...pushTargets(argv, { branch })];

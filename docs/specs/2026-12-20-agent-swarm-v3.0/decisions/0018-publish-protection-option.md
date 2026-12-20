@@ -35,5 +35,5 @@
 - **Trade-off:**
   - In a repo without `.swarm/` this hook no longer stops a push. The tool's own prompts and the host's branch protection remain.
   - Antigravity does not tell the hook its permission mode, so whether `--dangerously-skip-permissions` skips `force_ask` is unknown.
-  - Target detection reads the push argv. Aliases, `remote.*.push` mappings and `push.default=upstream` to a differently named branch are not modeled. A tag is recognised by `refs/tags/`, `--tags` or a version-like name.
+  - Target detection reads the push argv. Aliases, `remote.*.push` mappings and `push.default=upstream` to a differently named branch are not modeled. For a push without a branch name, the branch is looked up where the push would run, following `cd`, `checkout` and `switch` in the same command; if that cannot be read, the hook asks. A tag is recognised by `refs/tags/`, `--tags` or a version-like name.
   - Reading `config.json` at hook time is an INV-02 exception; it is safe because agents cannot write the file.

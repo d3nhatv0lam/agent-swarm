@@ -31,6 +31,7 @@ export function scan(src) {
       if (seg.words.length || seg.redirects.length) segs.push(seg);
       seg = { words: [], redirects: [] };
     };
+    const joined = () => { const m = /^\\\r?\n/.exec(src.slice(i, i + 3)); if (m) i += m[0].length - 1; return Boolean(m); }; // line continuation
     const nested = () => { // at "$(" or "`"
       const tick = src[i] === "`";
       i = run(i + (tick ? 1 : 2), tick ? "`" : ")", depth + 1);
@@ -39,13 +40,13 @@ export function scan(src) {
     const opens = () => depth < MAX_NEST && (src.startsWith("$(", i) || (src[i] === "`" && close !== "`"));
     for (; i < src.length; i++) {
       const c = src[i];
-      if (c === "\\") { add(src[++i] ?? ""); continue; }
+      if (c === "\\") { if (!joined()) add(src[++i] ?? ""); continue; }
       if (c === "'") { const e = src.indexOf("'", i + 1); add(src.slice(i + 1, e < 0 ? src.length : e)); i = e < 0 ? src.length : e; continue; }
       if (c === '"') {
         add("");
         for (i++; i < src.length && src[i] !== '"'; i++) {
           if (opens()) nested();
-          else if (src[i] === "\\") add(src[++i] ?? "");
+          else if (src[i] === "\\") { if (!joined()) add(src[++i] ?? ""); }
           else add(src[i]);
         }
         continue;
@@ -161,6 +162,7 @@ function gitGroup(args) {
   let i = 0;
   while (i < args.length && args[i].startsWith("-")) i += VALUE_OPTS.git.has(args[i]) ? 2 : 1;
   const sub = args[i], rest = args.slice(i + 1);
+  if (sub === "push" && rest.includes("-n")) return null;
   if (sub === "push" || (sub === "subtree" && rest[0] === "push")) return "publish";
   if (sub === "clean") return rest.some((a) => /^(-[a-zA-Z]*f|--force$)/.test(a)) && !rest.some((a) => /^-[a-zA-Z]*n/.test(a)) ? "lose" : null;
   if (sub === "stash") return /^(list|show)$/.test(rest[0] ?? "") ? null : "lose";
@@ -196,6 +198,7 @@ function targetsOf(argv) {
   let args = argv.slice(1);
   if (prog === "git") {
     const i = args.findIndex((a) => /^(rm|mv|restore|checkout)$/.test(a));
+    if (args.includes("--cached") || (args[i] === "restore" && args.includes("--staged") && !args.includes("--worktree"))) return [];
     return i < 0 ? [] : args.slice(i + 1).filter((a) => !a.startsWith("-"));
   }
   if (prog === "sed" || prog === "perl") {
@@ -219,16 +222,33 @@ function targetsOf(argv) {
 }
 
 /**
- * @returns {{hits: {group: string, argv: string[]}[], writes: string[]}}
+ * @returns {{hits: {group: string, argv: string[], cd?: string|null, branch?: object|null}[], writes: string[]}}
  * group: publish | optIn | deploy | deps | history | lose | state | bundle | hookConfig | installer
  */
-export function inspect(command, { repoRoot = null, protectedRoots = [] } = {}) {
+export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null } = {}) {
   const hits = [], writes = [];
   const opts = { repoRoot, protectedRoots };
+  // Where a later `git push` runs. cd: relative or absolute path, null = unreadable. branch: {name, sure}, null = unreadable, undefined = unchanged.
+  const at = { cd: ".", branch: undefined };
+  const moves = (prog, args) => {
+    if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
+      const to = args.find((a) => !a.startsWith("-"));
+      at.cd = at.cd === null && !to?.startsWith("/") ? null : !to || /^~|[$*]/.test(to) ? null : path.posix.isAbsolute(to) ? to : path.posix.join(at.cd, to);
+      at.branch = undefined;
+    } else if (prog === "gh" && args[0] === "pr" && args[1] === "checkout") at.branch = null;
+    else if (prog === "git" && /^(checkout|switch)$/.test(args[0]) && !args.includes("--")) {
+      const i = args.findIndex((a) => /^(-[bBcC]|--create|--force-create|--orphan)$/.test(a));
+      const pos = args.slice(1).filter((a) => !a.startsWith("-"));
+      const name = i > 0 ? args[i + 1] : pos.length === 1 && args.at(-1) !== "-" ? pos[0] : undefined;
+      if (name) at.branch = /[$*]/.test(name) ? null : { name, sure: i > 0 };
+      else if (pos.length < 2) at.branch = null;
+    }
+  };
   const visit = (segs, depth) => {
     let base = ""; // set by `cd` into a path that names a protected directory
     const write = (target, argv) => {
-      const full = base && !/^[/~$]/.test(target) ? `${base}/${target}` : target;
+      let full = base && !/^[/~$]/.test(target) ? `${base}/${target}` : target;
+      if (cwd && at.cd !== null && path.posix.normalize(full).startsWith("../")) full = path.posix.resolve(cwd, base ? "." : at.cd, full);
       writes.push(full);
       const group = protectedGroup(full, opts);
       if (group) hits.push({ group, argv });
@@ -239,6 +259,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [] } = {}) 
       for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words);
       if (!argv.length) continue;
       const prog = argv[0];
+      moves(prog, argv.slice(1));
       if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
         const to = argv.slice(1).find((a) => !a.startsWith("-")) ?? "~";
         const next = path.posix.normalize(base && !/^[/~$]/.test(to) ? `${base}/${to}` : to);
@@ -256,7 +277,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [] } = {}) 
         continue;
       }
       const group = ruleGroup(argv);
-      if (group) hits.push({ group, argv });
+      if (group) hits.push({ group, argv, cd: at.cd, branch: at.branch });
       if ((prog === "node" && /(^|\/)(self-update|install)\.mjs$/.test(argv.slice(1).find((a) => !a.startsWith("-")) ?? "")) || (/^agent-swarm(@.*)?$/.test(prog) && argv[1] === "install")) hits.push({ group: "installer", argv });
       for (const target of targetsOf(argv)) write(target, argv);
     }
