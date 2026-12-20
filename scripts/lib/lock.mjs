@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MAX_FILE_BYTES, fail } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 
 export const LOCK_BUSY_EXIT = 73;
 

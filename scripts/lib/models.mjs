@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { MAX_FILE_BYTES, fail } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 import { loadSchemas, validate } from "./schema.mjs";
 
 export function loadModels(bundleRoot) {

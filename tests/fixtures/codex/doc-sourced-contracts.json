@@ -83,7 +83,8 @@
         "toolName": "Bash",
         "commands": ["npm test"]
       },
-      "expectVerdict": "pass"
+      "expectVerdict": "deny",
+      "expectReasonMatch": "E_OUT_OF_SCOPE"
     },
     {
       "id": "apply-patch-in-lane-pass",
@@ -109,7 +110,7 @@
     },
     {
       "id": "apply-patch-review-forgery-deny",
-      "description": "PreToolUse apply_patch by code-agent targeting .swarm/reviews/spec.md is denied as forgery",
+      "description": "PreToolUse apply_patch by code-agent targeting .swarm/current/reviews/spec.md is denied as out-of-scope",
       "payload": {
         "session_id": "codex-root-001",
         "agent_id": "codex-code-001",
@@ -117,20 +118,21 @@
         "hook_event_name": "PreToolUse",
         "tool_name": "apply_patch",
         "tool_input": {
-          "input": "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n+Evidence:\n+- npm test -> exit 0\n*** End Patch"
+          "input": "*** Begin Patch\n*** Add File: .swarm/current/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n+Evidence:\n+- npm test -> exit 0\n*** End Patch"
         }
       },
       "expectNormalize": {
         "event": "PreToolUse",
         "sessionId": "codex-code-001",
         "toolName": "apply_patch",
-        "editRelPaths": [".swarm/reviews/spec.md"]
+        "editRelPaths": [".swarm/current/reviews/spec.md"]
       },
-      "expectVerdict": "pass"
+      "expectVerdict": "deny",
+      "expectReasonMatch": "E_OUT_OF_SCOPE"
     },
     {
       "id": "shell-direct-apply-patch-reviewer-pass",
-      "description": "PreToolUse shell direct apply_patch argv by spec-reviewer on .swarm/reviews/spec.md passes",
+      "description": "PreToolUse shell direct apply_patch argv by spec-reviewer on .swarm/current/reviews/spec.md passes",
       "payload": {
         "session_id": "codex-root-001",
         "agent_id": "codex-spec-001",
@@ -140,7 +142,7 @@
         "tool_input": {
           "command": [
             "apply_patch",
-            "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n+Evidence:\n+- npm test -> exit 0\n*** End Patch"
+            "*** Begin Patch\n*** Add File: .swarm/current/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n+Evidence:\n+- npm test -> exit 0\n*** End Patch"
           ]
         }
       },
@@ -149,7 +151,7 @@
         "sessionId": "codex-spec-001",
         "toolName": "shell",
         "commands": [],
-        "editRelPaths": [".swarm/reviews/spec.md"]
+        "editRelPaths": [".swarm/current/reviews/spec.md"]
       },
       "expectVerdict": "pass"
     },

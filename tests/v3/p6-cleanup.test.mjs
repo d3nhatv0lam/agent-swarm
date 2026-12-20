@@ -77,3 +77,12 @@ test("P6a: no TIER_ or fast-executor references remain in active prompts, rules,
     assert.doesNotMatch(raw, /\bfast-executor\b/, `${rel} contains fast-executor`);
   }
 });
+
+test("P6a: scripts/lib/*.mjs never imports upward from ./cmd/ (1-way DAG layering)", () => {
+  const libDir = path.join(REPO_ROOT, "scripts", "lib");
+  const libFiles = fs.readdirSync(libDir).filter((f) => f.endsWith(".mjs")).sort();
+  for (const file of libFiles) {
+    const src = fs.readFileSync(path.join(libDir, file), "utf8");
+    assert.doesNotMatch(src, /from\s+["']\.\/cmd\//, `scripts/lib/${file} must not import from ./cmd/`);
+  }
+});

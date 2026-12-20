@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { SwarmError } from "./lib/cmd/common.mjs";
+import { SwarmError } from "./lib/errors.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 import { writeShim } from "./lib/shim.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";

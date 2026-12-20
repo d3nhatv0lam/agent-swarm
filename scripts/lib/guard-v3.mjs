@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadRoleDefaults } from "./agents.mjs";
-import { MAX_FILE_BYTES } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES } from "./errors.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
 import { inspect, scan } from "./hook-rules.mjs";
 import { allowedWrite, resolveV3Role, specDirOf } from "./perm.mjs";

@@ -3,7 +3,7 @@
  * Decides one publish-type hit of inspect(): null (pass), "ask" or "deny", with a reason.
  */
 import fs from "node:fs";
-import { MAX_FILE_BYTES } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES } from "./errors.mjs";
 import { branch as gitBranch } from "./git.mjs";
 import { matchesGlob } from "./glob.mjs";
 import { loadSchemas, validate } from "./schema.mjs";

@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadRoleDefaults } from "./agents.mjs";
 import { normalize, normalizeRoleName } from "./normalize.mjs";
-import { MAX_FILE_BYTES } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES } from "./errors.mjs";
 import { PASS, guardV3 } from "./guard-v3.mjs";
 import { isPidAlive } from "./lock.mjs";
 import { resolveRun } from "./run.mjs";

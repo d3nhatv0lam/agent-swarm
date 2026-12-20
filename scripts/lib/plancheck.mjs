@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_FILE_BYTES, fail } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 import { globsIntersect, matchesGlob, toPosix } from "./glob.mjs";
 import { loadSchemas, validate } from "./schema.mjs";
 

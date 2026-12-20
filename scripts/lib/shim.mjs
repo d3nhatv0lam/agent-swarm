@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { MAX_FILE_BYTES, fail } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 
 const MARKER = "d3n-swarm shim (agent-swarm)";
 

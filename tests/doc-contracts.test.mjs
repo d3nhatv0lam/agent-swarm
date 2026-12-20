@@ -32,14 +32,33 @@ function activeContractRepo(t, harness) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `swarm-doc-${harness}-`));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   spawnSync("git", ["init", "-q", root]);
-  fs.mkdirSync(path.join(root, ".swarm"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), "- **Status:** `ACTIVE`\n", "utf8");
+  const currentDir = path.join(root, ".swarm", "current");
+  fs.mkdirSync(path.join(currentDir, "reviews"), { recursive: true });
+  const run = JSON.parse(
+    fs.readFileSync(new URL("./v3/fixtures/run.valid.json", import.meta.url), "utf8")
+  );
+  run.status = "ACTIVE";
+  run.owner.harness = harness;
+  run.tasks = [
+    {
+      id: "t-code",
+      role: "code-agent",
+      globs: ["src/**"],
+      weight: "normal",
+      deps: [],
+      state: "running",
+      attempts: 0,
+      quotaRetries: 0,
+      history: []
+    }
+  ];
+  fs.writeFileSync(path.join(currentDir, "run.json"), `${JSON.stringify(run, null, 2)}\n`, "utf8");
   const prefix = harness === "claude" ? "claude" : "codex";
   fs.writeFileSync(
-    path.join(root, ".swarm", "roles.json"),
+    path.join(currentDir, "sessions.json"),
     JSON.stringify({
       sessions: {
-        [`${prefix}-code-001`]: { role: "code-agent", owns: ["src/**"] },
+        [`${prefix}-code-001`]: { role: "code-agent" },
         [`${prefix}-spec-001`]: { role: "spec-reviewer" }
       }
     }),

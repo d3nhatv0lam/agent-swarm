@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { MAX_FILE_BYTES, fail } from "./cmd/common.mjs";
+import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 
 const NULL_DEV = process.platform === "win32" ? "NUL" : "/dev/null";
 const OPTIONS_WITH_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace"]);
