@@ -238,9 +238,9 @@ test("skills/agent-swarm/SKILL.md exposes /agent-swarm workflow with valid front
   assert.ok(fm, "skills/agent-swarm/SKILL.md must start with YAML frontmatter");
   assert.match(fm[1], /^name:\s*agent-swarm$/m);
   assert.match(fm[1], /^description:\s*.+/m);
-  assert.match(fm[2], /check-plan\.mjs/);
+  assert.doesNotMatch(fm[2], /check-plan\.mjs/);
   assert.match(fm[2], /run-locked\.mjs/);
-  assert.match(fm[2], /check-close\.mjs/);
+  assert.doesNotMatch(fm[2], /check-close\.mjs/);
   assert.match(fm[2], /plan-intake/);
   assert.doesNotMatch(
     raw,

@@ -107,11 +107,11 @@ test("loadRoleDefaults hydrates readOnly and commandAllowlist from agents/*.md",
   const spec = resolveRole(s, "sSpec");
   assert.equal(spec.readOnly, true);
   assert.deepEqual(spec.owns, [".swarm/reviews/spec.md"]);
-  assert.ok(Array.isArray(spec.commandAllowlist) && spec.commandAllowlist.length >= 2);
+  assert.ok(Array.isArray(spec.commandAllowlist) && spec.commandAllowlist.length === 1);
   const qual = resolveRole(s, "sQual");
   assert.equal(qual.readOnly, true);
   assert.deepEqual(qual.owns, [".swarm/reviews/quality.md"]);
-  assert.ok(Array.isArray(qual.commandAllowlist) && qual.commandAllowlist.length >= 3);
+  assert.ok(Array.isArray(qual.commandAllowlist) && qual.commandAllowlist.length === 1);
   assert.equal(loadRoleDefaults(null).orchestrator, undefined);
 });
 
@@ -141,7 +141,7 @@ test("extractBaseCommit parses Base Commit header and resolveRole locks canonica
   assert.equal(locked.role, "spec-reviewer");
   assert.equal(locked.readOnly, true);
   assert.deepEqual(locked.owns, [".swarm/reviews/spec.md"]);
-  assert.ok(Array.isArray(locked.commandAllowlist) && locked.commandAllowlist.length === 3);
+  assert.ok(Array.isArray(locked.commandAllowlist) && locked.commandAllowlist.length === 1);
 });
 
 test("TC-05/TC-06: resolveRole precedence (.hook-sessions.json > sessions > agentType > unmapped isSubagent > SWARM_ROLE > defaultMainRole > null)", (t) => {

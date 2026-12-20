@@ -281,6 +281,10 @@ test("TC-03: Law #5 opt-in via state.publishOptIn / loadState env, exact message
   }
 
   // Hook subprocess check with explicit env (set vs deleted)
+  const hookRepo = realTempDir(t, "swarm-tc03-hook-");
+  spawnSync("git", ["init", "-q", hookRepo]);
+  fs.mkdirSync(path.join(hookRepo, ".swarm"));
+
   const makeEnv = (allowPublish) => {
     const env = { ...process.env, CLAUDE_PROJECT_DIR: "" };
     if (allowPublish === undefined) {
@@ -302,6 +306,7 @@ test("TC-03: Law #5 opt-in via state.publishOptIn / loadState env, exact message
       hook_event_name: "PreToolUse",
       cwd,
       session_id: "s",
+      permission_mode: "default",
       tool_name: "Bash",
       tool_input: { command: cmd }
     }),
@@ -316,7 +321,7 @@ test("TC-03: Law #5 opt-in via state.publishOptIn / loadState env, exact message
 
   for (const h of ["agy", "claude", "codex"]) {
     const passRes = spawnSync(process.execPath, [hookScript(h)], {
-      input: JSON.stringify(payloads[h](idleRepo, "git push")),
+      input: JSON.stringify(payloads[h](hookRepo, "git push origin main")),
       encoding: "utf8",
       env: makeEnv("1")
     });
@@ -325,40 +330,49 @@ test("TC-03: Law #5 opt-in via state.publishOptIn / loadState env, exact message
     assert.equal(passRes.stderr, "", `${h} idle opt-in pass stderr`);
 
     const unsetRes = spawnSync(process.execPath, [hookScript(h)], {
-      input: JSON.stringify(payloads[h](idleRepo, "git push")),
+      input: JSON.stringify(payloads[h](hookRepo, "git push origin main")),
       encoding: "utf8",
       env: makeEnv(undefined)
     });
-    const unsetReason = h === "codex"
-      ? unsetRes.stderr.trim()
-      : h === "agy"
-        ? JSON.parse(unsetRes.stdout).reason
-        : JSON.parse(unsetRes.stdout).hookSpecificOutput.permissionDecisionReason;
-    assert.equal(unsetReason.endsWith(LAW5_SUFFIX), true, `${h} idle unset suffix: ${unsetReason}`);
-
-    const activeRes = spawnSync(process.execPath, [hookScript(h)], {
-      input: JSON.stringify(payloads[h](activeRepo, "git push")),
-      encoding: "utf8",
-      env: makeEnv("1")
-    });
-    const activeReason = h === "codex"
-      ? activeRes.stderr.trim()
-      : h === "agy"
-        ? JSON.parse(activeRes.stdout).reason
-        : JSON.parse(activeRes.stdout).hookSpecificOutput.permissionDecisionReason;
-    assert.equal(activeReason.endsWith(LAW5_SUFFIX), true, `${h} ACTIVE opt-in still denied: ${activeReason}`);
+    let unsetReason;
+    if (h === "codex") {
+      assert.equal(unsetRes.status, 2, `${h} idle unset exit`);
+      unsetReason = unsetRes.stderr.trim();
+    } else if (h === "agy") {
+      assert.equal(unsetRes.status, 0, `${h} idle unset exit`);
+      const out = JSON.parse(unsetRes.stdout);
+      assert.equal(out.decision, "force_ask", `${h} idle unset decision`);
+      unsetReason = out.reason;
+    } else {
+      assert.equal(unsetRes.status, 0, `${h} idle unset exit`);
+      const out = JSON.parse(unsetRes.stdout);
+      assert.equal(out.hookSpecificOutput.permissionDecision, "ask", `${h} idle unset decision`);
+      unsetReason = out.hookSpecificOutput.permissionDecisionReason;
+    }
+    assert.ok(unsetReason.includes("[E_PUBLISH_BLOCKED]"), `${h} idle unset code: ${unsetReason}`);
+    assert.ok(unsetReason.includes("[Law #5]"), `${h} idle unset law5: ${unsetReason}`);
 
     const setVarRes = spawnSync(process.execPath, [hookScript(h)], {
-      input: JSON.stringify(payloads[h](idleRepo, "export AGENT_SWARM_ALLOW_PUBLISH=1")),
+      input: JSON.stringify(payloads[h](hookRepo, "export AGENT_SWARM_ALLOW_PUBLISH=1")),
       encoding: "utf8",
       env: makeEnv("1")
     });
-    const setVarReason = h === "codex"
-      ? setVarRes.stderr.trim()
-      : h === "agy"
-        ? JSON.parse(setVarRes.stdout).reason
-        : JSON.parse(setVarRes.stdout).hookSpecificOutput.permissionDecisionReason;
-    assert.equal(setVarReason.endsWith(SET_VAR_DENY_MSG), true, `${h} set-variable deny exact msg: ${setVarReason}`);
+    let setVarReason;
+    if (h === "codex") {
+      assert.equal(setVarRes.status, 2, `${h} set-variable deny exit`);
+      setVarReason = setVarRes.stderr.trim();
+    } else if (h === "agy") {
+      assert.equal(setVarRes.status, 0, `${h} set-variable deny exit`);
+      const out = JSON.parse(setVarRes.stdout);
+      assert.equal(out.decision, "deny", `${h} set-variable deny decision`);
+      setVarReason = out.reason;
+    } else {
+      assert.equal(setVarRes.status, 0, `${h} set-variable deny exit`);
+      const out = JSON.parse(setVarRes.stdout);
+      assert.equal(out.hookSpecificOutput.permissionDecision, "deny", `${h} set-variable deny decision`);
+      setVarReason = out.hookSpecificOutput.permissionDecisionReason;
+    }
+    assert.ok(setVarReason.includes("[E_PUBLISH_BLOCKED]"), `${h} set-variable deny code: ${setVarReason}`);
   }
 });
 

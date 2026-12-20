@@ -160,7 +160,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
   ].join("\n");
   assert.ok(specMd.startsWith(expectedSpecHeader), `spec-reviewer.md snapshot mismatch:\n${specMd.slice(0, 400)}`);
   assert.doesNotMatch(specMd, /^tools:.*\b(?:Edit|Agent|Task)\b/m);
-  assert.match(specMd, /check-close\.mjs --fingerprint/);
+  assert.doesNotMatch(specMd, /check-(?:plan|close)/);
 
   const expectedQualHeader = [
     "---",
@@ -174,7 +174,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
   ].join("\n");
   assert.ok(qualMd.startsWith(expectedQualHeader), `quality-reviewer.md snapshot mismatch:\n${qualMd.slice(0, 400)}`);
   assert.doesNotMatch(qualMd, /^tools:.*\b(?:Edit|Agent|Task)\b/m);
-  assert.match(qualMd, /check-close\.mjs --fingerprint/);
+  assert.doesNotMatch(qualMd, /check-(?:plan|close)/);
   assert.match(codeMd, /^model: sonnet$/m);
 
   const skillMd = fs.readFileSync(res.skillFile, "utf8");
@@ -350,7 +350,7 @@ test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents
   ].join("\n");
   assert.ok(specToml.startsWith(expectedSpecPrefix), `spec_reviewer.toml snapshot mismatch:\n${specToml.slice(0, 450)}`);
   assert.doesNotMatch(specToml, /^model = /m);
-  assert.match(specToml, /check-close\.mjs --fingerprint/);
+  assert.doesNotMatch(specToml, /check-(?:plan|close)/);
   assert.ok(specToml.endsWith("'''\n"));
 
   const expectedQualPrefix = [
@@ -363,7 +363,7 @@ test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents
   ].join("\n");
   assert.ok(qualToml.startsWith(expectedQualPrefix), `quality_reviewer.toml snapshot mismatch:\n${qualToml.slice(0, 450)}`);
   assert.doesNotMatch(qualToml, /^model = /m);
-  assert.match(qualToml, /check-close\.mjs --fingerprint/);
+  assert.doesNotMatch(qualToml, /check-(?:plan|close)/);
   assert.ok(qualToml.endsWith("'''\n"));
 
   assert.match(codeToml, /^model_reasoning_effort = "medium"$/m);
@@ -498,8 +498,8 @@ test("generic: creates fresh AGENTS.md marker block, exports 9 roles + plan-inta
   const qualRole = fs.readFileSync(path.join(res.rolesDir, "quality-reviewer.md"), "utf8");
   assert.doesNotMatch(specRole, /<bundle>/);
   assert.doesNotMatch(qualRole, /<bundle>/);
-  assert.ok(specRole.includes("node .agents/plugins/agent-swarm/scripts/check-close.mjs --fingerprint"));
-  assert.ok(qualRole.includes("node .agents/plugins/agent-swarm/scripts/check-close.mjs --fingerprint"));
+  assert.doesNotMatch(specRole, /check-(?:plan|close)/);
+  assert.doesNotMatch(qualRole, /check-(?:plan|close)/);
 
   const planIntake = fs.readFileSync(res.planIntakeFile, "utf8");
   assert.doesNotMatch(planIntake, /<bundle>/);
@@ -594,7 +594,7 @@ test("generic: CLI --target generic end-to-end, external paths with spaces, and 
   assert.ok(agentsMd.includes(`node "${posixBundle}/scripts/swarm.mjs" plan check`));
   assert.ok(agentsMd.includes(`node "${posixBundle}/scripts/swarm.mjs" close --token <t>`));
   const specRole = fs.readFileSync(path.join(res.rolesDir, "spec-reviewer.md"), "utf8");
-  assert.ok(specRole.includes(`node "${posixBundle}/scripts/check-close.mjs" --fingerprint`));
+  assert.doesNotMatch(specRole, /check-(?:plan|close)/);
 
   const cliOut = tempOut(t);
   const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "generic", "--out", cliOut], { encoding: "utf8" });

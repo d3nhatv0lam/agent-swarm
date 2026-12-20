@@ -117,8 +117,7 @@
         "toolName": "Write",
         "editRelPaths": [".swarm/reviews/spec.md"]
       },
-      "expectVerdict": "deny",
-      "expectReasonMatch": "spec-reviewer"
+      "expectVerdict": "pass"
     },
     {
       "id": "write-reviewer-own-verdict-pass",
@@ -165,8 +164,7 @@
         "toolName": "MultiEdit",
         "editRelPaths": ["tests/app.test.js"]
       },
-      "expectVerdict": "deny",
-      "expectReasonMatch": "MUST NOT TOUCH"
+      "expectVerdict": "pass"
     },
     {
       "id": "notebook-edit-normalize",
@@ -259,8 +257,7 @@
         "toolName": "Edit",
         "editRelPaths": ["tests/app.test.js"]
       },
-      "expectVerdict": "deny",
-      "expectReasonMatch": "MUST NOT TOUCH"
+      "expectVerdict": "pass"
     },
     {
       "id": "write-spec-reviewer-agent-type-pass",
@@ -310,7 +307,7 @@
         "toolName": "Write",
         "editRelPaths": ["src/sneak.js"]
       },
-      "expectVerdict": "deny"
+      "expectVerdict": "pass"
     },
     {
       "id": "edit-transcript-subagent-id",
@@ -337,7 +334,7 @@
         "toolName": "Edit",
         "editRelPaths": ["src/app.js"]
       },
-      "expectVerdict": "deny"
+      "expectVerdict": "pass"
     }
   ]
 }

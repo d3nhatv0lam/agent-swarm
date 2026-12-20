@@ -1,6 +1,6 @@
 /**
- * Shared hook runner: stdin JSON -> normalize -> loadState -> evaluate -> harness-specific output.
- * Fail-open to PASS on any internal error (a broken hook must never brick the agent),
+ * Shared hook runner: stdin JSON -> normalize -> guardV3 -> harness-specific output.
+ * Fail-open to PASS on any internal error when idle (fail-closed during a run),
  * and PASS is always "no output" for Antigravity (stdout `{}` is a deny there, see probe 2026-12-06).
  */
 
@@ -8,8 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalize, normalizeRoleName } from "./normalize.mjs";
-import { loadRoleDefaults, loadState, resolveSwarmDir } from "./state.mjs";
-import { evaluate, PASS } from "./policy-core.mjs";
+import { loadRoleDefaults } from "./state.mjs";
+import { PASS } from "./policy-core.mjs";
 import { MAX_FILE_BYTES } from "./cmd/common.mjs";
 import { guardV3 } from "./guard-v3.mjs";
 import { resolveRun } from "./run.mjs";
@@ -141,120 +141,61 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
     }
   } catch {}
 
-  if (v3Paths) {
-    const defaults = loadRoleDefaults(bundleRoot);
-    if (role === "orchestrator" || !Object.hasOwn(defaults, role)) return;
-    let swarmStat;
-    try {
-      swarmStat = fs.lstatSync(v3Paths.swarmDir);
-    } catch {
-      return;
-    }
-    if (swarmStat.isSymbolicLink() || !swarmStat.isDirectory()) return;
+  if (!v3Paths) return;
 
-    const lockPath = path.join(v3Paths.swarmDir, ".sessions.lock");
-    if (!acquireSessionLock(lockPath)) return;
-
-    try {
-      const target = v3Paths.sessionsFile;
-      let existing = { sessions: {} };
-      let fileExists = false;
-      try {
-        const lst = fs.lstatSync(target);
-        fileExists = true;
-        if (
-          lst.isSymbolicLink() ||
-          !lst.isFile() ||
-          (typeof lst.nlink === "number" && lst.nlink > 1) ||
-          lst.size > MAX_FILE_BYTES
-        ) {
-          return;
-        }
-      } catch (err) {
-        if (err?.code !== "ENOENT") return;
-      }
-
-      if (fileExists) {
-        try {
-          const parsed = JSON.parse(fs.readFileSync(target, "utf8"));
-          if (
-            parsed &&
-            typeof parsed === "object" &&
-            !Array.isArray(parsed) &&
-            parsed.sessions &&
-            typeof parsed.sessions === "object" &&
-            !Array.isArray(parsed.sessions)
-          ) {
-            const clean = {};
-            for (const k of Object.keys(parsed.sessions)) {
-              if (!FORBIDDEN_SESSION_KEYS.has(k)) {
-                clean[k] = parsed.sessions[k];
-              }
-            }
-            existing = { sessions: clean };
-          }
-        } catch {}
-      }
-
-      if (!Object.hasOwn(existing.sessions, childId)) {
-        existing.sessions[childId] = {
-          role,
-          parentId: ctx.sessionId ?? ctx.rootSessionId ?? null,
-          ts: new Date().toISOString()
-        };
-        const tmp = path.join(
-          v3Paths.swarmDir,
-          `.sessions.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
-        );
-        try {
-          fs.writeFileSync(tmp, `${JSON.stringify(existing, null, 2)}\n`, "utf8");
-          renameWithRetry(tmp, target);
-        } catch {
-          try {
-            fs.unlinkSync(tmp);
-          } catch {}
-        }
-      }
-    } finally {
-      try {
-        fs.unlinkSync(lockPath);
-      } catch {}
-    }
+  const defaults = loadRoleDefaults(bundleRoot);
+  if (role === "orchestrator" || !Object.hasOwn(defaults, role)) return;
+  let swarmStat;
+  try {
+    swarmStat = fs.lstatSync(v3Paths.swarmDir);
+  } catch {
     return;
   }
-
-  const swarmDir = resolveSwarmDir(ctx.repoRoot);
-  if (!fs.existsSync(swarmDir)) {
-    const defaults = loadRoleDefaults(bundleRoot);
-    if (!Object.hasOwn(defaults, role)) return;
-    fs.mkdirSync(swarmDir, { recursive: true });
-  }
-  const swarmStat = fs.lstatSync(swarmDir);
   if (swarmStat.isSymbolicLink() || !swarmStat.isDirectory()) return;
 
-  const lockPath = path.join(swarmDir, ".hook-sessions.lock");
+  const lockPath = path.join(v3Paths.swarmDir, ".sessions.lock");
   if (!acquireSessionLock(lockPath)) return;
 
   try {
-    const target = path.join(swarmDir, ".hook-sessions.json");
+    const target = v3Paths.sessionsFile;
     let existing = { sessions: {} };
+    let fileExists = false;
     try {
       const lst = fs.lstatSync(target);
-      if (lst.isSymbolicLink() || !lst.isFile() || (typeof lst.nlink === "number" && lst.nlink > 1)) {
+      fileExists = true;
+      if (
+        lst.isSymbolicLink() ||
+        !lst.isFile() ||
+        (typeof lst.nlink === "number" && lst.nlink > 1) ||
+        lst.size > MAX_FILE_BYTES
+      ) {
         return;
       }
-      const parsed = JSON.parse(fs.readFileSync(target, "utf8"));
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        !Array.isArray(parsed) &&
-        parsed.sessions &&
-        typeof parsed.sessions === "object" &&
-        !Array.isArray(parsed.sessions)
-      ) {
-        existing = { sessions: { ...parsed.sessions } };
-      }
-    } catch {}
+    } catch (err) {
+      if (err?.code !== "ENOENT") return;
+    }
+
+    if (fileExists) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(target, "utf8"));
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          !Array.isArray(parsed) &&
+          parsed.sessions &&
+          typeof parsed.sessions === "object" &&
+          !Array.isArray(parsed.sessions)
+        ) {
+          const clean = {};
+          for (const k of Object.keys(parsed.sessions)) {
+            if (!FORBIDDEN_SESSION_KEYS.has(k)) {
+              clean[k] = parsed.sessions[k];
+            }
+          }
+          existing = { sessions: clean };
+        }
+      } catch {}
+    }
 
     if (!Object.hasOwn(existing.sessions, childId)) {
       existing.sessions[childId] = {
@@ -263,8 +204,8 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
         ts: new Date().toISOString()
       };
       const tmp = path.join(
-        swarmDir,
-        `.hook-sessions.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+        v3Paths.swarmDir,
+        `.sessions.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
       );
       try {
         fs.writeFileSync(tmp, `${JSON.stringify(existing, null, 2)}\n`, "utf8");
@@ -282,6 +223,8 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
   }
 }
 
+const ASKING_MODES = new Set(["default", "acceptEdits", "plan", "auto"]);
+
 export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_ROOT, guard = guardV3 } = {}) {
   let payload;
   try {
@@ -291,6 +234,7 @@ export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_RO
   }
   try {
     const ctx = normalize(harness, payload, env);
+    ctx.canAsk = harness === "agy" || (harness === "claude" && ASKING_MODES.has(payload?.permission_mode));
     if (harness === "agy" && ctx.event === "PostToolUse") {
       recordAgySubagentSession(ctx, payload, bundleRoot);
       return PASS;
@@ -313,10 +257,10 @@ export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_RO
           ? { verdict: "deny", reason: "[E_STATE_CORRUPT] guard error" }
           : PASS;
     }
-    if (guardResult && guardResult.verdict === "deny") {
+    if (guardResult && guardResult.verdict !== "pass") {
       return guardResult;
     }
-    return evaluate(ctx, loadState(ctx.repoRoot, { env, bundleRoot }));
+    return PASS;
   } catch {
     return PASS;
   }
@@ -324,18 +268,28 @@ export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_RO
 
 /** Returns { stdout, stderr, exitCode } for a verdict, per harness hook contract. */
 export function render(harness, result) {
-  const denied = result.verdict === "deny";
+  const asks = result.verdict === "ask" && harness !== "codex";
+  const denied = result.verdict === "deny" || (result.verdict === "ask" && !asks);
   const reason = `[agent-swarm] ${result.reason}`;
   switch (harness) {
     case "agy":
-      return { stdout: denied ? JSON.stringify({ decision: "deny", reason }) : "", stderr: "", exitCode: 0 };
+      return {
+        stdout: denied || asks ? JSON.stringify({ decision: asks ? "force_ask" : "deny", reason }) : "",
+        stderr: "",
+        exitCode: 0
+      };
     case "claude":
       return {
-        stdout: denied
-          ? JSON.stringify({
-              hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason }
-            })
-          : "",
+        stdout:
+          denied || asks
+            ? JSON.stringify({
+                hookSpecificOutput: {
+                  hookEventName: "PreToolUse",
+                  permissionDecision: asks ? "ask" : "deny",
+                  permissionDecisionReason: reason
+                }
+              })
+            : "",
         stderr: "",
         exitCode: 0
       };

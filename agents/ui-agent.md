@@ -47,7 +47,6 @@ Findings:
 - [Critical|Important|Minor] <path:line> — <fact>
 Evidence:
 - <artifact .swarm/artifacts/<file> | measured latency ms | path:line>
-Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 ```
 
 - Severity mapping: `BLOCKER` → `[Critical]` + `Verdict: FAIL`, `MAJOR` → `[Important]` + `Verdict: FAIL`, `MINOR` → `[Minor]`.

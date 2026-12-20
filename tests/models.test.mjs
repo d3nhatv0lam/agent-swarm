@@ -190,10 +190,11 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
     assert.equal(agent.subagent, true);
     assert.deepEqual(agent.tools, ["read_file", "write_file", "run_command"]);
     assert.deepEqual(agent.owns, [expectedVerdictFile]);
-    assert.ok(Array.isArray(agent.commandAllowlist) && agent.commandAllowlist.length === 3);
+    assert.ok(Array.isArray(agent.commandAllowlist) && agent.commandAllowlist.length === 1);
     assert.ok(agent.body.includes(heading), `${name} body must document ${heading}`);
-    assert.ok(agent.body.includes("Reviewed-Diff: sha256:"), `${name} body must document sha256 Reviewed-Diff contract`);
-    assert.ok(agent.body.includes("check-close.mjs --fingerprint"), `${name} body must document check-close.mjs --fingerprint`);
+    assert.equal(agent.body.includes("check-plan"), false, `${name} body must not reference check-plan`);
+    assert.equal(agent.body.includes("check-close"), false, `${name} body must not reference check-close`);
+    assert.equal(agent.body.includes("Reviewed-Diff:"), false, `${name} body must not reference Reviewed-Diff:`);
 
     const state = {
       repoRoot,
@@ -213,14 +214,7 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
       "git log -n 5 --oneline",
       "git show HEAD:package.json",
       "git status --short",
-      "git rev-parse --short HEAD",
-      "node scripts/check-plan.mjs --plan docs/plans/task.md --json",
-      'node "C:\\bundle\\scripts\\check-plan.mjs" --plan docs/plans/task.md',
-      "node '/opt/swarm/scripts/check-plan.mjs' --plan docs/plans/task.md",
-      "node scripts/check-close.mjs --fingerprint",
-      'node "C:\\bundle\\scripts\\check-close.mjs" --repo "D:\\target repo" --fingerprint',
-      'node scripts/check-close.mjs --json --repo "D:\\target repo" --fingerprint',
-      "node '/opt/swarm/scripts/check-close.mjs' --fingerprint --repo . --json"
+      "git rev-parse --short HEAD"
     ]) {
       assert.equal(run(okCmd).verdict, "pass", `${name} should allow "${okCmd}"`);
     }
@@ -236,6 +230,13 @@ test("spec-reviewer and quality-reviewer declare readOnly, TIER_2_REVIEWER, stri
       "git diff > out.txt",
       "git show $(whoami)",
       'node -e "console.log(1)"',
+      "node scripts/check-plan.mjs --plan docs/plans/task.md --json",
+      'node "C:\\bundle\\scripts\\check-plan.mjs" --plan docs/plans/task.md',
+      "node '/opt/swarm/scripts/check-plan.mjs' --plan docs/plans/task.md",
+      "node scripts/check-close.mjs --fingerprint",
+      'node "C:\\bundle\\scripts\\check-close.mjs" --repo "D:\\target repo" --fingerprint',
+      'node scripts/check-close.mjs --json --repo "D:\\target repo" --fingerprint',
+      "node '/opt/swarm/scripts/check-close.mjs' --fingerprint --repo . --json",
       `node "--eval=require('fs').rmSync('src',{recursive:true})//check-plan.mjs"`,
       "node '--eval=console.log(1)//check-plan.mjs'",
       "node --eval=1/check-plan.mjs",

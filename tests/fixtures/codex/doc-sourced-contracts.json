@@ -83,8 +83,7 @@
         "toolName": "Bash",
         "commands": ["npm test"]
       },
-      "expectVerdict": "deny",
-      "expectReasonMatch": "commandAllowlist"
+      "expectVerdict": "pass"
     },
     {
       "id": "apply-patch-in-lane-pass",
@@ -127,8 +126,7 @@
         "toolName": "apply_patch",
         "editRelPaths": [".swarm/reviews/spec.md"]
       },
-      "expectVerdict": "deny",
-      "expectReasonMatch": "spec-reviewer"
+      "expectVerdict": "pass"
     },
     {
       "id": "shell-direct-apply-patch-reviewer-pass",

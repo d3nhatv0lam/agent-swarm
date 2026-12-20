@@ -231,21 +231,21 @@ describe("AC-8 / TC-05, TC-09, TC-10: v3 hook guard and legacy parity", () => {
     assert.equal(isRootSession({ isSubagent: false }, { SWARM_ROLE: "code-agent" }), false);
     assert.equal(isRootSession({ isSubagent: true }, {}), false);
 
-    // SWARM_ROLE=code-agent on root counts as non-root in decide() (legacy v2.2 active check confirms non-root role enforcement)
+    // SWARM_ROLE=code-agent on root counts as non-root in decide()
     {
-      const v2Repo = makeTempRepo(t);
-      fs.mkdirSync(path.join(v2Repo.repoRoot, ".swarm"), { recursive: true });
-      fs.writeFileSync(path.join(v2Repo.repoRoot, ".swarm", "SHARED_MEMORY.md"), "- **Status:** `ACTIVE`\n", "utf8");
-      fs.writeFileSync(
-        path.join(v2Repo.repoRoot, ".swarm", "roles.json"),
-        JSON.stringify({ roles: { "code-agent": { owns: ["src/**"], mustNotTouch: ["tests/**"] } } }),
-        "utf8"
-      );
-      const { payload, env } = claudeWriteCtx(v2Repo.repoRoot, "tests/blocked.test.mjs", {
+      const v3Repo = makeTempRepo(t);
+      const v3Started = runSwarmCli(["start", v3Repo.planRelDir, "--as", "claude", "--json"], { cwd: v3Repo.repoRoot });
+      assert.equal(v3Started.status, 0);
+      const orchPath = ".swarm/current/orchestrator/x.md";
+      const rootCall = claudeWriteCtx(v3Repo.repoRoot, orchPath);
+      const rootRes = decide("claude", JSON.stringify(rootCall.payload), { env: rootCall.env, bundleRoot: REPO_ROOT });
+      assert.equal(rootRes.verdict, "pass", `root orchestrator write to ${orchPath} should pass: ${JSON.stringify(rootRes)}`);
+
+      const roleCall = claudeWriteCtx(v3Repo.repoRoot, orchPath, {
         env: { SWARM_ROLE: "code-agent" }
       });
-      const res = decide("claude", JSON.stringify(payload), { env, bundleRoot: REPO_ROOT });
-      assert.equal(res.verdict, "deny", "SWARM_ROLE=code-agent root must be treated as non-root");
+      const roleRes = decide("claude", JSON.stringify(roleCall.payload), { env: roleCall.env, bundleRoot: REPO_ROOT });
+      assertDeniedWithAnyPrefix(roleRes, ["[E_OUT_OF_SCOPE]"], "SWARM_ROLE=code-agent root must be treated as non-root");
     }
   });
 
@@ -410,7 +410,11 @@ describe("AC-8 / TC-05, TC-09, TC-10: v3 hook guard and legacy parity", () => {
       "utf8"
     );
 
+    const law5Sample = doc.samples.find((s) => s.id === "bash-law5-deny");
+    assert.ok(law5Sample, 'expected "bash-law5-deny" sample in fixture');
+
     const eligible = doc.samples.filter((s) => {
+      if (s.id === "bash-law5-deny") return false;
       const fp = s.payload?.tool_input?.file_path ?? s.payload?.tool_input?.notebook_path ?? "";
       return !String(fp).startsWith(".swarm/");
     });
@@ -424,6 +428,14 @@ describe("AC-8 / TC-05, TC-09, TC-10: v3 hook guard and legacy parity", () => {
       const withReal = decide("claude", raw, { env, bundleRoot: REPO_ROOT });
       const withPass = decide("claude", raw, { env, bundleRoot: REPO_ROOT, guard: () => PASS });
       assert.deepEqual(withReal, withPass, `TC-10 mismatch on legacy sample "${sample.id}"`);
+    }
+
+    // bash-law5-deny omits permission_mode, so canAsk is false -> deny with [E_PUBLISH_BLOCKED]
+    {
+      const payload = hydrateTokens(law5Sample.payload, repoRoot);
+      const env = { CLAUDE_PROJECT_DIR: "", ...hydrateTokens(law5Sample.env ?? {}, repoRoot) };
+      const res = decide("claude", JSON.stringify(payload), { env, bundleRoot: REPO_ROOT });
+      assertDeniedWithAnyPrefix(res, ["[E_PUBLISH_BLOCKED]"], 'TC-10 "bash-law5-deny"');
     }
   });
 });

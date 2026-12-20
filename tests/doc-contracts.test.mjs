@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { normalize } from "../scripts/lib/normalize.mjs";
 import { decide, render } from "../scripts/lib/run-hook.mjs";
@@ -30,6 +31,7 @@ function hydrateTokens(value, repoRoot) {
 function activeContractRepo(t, harness) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `swarm-doc-${harness}-`));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  spawnSync("git", ["init", "-q", root]);
   fs.mkdirSync(path.join(root, ".swarm"), { recursive: true });
   fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), "- **Status:** `ACTIVE`\n", "utf8");
   const prefix = harness === "claude" ? "claude" : "codex";
