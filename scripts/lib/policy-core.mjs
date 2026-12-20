@@ -35,6 +35,7 @@ import {
   PWSH_ENCODED_FLAG_RE,
   RUN_LOCKED_PREFIX,
   compilePatterns,
+  executedText,
   expandShellSegments,
   hasCommandSubstitution,
   hasShellWrite,
@@ -61,6 +62,12 @@ export const ALWAYS_RULES = [
     "[Law #5] Infrastructure deployment is reserved for the human owner."
   ]
 ];
+
+export const PUBLISH_OPT_IN_ENV = "AGENT_SWARM_ALLOW_PUBLISH";
+export const PUBLISH_OPT_IN_SET_RE = /(?<![$\w{])AGENT_SWARM_ALLOW_PUBLISH\s*\+?=(?!=)|\bexport\s+AGENT_SWARM_ALLOW_PUBLISH\b|\bsetx?\s+(?:-[A-Za-z]+\s+)*AGENT_SWARM_ALLOW_PUBLISH\b|\benv:AGENT_SWARM_ALLOW_PUBLISH\b|\benv(?:iron)?\s*(?:\[\s*AGENT_SWARM_ALLOW_PUBLISH\b|\.AGENT_SWARM_ALLOW_PUBLISH\s*=(?!=))|\b(?:SetEnvironmentVariable|putenv|setenv)\s*\(\s*AGENT_SWARM_ALLOW_PUBLISH\b/i;
+
+const PUBLISH_OPT_IN_DENY_SUFFIX = " (human: launch the harness with AGENT_SWARM_ALLOW_PUBLISH=1 outside an ACTIVE run to allow)";
+const PUBLISH_OPT_IN_SET_DENY_MSG = "[Law #5] Agents may not set AGENT_SWARM_ALLOW_PUBLISH; only the human launches the harness with it.";
 
 export const SWARM_RULES = [
   [/\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f)/i, "[Law #2] Destructive git reset/clean is blocked during a swarm run."],
@@ -1571,9 +1578,16 @@ function checkSharedMemoryGate(ctx, state) {
 }
 
 export function evaluate(ctx, state) {
-  const alwaysHit = firstRuleHit(ctx.commands, ALWAYS_RULES);
-  if (alwaysHit) {
-    return deny(alwaysHit);
+  const inspectedCommands = ctx.commands.map((command) => {
+    const { text, parsed } = executedText(command);
+    return parsed ? text : command;
+  });
+  if (inspectedCommands.some((c) => PUBLISH_OPT_IN_SET_RE.test(c.replace(/\$?['"\\]/g, "")))) {
+    return deny(PUBLISH_OPT_IN_SET_DENY_MSG);
+  }
+  const alwaysHit = firstRuleHit(inspectedCommands, ALWAYS_RULES);
+  if (alwaysHit && (state.active || state.publishOptIn !== true)) {
+    return deny(`${alwaysHit}${PUBLISH_OPT_IN_DENY_SUFFIX}`);
   }
   const cmdEntries = commandEntriesFor(ctx, state);
   if (cmdEntries.some((e) => shellWritesHookSessions(e.command, { cwd: e.cwd, repoRoot: state.repoRoot, swarmDir: state.swarmDir }))) {
@@ -1607,10 +1621,10 @@ export function evaluate(ctx, state) {
   if (swarmHit) {
     return deny(swarmHit);
   }
-  if (ctx.commands.some((c) => shellRunsSelfUpdate(c))) {
+  if (inspectedCommands.some((c) => shellRunsSelfUpdate(c))) {
     return deny("[Law #2] Bundle self-update is blocked while a swarm run is ACTIVE.");
   }
-  if (ctx.commands.some((c) => shellRunsInstaller(c, state?.repoRoot ?? null))) {
+  if (inspectedCommands.some((c) => shellRunsInstaller(c, state?.repoRoot ?? null))) {
     return deny("[Law #2] Bundle installer execution (install.mjs / package runner) is blocked while a swarm run is ACTIVE.");
   }
   const protectedEdit = ctx.editPaths.find((p) => isProtectedPath(p, state));

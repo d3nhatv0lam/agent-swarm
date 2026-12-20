@@ -125,7 +125,7 @@ both `skills/agent-swarm/SKILL.md` and `skills/plan-intake/SKILL.md` recognize l
 ```bash
 npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y
 ```
-`--clean-loose-skills` removes only stale bundled skill directories (`agent-swarm`, `plan-intake`, `brainstorm`, `nfr-audit`, `ui-audit`) under `<scopeRoot>/.agents/skills/` (unlinking symlinks without traversing external targets and keeping sibling user skills intact) **before** exporting adapters, so `--harness codex` writes fresh bundle-linked `.agents/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md` files.
+`--clean-loose-skills` runs **before** exporting adapters and checks only the 5 bundled skill names (`agent-swarm`, `plan-intake`, `brainstorm`, `nfr-audit`, `ui-audit`) under `<scopeRoot>/.agents/skills/`: a non-symlink directory is removed only when `<name>/SKILL.md` is a regular file (`lstat`) whose frontmatter `name:` equals `<name>` **and** either its frontmatter `description:` contains `agent-swarm` **or** its body contains `npx github:d3nhatv0lam/agent-swarm`. Otherwise the entry is kept, reported on stderr (`[agent-swarm] kept user skill .agents/skills/<name> (not an agent-swarm skill)`), listed in `install --json` as `keptLooseSkills`, and re-checked via `validateContainedTarget` (directory + `SKILL.md`). Symlinks are still unlinked without traversing external targets, and regular files at `.agents/skills/<name>` are still removed; `--harness codex` then writes fresh bundle-linked `.agents/skills/{plan-intake,brainstorm,nfr-audit,ui-audit}/SKILL.md` files.
 
 #### Installer CLI Flags, Safety Gates & Exit Codes (`scripts/install.mjs`)
 - **Flags:**
@@ -136,7 +136,7 @@ npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loos
   - `--dest <dir>` — Override bundle destination directory.
   - `--harness <csv|all>` — Comma-separated harnesses (`agy`, `claude`, `codex`, `generic`) or `all` (`generic` is local-only and rejected in `-g` mode).
   - `--profile <name>` — `balanced` (default), `quota-saver`, or `max-frontier`.
-  - `--clean-loose-skills` — Remove loose bundled skills under `.agents/skills/` (`agent-swarm`, `plan-intake`, `brainstorm`, `nfr-audit`, `ui-audit`) before adapter export.
+  - `--clean-loose-skills` — Remove owned loose bundled skills under `.agents/skills/` (`agent-swarm`, `plan-intake`, `brainstorm`, `nfr-audit`, `ui-audit`) before adapter export; unowned same-named user skills are kept, logged to stderr, and returned in `keptLooseSkills` (`--json`).
   - `--no-gitignore` — Skip idempotently adding `.swarm/` to `<project>/.gitignore` (which preserves CRLF vs LF line endings).
   - `--run-tests` — Run source repository `node --test` suite before bundle promotion.
   - `--dry-run` — Validate gates and preview results without writing files.
@@ -162,6 +162,7 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
 #### Spawning Modes on Antigravity
 - **Enforced Mode (Default):** Ask the main agent to execute a plan using `agent-swarm` subagents (`invoke_subagent`). `PreToolUse` hooks (`scripts/hook-agy.mjs`) and `agents/*.md` tool allowlists fire mechanically inside every worker and reviewer conversation. Use `brainstorm` for Epic/MVP discovery and `plan-intake` for plan generation.
 - **Trusted Mode (`/swarm`, Optional):** Invoke `/swarm Execute docs/plans/<task>.md` when you want the live Swarm UI board and per-worker model pins (`TIER_2_REVIEWER` uses a distinct `swarmPin` in `models.json`). **Important:** Antigravity does not fire plugin hooks inside `/swarm` worker turns; Coordinator `SHARED_MEMORY.md` gates, `run-locked.mjs`, `check-plan.mjs`, `check-close.mjs`, and Orchestrator Phase-4 `git diff` audits remain active.
+- **Human Publish Opt-In (Idle Only):** Launch Antigravity with `AGENT_SWARM_ALLOW_PUBLISH=1` outside an `ACTIVE` run to allow Law #5 commands directly (never honored while `ACTIVE`; agents may not set it — see [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md)).
 
 ### Tier 1 — Claude Code (hooks **VERIFIED** on live host)
 > **Status:** Hook payloads and `PreToolUse` denials **VERIFIED live** on Claude Code CLI 2.1.353 (2026-12-19; `tests/fixtures/claude/live-probe-2026-12-19.jsonl`, `tests/claude-contract.test.mjs`), including inside subagents. A full multi-agent swarm pilot on Claude Code is still pending.
@@ -180,6 +181,7 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
    node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness claude --repo . --action sanitize
    node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness claude --repo . --action restore
    ```
+4. **Human Publish Opt-In (Idle Only):** Launch Claude Code with `AGENT_SWARM_ALLOW_PUBLISH=1` outside an `ACTIVE` run to allow Law #5 commands directly (never honored while `ACTIVE`; agents may not set it — see [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md)).
 
 ### Tier 1 — OpenAI Codex CLI (**`UNVERIFIED`** on live host)
 > **Status:** Unit-tested & doc-contract tested (`tests/fixtures/codex/doc-sourced-contracts.json`), **live host payload `UNVERIFIED`** pending third-party capture.
@@ -198,6 +200,7 @@ Toggle on/off under **Customizations → Plugins** *(do not enable per-repo and 
    node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness codex --repo . --action sanitize
    node .agents/plugins/agent-swarm/scripts/hook-selftest.mjs --harness codex --repo . --action restore
    ```
+5. **Human Publish Opt-In (Idle Only):** Launch Codex CLI with `AGENT_SWARM_ALLOW_PUBLISH=1` outside an `ACTIVE` run to allow Law #5 commands directly (never honored while `ACTIVE`; agents may not set it — see [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md)).
 
 ### Tier 2 — Generic `AGENTS.md` Harnesses (Best-Effort, No Hooks)
 For Cursor, Gemini CLI, OpenCode, Windsurf, Aider, and any `AGENTS.md`-aware coding agent (per-repository only):

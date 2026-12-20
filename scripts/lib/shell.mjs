@@ -545,3 +545,774 @@ export function compilePatterns(patterns = []) {
   }
   return compiled;
 }
+
+const SUB_DEPTH_CAP = 6;
+const DATA_ONLY_ALL_ARGS = new Set(["echo", "printf", "grep", "egrep", "fgrep", "rg"]);
+const HEREDOC_DATA_CMDS = new Set(["cat", "tee"]);
+const SHELL_LEAD_KEYWORDS = new Set(["{", "(", "!", "time", "then", "do", "else", "elif"]);
+const GIT_SAFE_GLOBAL_VALUE_FLAGS = new Set(["-C", "--git-dir", "--work-tree"]);
+const GIT_SAFE_GLOBAL_BOOL_FLAGS = new Set([
+  "--no-pager", "-p", "--paginate", "--bare", "--no-replace-objects", "--literal-pathspecs"
+]);
+const HEREDOC_DELIM_WORD_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HEREDOC_DELIM_TERM_RE = /^[ \t\n;&|<>)]$/;
+const CAT_HEREDOC_OPEN_RE =
+  /"\$\([ \t]*cat[ \t]+<<(-?)(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)")[ \t]*\r?\n/y;
+const FUNC_DEF_RE = /^[A-Za-z_][\w.:-]*[ \t]*\([ \t]*\)/;
+const LEADING_ENV_TOK_RE = /^[A-Za-z_]\w*=/;
+
+function isWordStartBefore(src, idx) {
+  if (idx <= 0) return true;
+  const prev = src[idx - 1];
+  return (
+    prev === " " ||
+    prev === "\t" ||
+    prev === "\r" ||
+    prev === "\n" ||
+    prev === ";" ||
+    prev === "&" ||
+    prev === "|" ||
+    prev === "("
+  );
+}
+
+function findMatchingBacktickPosix(src, openIdx, subDepth = 0, inDoubleQuote = false) {
+  if (subDepth >= SUB_DEPTH_CAP) return -1;
+  let j = openIdx + 1;
+  let innerQuote = null;
+  let atWordStart = true;
+  while (j < src.length) {
+    const c = src[j];
+    if (innerQuote === "'") {
+      if (c === "'") innerQuote = null;
+      j++;
+      continue;
+    }
+    if (innerQuote === '"') {
+      if (c === "\\" && j + 1 < src.length) {
+        if (inDoubleQuote && src[j + 1] === "$" && (src[j + 2] === "'" || src[j + 2] === '"')) {
+          return -1;
+        }
+        j += 2;
+        continue;
+      }
+      if (c === "$" && src[j + 1] === "(") {
+        const innerEnd = findMatchingParenPosix(src, j + 1, subDepth + 1);
+        if (innerEnd === -1) return -1;
+        j = innerEnd + 1;
+        continue;
+      }
+      if (c === '"') innerQuote = null;
+      j++;
+      continue;
+    }
+    if (c === "\\" && j + 1 < src.length) {
+      if (inDoubleQuote && src[j + 1] === "$" && (src[j + 2] === "'" || src[j + 2] === '"')) {
+        return -1;
+      }
+      atWordStart = src[j + 1] === "`";
+      j += 2;
+      continue;
+    }
+    if (c === "`") return j;
+    if (atWordStart && c === "#") return -1;
+    if (c === "$" && (src[j + 1] === "'" || src[j + 1] === '"')) return -1;
+    if (c === "<" && src[j + 1] === "<") return -1;
+    if (c === "'" || c === '"') {
+      innerQuote = c;
+      atWordStart = false;
+      j++;
+      continue;
+    }
+    if (c === "$" && src[j + 1] === "(") {
+      const innerEnd = findMatchingParenPosix(src, j + 1, subDepth + 1);
+      if (innerEnd === -1) return -1;
+      atWordStart = false;
+      j = innerEnd + 1;
+      continue;
+    }
+    atWordStart =
+      c === " " ||
+      c === "\t" ||
+      c === "\r" ||
+      c === "\n" ||
+      c === ";" ||
+      c === "&" ||
+      c === "|" ||
+      c === "(";
+    j++;
+  }
+  return -1;
+}
+
+function findMatchingParenPosix(src, openIdx, subDepth = 0) {
+  if (subDepth >= SUB_DEPTH_CAP) return -1;
+  let depth = 1;
+  let j = openIdx + 1;
+  let innerQuote = null;
+  let atWordStart = true;
+  while (j < src.length && depth > 0) {
+    const c = src[j];
+    if (innerQuote === "'") {
+      if (c === "'") innerQuote = null;
+      j++;
+      continue;
+    }
+    if (innerQuote === '"') {
+      if (c === "\\" && j + 1 < src.length) {
+        j += 2;
+        continue;
+      }
+      if (c === "$" && src[j + 1] === "(") {
+        const innerEnd = findMatchingParenPosix(src, j + 1, subDepth + 1);
+        if (innerEnd === -1) return -1;
+        j = innerEnd + 1;
+        continue;
+      }
+      if (c === "`") {
+        const innerEnd = findMatchingBacktickPosix(src, j, subDepth + 1, true);
+        if (innerEnd === -1) return -1;
+        j = innerEnd + 1;
+        continue;
+      }
+      if (c === '"') innerQuote = null;
+      j++;
+      continue;
+    }
+    if (c === "\\" && j + 1 < src.length) {
+      atWordStart = false;
+      j += 2;
+      continue;
+    }
+    if (atWordStart && c === "#") return -1;
+    if (c === "$" && (src[j + 1] === "'" || src[j + 1] === '"')) return -1;
+    if (c === "<" && src[j + 1] === "<") return -1;
+    if (c === "'" || c === '"') {
+      innerQuote = c;
+      atWordStart = false;
+      j++;
+      continue;
+    }
+    if (c === "$" && src[j + 1] === "(") {
+      const innerEnd = findMatchingParenPosix(src, j + 1, subDepth + 1);
+      if (innerEnd === -1) return -1;
+      atWordStart = false;
+      j = innerEnd + 1;
+      continue;
+    }
+    if (c === "`") {
+      const innerEnd = findMatchingBacktickPosix(src, j, subDepth + 1, false);
+      if (innerEnd === -1) return -1;
+      atWordStart = false;
+      j = innerEnd + 1;
+      continue;
+    }
+    if (c === "(") {
+      depth++;
+      atWordStart = true;
+    } else if (c === ")") {
+      depth--;
+      if (depth === 0) return j;
+      atWordStart = false;
+    } else {
+      atWordStart =
+        c === " " ||
+        c === "\t" ||
+        c === "\r" ||
+        c === "\n" ||
+        c === ";" ||
+        c === "&" ||
+        c === "|";
+    }
+    j++;
+  }
+  return -1;
+}
+
+function scanDoubleQuotePosix(src, openIdx, subDepth = 0) {
+  let j = openIdx + 1;
+  while (j < src.length) {
+    const c = src[j];
+    if (c === "\\" && j + 1 < src.length) {
+      j += 2;
+      continue;
+    }
+    if (c === "$" && src[j + 1] === "(") {
+      const end = findMatchingParenPosix(src, j + 1, subDepth + 1);
+      if (end === -1) return -1;
+      j = end + 1;
+      continue;
+    }
+    if (c === "`") {
+      if (subDepth + 1 >= SUB_DEPTH_CAP) return -1;
+      const end = findMatchingBacktickPosix(src, j, subDepth + 1, true);
+      if (end === -1) return -1;
+      j = end + 1;
+      continue;
+    }
+    if (c === '"') return j + 1;
+    j++;
+  }
+  return -1;
+}
+
+function matchCatHeredocAt(raw, quoteStart) {
+  CAT_HEREDOC_OPEN_RE.lastIndex = quoteStart;
+  const m = CAT_HEREDOC_OPEN_RE.exec(raw);
+  if (!m) return { matched: false };
+  const indented = m[1] === "-";
+  const delim = m[2] ?? m[3];
+  const bodyStart = CAT_HEREDOC_OPEN_RE.lastIndex;
+  let pos = bodyStart;
+  let lineStart = -1;
+  let lineEnd = -1;
+  while (pos <= raw.length) {
+    const nl = raw.indexOf("\n", pos);
+    const endRaw = nl === -1 ? raw.length : nl;
+    const endNoCr = endRaw > pos && raw[endRaw - 1] === "\r" ? endRaw - 1 : endRaw;
+    const lineText = raw.slice(pos, endNoCr);
+    const lineCmp = indented ? lineText.replace(/^\t+/, "") : lineText;
+    if (lineCmp === delim) {
+      lineStart = pos;
+      lineEnd = endNoCr;
+      break;
+    }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  if (lineStart === -1) {
+    return { matched: true, unterminated: true };
+  }
+  let p = lineEnd;
+  while (p < raw.length && (raw[p] === " " || raw[p] === "\t" || raw[p] === "\r" || raw[p] === "\n")) {
+    p++;
+  }
+  if (raw[p] === ")" && raw[p + 1] === '"') {
+    return {
+      matched: true,
+      unterminated: false,
+      quoteStart,
+      bodyStart,
+      bodyEnd: lineStart,
+      end: p + 2
+    };
+  }
+  return { matched: false };
+}
+
+function readPendingHeredocs(raw, heredocs, startPos) {
+  let pos = startPos;
+  for (const h of heredocs) {
+    const bodyStart = pos;
+    let found = false;
+    while (pos <= raw.length) {
+      const nl = raw.indexOf("\n", pos);
+      const endRaw = nl === -1 ? raw.length : nl;
+      const endNoCr = endRaw > pos && raw[endRaw - 1] === "\r" ? endRaw - 1 : endRaw;
+      const lineText = raw.slice(pos, endNoCr);
+      const lineCmp = h.indented ? lineText.replace(/^\t+/, "") : lineText;
+      if (lineCmp === h.delim) {
+        h.bodyStart = bodyStart;
+        h.bodyEnd = pos;
+        pos = nl === -1 ? raw.length : nl + 1;
+        found = true;
+        break;
+      }
+      if (nl === -1) break;
+      pos = nl + 1;
+    }
+    if (!found) return -1;
+  }
+  return pos;
+}
+
+function findCommandStartIndex(seg, raw) {
+  let idx = 0;
+  const tokens = seg.tokens;
+  while (idx < tokens.length) {
+    const t = tokens[idx];
+    if (t.isRedir) { idx++; continue; }
+    if (t.quotes.length === 0 && (LEADING_ENV_TOK_RE.test(t.raw) || SHELL_LEAD_KEYWORDS.has(t.raw))) {
+      idx++;
+      continue;
+    }
+    break;
+  }
+  if (idx >= tokens.length) return -1;
+
+  // Unwrap run-locked.mjs prefix if present (keeps leading env assignments raw in text).
+  const sliceFromCmd = raw.slice(tokens[idx].start, seg.end).trim();
+  if (RUN_LOCKED_PREFIX.test(sliceFromCmd) && unwrapRunLocked(sliceFromCmd) !== null) {
+    const m = sliceFromCmd.match(RUN_LOCKED_PREFIX);
+    const lockEndAbs = raw.indexOf(m[0], tokens[idx].start) + m[0].length;
+    let j = idx;
+    while (j < tokens.length && tokens[j].end <= lockEndAbs) j++;
+    while (j < tokens.length) {
+      const tr = tokens[j].raw;
+      if (tr === "--") { j++; break; }
+      if (RUN_LOCKED_OPTS.has(tr)) { j += 2; continue; }
+      if (tr.startsWith("-")) { j++; continue; }
+      break;
+    }
+    if (j >= tokens.length) return -1;
+    const innerTok = tokens[j];
+    if (innerTok.quotes.length === 1 && innerTok.quotes[0].start === innerTok.start && innerTok.quotes[0].end === innerTok.end) {
+      return -1;
+    }
+    idx = j;
+  }
+  return idx;
+}
+
+function exceedsShellUnwrapDepth(segText) {
+  let cur = segText;
+  for (let d = 0; d < SUB_DEPTH_CAP; d++) {
+    const next = unwrapShellLauncher(cur);
+    if (next === null) return false;
+    cur = next;
+  }
+  return unwrapShellLauncher(cur) !== null;
+}
+
+function isBareUnquoted(tok) {
+  return tok && !tok.isRedir && tok.quotes.length === 0 && !tok.hasSub && !tok.raw.includes("/") && !tok.raw.includes("\\");
+}
+
+function appendQuotedSubstitutions(lit, appendedSubs) {
+  if (!lit.includes("$(") && !lit.includes("`")) return true;
+  if (lit.includes("''")) return false;
+  for (const sub of extractCommandSubstitutions(lit, { backslashEscape: true })) {
+    appendedSubs.push(sub);
+  }
+  return true;
+}
+
+function stripTokenQuotes(tok, raw, strippedRanges, appendedSubs) {
+  for (const q of tok.quotes) {
+    if (q.quote === "'") {
+      strippedRanges.push({ start: q.start, end: q.end, replacement: "''" });
+    } else {
+      const lit = raw.slice(q.start, q.end);
+      if (!appendQuotedSubstitutions(lit, appendedSubs)) continue;
+      strippedRanges.push({ start: q.start, end: q.end, replacement: "''" });
+    }
+  }
+}
+
+/**
+ * Returns the shell text that is actually executed (fail-closed): quoted literals
+ * are replaced by `''` and quoted-delimiter heredoc bodies are removed ONLY in
+ * the provably data-only positions specified by Plan 04 AC-1. Any parse error,
+ * function definition, `alias`, or depth-cap hit returns `{ text: raw, parsed: false }`.
+ */
+export function executedText(command) {
+  const raw = String(command ?? "");
+  if (!raw) return { text: "", parsed: true };
+
+  const segments = [];
+  let pendingHeredocs = [];
+  let seg = { start: -1, end: -1, tokens: [], heredocs: [], pipedOut: false, hasUnsafeOp: false };
+  let nextIsRedir = false;
+
+  const flushSegment = (endIdx, pipedOut = false) => {
+    if (seg.tokens.length > 0 || seg.heredocs.length > 0 || seg.hasUnsafeOp) {
+      seg.end = endIdx;
+      seg.pipedOut = pipedOut;
+      segments.push(seg);
+    }
+    seg = { start: -1, end: -1, tokens: [], heredocs: [], pipedOut: false, hasUnsafeOp: false };
+    nextIsRedir = false;
+  };
+
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+
+    // Horizontal whitespace
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      i++;
+      continue;
+    }
+
+    // Newline ends current segment and reads any pending heredoc bodies
+    if (ch === "\n") {
+      flushSegment(i, false);
+      i++;
+      if (pendingHeredocs.length > 0) {
+        const nextPos = readPendingHeredocs(raw, pendingHeredocs, i);
+        if (nextPos === -1) return { text: raw, parsed: false };
+        pendingHeredocs = [];
+        i = nextPos;
+      }
+      continue;
+    }
+
+    // Segment separators: ; | |& || && &
+    if (ch === ";") {
+      flushSegment(i, false);
+      i++;
+      continue;
+    }
+    if (ch === "|") {
+      if (raw[i + 1] === "|") {
+        flushSegment(i, false);
+        i += 2;
+      } else if (raw[i + 1] === "&") {
+        flushSegment(i, true);
+        i += 2;
+      } else {
+        flushSegment(i, true);
+        i++;
+      }
+      continue;
+    }
+    if (ch === "&") {
+      if (raw[i + 1] === "&") {
+        flushSegment(i, false);
+        i += 2;
+        continue;
+      }
+      if (raw[i + 1] === ">") {
+        i += raw[i + 2] === ">" ? 3 : 2;
+        nextIsRedir = true;
+        continue;
+      }
+      flushSegment(i, false);
+      i++;
+      continue;
+    }
+
+    // Process substitution <( or >(
+    if ((ch === "<" || ch === ">") && raw[i + 1] === "(") {
+      seg.hasUnsafeOp = true;
+      const end = findMatchingParenPosix(raw, i + 1, 1);
+      if (end === -1) return { text: raw, parsed: false };
+      if (seg.start === -1) seg.start = i;
+      seg.tokens.push({
+        start: i,
+        end: end + 1,
+        raw: raw.slice(i, end + 1),
+        quotes: [],
+        hasSub: true,
+        isRedir: false,
+        catHeredoc: null
+      });
+      nextIsRedir = false;
+      i = end + 1;
+      continue;
+    }
+
+    // Heredoc / here-string / input redirect
+    if (ch === "<") {
+      if (raw[i + 1] === "<") {
+        if (raw[i + 2] === "<") {
+          seg.hasUnsafeOp = true;
+          i += 3;
+          nextIsRedir = true;
+          continue;
+        }
+        let j = i + 2;
+        let indented = false;
+        if (raw[j] === "-") {
+          indented = true;
+          j++;
+        }
+        while (j < raw.length && (raw[j] === " " || raw[j] === "\t")) j++;
+        if (j >= raw.length) return { text: raw, parsed: false };
+        let delim = "";
+        let quoted = false;
+        if (raw[j] === "'" || raw[j] === '"') {
+          const q = raw[j];
+          const close = raw.indexOf(q, j + 1);
+          if (close === -1) return { text: raw, parsed: false };
+          delim = raw.slice(j + 1, close);
+          if (!HEREDOC_DELIM_WORD_RE.test(delim)) return { text: raw, parsed: false };
+          j = close + 1;
+          if (j < raw.length && !HEREDOC_DELIM_TERM_RE.test(raw[j])) {
+            return { text: raw, parsed: false };
+          }
+          quoted = true;
+        } else {
+          const dStart = j;
+          while (j < raw.length && !/[\s;|&<>()]/.test(raw[j])) {
+            if (raw[j] === "$" && (raw[j + 1] === "'" || raw[j + 1] === '"')) {
+              return { text: raw, parsed: false };
+            }
+            if (raw[j] === "'" || raw[j] === '"' || raw[j] === "\\") {
+              return { text: raw, parsed: false };
+            }
+            delim += raw[j];
+            j++;
+          }
+          if (j === dStart || !delim) return { text: raw, parsed: false };
+        }
+        if (!delim) return { text: raw, parsed: false };
+        const h = { delim, quoted, indented, bodyStart: null, bodyEnd: null };
+        if (seg.start === -1) seg.start = i;
+        seg.heredocs.push(h);
+        pendingHeredocs.push(h);
+        nextIsRedir = false;
+        i = j;
+        continue;
+      }
+      if (raw[i + 1] === "&" || raw[i + 1] === ">") i += 2;
+      else i++;
+      nextIsRedir = true;
+      continue;
+    }
+
+    // Output redirect
+    if (ch === ">") {
+      if (raw[i + 1] === ">" || raw[i + 1] === "&" || raw[i + 1] === "|") i += 2;
+      else i++;
+      nextIsRedir = true;
+      continue;
+    }
+
+    // Scan one shell word token (may combine unquoted parts, quotes, substitutions)
+    const tokStart = i;
+    const quotes = [];
+    let hasSub = false;
+    let catHeredoc = null;
+    let catHeredocCount = 0;
+    let atWordStart = isWordStartBefore(raw, i);
+
+    while (i < raw.length) {
+      const c = raw[i];
+      if (c === " " || c === "\t" || c === "\r" || c === "\n" || c === ";" || c === "|" || c === "&" || c === "<" || c === ">") {
+        break;
+      }
+      if (atWordStart && c === "#") {
+        return { text: raw, parsed: false };
+      }
+      if (c === "$" && (raw[i + 1] === "'" || raw[i + 1] === '"')) {
+        return { text: raw, parsed: false };
+      }
+      if (c === "\\" && i + 1 < raw.length) {
+        atWordStart = false;
+        i += 2;
+        continue;
+      }
+      if (c === "'") {
+        const close = raw.indexOf("'", i + 1);
+        if (close === -1) return { text: raw, parsed: false };
+        quotes.push({ start: i, end: close + 1, quote: "'" });
+        atWordStart = false;
+        i = close + 1;
+        continue;
+      }
+      if (c === '"') {
+        if (raw.startsWith('"$(', i)) {
+          const cm = matchCatHeredocAt(raw, i);
+          if (cm.matched) {
+            if (cm.unterminated) return { text: raw, parsed: false };
+            catHeredoc = cm;
+            catHeredocCount++;
+            hasSub = true;
+            atWordStart = false;
+            i = cm.end;
+            continue;
+          }
+        }
+        const closeEnd = scanDoubleQuotePosix(raw, i, 0);
+        if (closeEnd === -1) return { text: raw, parsed: false };
+        quotes.push({ start: i, end: closeEnd, quote: '"' });
+        atWordStart = false;
+        i = closeEnd;
+        continue;
+      }
+      if (c === "$" && raw[i + 1] === "(") {
+        const end = findMatchingParenPosix(raw, i + 1, 1);
+        if (end === -1) return { text: raw, parsed: false };
+        hasSub = true;
+        atWordStart = false;
+        i = end + 1;
+        continue;
+      }
+      if (c === "`") {
+        const end = findMatchingBacktickPosix(raw, i, 1, false);
+        if (end === -1) return { text: raw, parsed: false };
+        hasSub = true;
+        atWordStart = false;
+        i = end + 1;
+        continue;
+      }
+      atWordStart = c === "(";
+      i++;
+    }
+
+    if (i > tokStart) {
+      if (seg.start === -1) seg.start = tokStart;
+      seg.tokens.push({
+        start: tokStart,
+        end: i,
+        raw: raw.slice(tokStart, i),
+        quotes,
+        hasSub,
+        isRedir: nextIsRedir,
+        catHeredoc: catHeredocCount === 1 ? catHeredoc : null
+      });
+      nextIsRedir = false;
+    }
+  }
+
+  flushSegment(raw.length, false);
+  if (pendingHeredocs.length > 0) return { text: raw, parsed: false };
+
+  const strippedRanges = [];
+  const appendedSubs = [];
+
+  for (const s of segments) {
+    const cmdIdx = findCommandStartIndex(s, raw);
+    if (cmdIdx === -1) continue;
+    const cmdTok = s.tokens[cmdIdx];
+    const cmdTail = raw.slice(cmdTok.start, s.end).trim();
+
+    if (exceedsShellUnwrapDepth(cmdTail)) {
+      return { text: raw, parsed: false };
+    }
+
+    // Function definitions and alias shadowing -> fail closed (parsed: false)
+    if (isBareUnquoted(cmdTok) && (cmdTok.raw === "alias" || cmdTok.raw === "function")) {
+      return { text: raw, parsed: false };
+    }
+    if (cmdTok.quotes.length === 0 && !cmdTok.hasSub && FUNC_DEF_RE.test(cmdTail)) {
+      return { text: raw, parsed: false };
+    }
+
+    // Never strip piped-out segments or segments with <<< / <( / >(
+    if (s.pipedOut || s.hasUnsafeOp) continue;
+    if (!isBareUnquoted(cmdTok)) continue;
+
+    const cmdBase = cmdTok.raw;
+
+    // 1. Quoted-delimiter heredoc body on cat / tee
+    if (HEREDOC_DATA_CMDS.has(cmdBase)) {
+      for (const h of s.heredocs) {
+        if (h.quoted && h.bodyStart !== null && h.bodyEnd !== null && h.bodyEnd > h.bodyStart) {
+          strippedRanges.push({ start: h.bodyStart, end: h.bodyEnd, replacement: "" });
+        }
+      }
+      continue;
+    }
+
+    // 2. Every argument of echo / printf (except -v) / grep / egrep / fgrep / rg
+    if (DATA_ONLY_ALL_ARGS.has(cmdBase)) {
+      if (cmdBase === "printf") {
+        let isPrintfVar = false;
+        for (let k = cmdIdx + 1; k < s.tokens.length; k++) {
+          const t = s.tokens[k];
+          if (t.isRedir) continue;
+          if (t.raw === "--") break;
+          if (t.raw === "-v" || (t.raw.startsWith("-v") && t.raw.length > 2) || unquoteWhole(t.raw) === "-v") {
+            isPrintfVar = true;
+            break;
+          }
+        }
+        if (isPrintfVar) continue;
+      }
+      for (let k = cmdIdx + 1; k < s.tokens.length; k++) {
+        const t = s.tokens[k];
+        if (t.isRedir) continue;
+        stripTokenQuotes(t, raw, strippedRanges, appendedSubs);
+      }
+      continue;
+    }
+
+    // 3. git commit|tag -m/--message (quoted literals OR exact Claude Code cat-heredoc form)
+    if (cmdBase === "git") {
+      let k = cmdIdx + 1;
+      while (k < s.tokens.length) {
+        const t = s.tokens[k];
+        if (t.isRedir) { k++; continue; }
+        if (isBareUnquoted(t) && GIT_SAFE_GLOBAL_VALUE_FLAGS.has(t.raw)) { k += 2; continue; }
+        if (isBareUnquoted(t) && (GIT_SAFE_GLOBAL_BOOL_FLAGS.has(t.raw) || t.raw.startsWith("--git-dir=") || t.raw.startsWith("--work-tree="))) {
+          k++;
+          continue;
+        }
+        break;
+      }
+      const subTok = s.tokens[k];
+      if (!isBareUnquoted(subTok) || (subTok.raw !== "commit" && subTok.raw !== "tag")) continue;
+      for (let j = k + 1; j < s.tokens.length; j++) {
+        const t = s.tokens[j];
+        if (t.isRedir) continue;
+        if (t.raw === "--") break;
+        if (t.raw === "-m" || t.raw === "--message") {
+          let v = j + 1;
+          while (v < s.tokens.length && s.tokens[v].isRedir) v++;
+          if (v >= s.tokens.length) break;
+          const vt = s.tokens[v];
+          if (vt.catHeredoc && vt.catHeredoc.quoteStart === vt.start && vt.catHeredoc.end === vt.end) {
+            if (vt.catHeredoc.bodyEnd > vt.catHeredoc.bodyStart) {
+              strippedRanges.push({ start: vt.catHeredoc.bodyStart, end: vt.catHeredoc.bodyEnd, replacement: "" });
+            }
+          } else {
+            stripTokenQuotes(vt, raw, strippedRanges, appendedSubs);
+          }
+          j = v;
+        } else if (t.raw.startsWith("--message=") || (t.raw.startsWith("-m") && t.raw.length > 2 && (t.raw[2] === '"' || t.raw[2] === "'"))) {
+          const prefixLen = t.raw.startsWith("--message=") ? 10 : 2;
+          if (t.catHeredoc && t.catHeredoc.quoteStart === t.start + prefixLen && t.catHeredoc.end === t.end) {
+            if (t.catHeredoc.bodyEnd > t.catHeredoc.bodyStart) {
+              strippedRanges.push({ start: t.catHeredoc.bodyStart, end: t.catHeredoc.bodyEnd, replacement: "" });
+            }
+          } else {
+            stripTokenQuotes(t, raw, strippedRanges, appendedSubs);
+          }
+        }
+      }
+      continue;
+    }
+
+    // 4. gh pr create|edit --title/--body (ONLY exact Claude Code cat-heredoc form)
+    if (cmdBase === "gh") {
+      let k = cmdIdx + 1;
+      while (k < s.tokens.length && s.tokens[k].isRedir) k++;
+      const sub1 = s.tokens[k];
+      let m = k + 1;
+      while (m < s.tokens.length && s.tokens[m].isRedir) m++;
+      const sub2 = s.tokens[m];
+      if (!isBareUnquoted(sub1) || sub1.raw !== "pr") continue;
+      if (!isBareUnquoted(sub2) || (sub2.raw !== "create" && sub2.raw !== "edit")) continue;
+      for (let j = m + 1; j < s.tokens.length; j++) {
+        const t = s.tokens[j];
+        if (t.isRedir) continue;
+        if (t.raw === "--") break;
+        if (t.raw === "--title" || t.raw === "--body") {
+          let v = j + 1;
+          while (v < s.tokens.length && s.tokens[v].isRedir) v++;
+          if (v >= s.tokens.length) break;
+          const vt = s.tokens[v];
+          if (vt.catHeredoc && vt.catHeredoc.quoteStart === vt.start && vt.catHeredoc.end === vt.end) {
+            if (vt.catHeredoc.bodyEnd > vt.catHeredoc.bodyStart) {
+              strippedRanges.push({ start: vt.catHeredoc.bodyStart, end: vt.catHeredoc.bodyEnd, replacement: "" });
+            }
+          }
+          j = v;
+        } else if (t.raw.startsWith("--title=") || t.raw.startsWith("--body=")) {
+          const prefixLen = t.raw.startsWith("--title=") ? 8 : 7;
+          if (t.catHeredoc && t.catHeredoc.quoteStart === t.start + prefixLen && t.catHeredoc.end === t.end) {
+            if (t.catHeredoc.bodyEnd > t.catHeredoc.bodyStart) {
+              strippedRanges.push({ start: t.catHeredoc.bodyStart, end: t.catHeredoc.bodyEnd, replacement: "" });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  strippedRanges.sort((a, b) => a.start - b.start);
+  let out = "";
+  let cursor = 0;
+  for (const r of strippedRanges) {
+    if (r.start < cursor) continue;
+    out += raw.slice(cursor, r.start) + r.replacement;
+    cursor = r.end;
+  }
+  out += raw.slice(cursor);
+  if (appendedSubs.length > 0) {
+    out += "\n" + appendedSubs.join("\n");
+  }
+  return { text: out, parsed: true };
+}

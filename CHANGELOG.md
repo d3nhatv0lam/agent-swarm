@@ -5,6 +5,9 @@ All notable changes to `agent-swarm` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Human `AGENT_SWARM_ALLOW_PUBLISH=1` Opt-In & Agent Set-Variable Deny (`scripts/lib/{state,policy-core}.mjs`, `spec/TOOL_POLICY.md`, `README.md`):**
+  - `loadState` adds `publishOptIn: env.AGENT_SWARM_ALLOW_PUBLISH === "1"`; outside `Status: ACTIVE` runs (never while `ACTIVE`, including paused runs) Law #5 denials are skipped when set by the human at harness launch. Every Law #5 deny message appends ` (human: launch the harness with AGENT_SWARM_ALLOW_PUBLISH=1 outside an ACTIVE run to allow)`.
+  - Added `PUBLISH_OPT_IN_ENV` / `PUBLISH_OPT_IN_SET_RE` best-effort deny blocking agents from setting `AGENT_SWARM_ALLOW_PUBLISH` regardless of state or opt-in (known gaps and residual risks documented in `spec/TOOL_POLICY.md`).
 - **Evidence & `INCONCLUSIVE` Verdict Contract (`scripts/lib/review.mjs`, `spec/SWARM_SPEC.md`, `agents/*.md`, `skills/{ui-audit,nfr-audit}/SKILL.md`):**
   - `parseVerdict` now parses `Evidence:` (required with >= 1 non-placeholder item when `Verdict: PASS`) and accepts `Verdict: INCONCLUSIVE` (requires `Reason:`, always blocks close like `FAIL`). `plan.md` audit format is unchanged.
 - **UI Verdict & Hard UI Gate (`scripts/lib/review.mjs`, `scripts/check-close.mjs`, `README.md`, `spec/SWARM_SPEC.md`):**
@@ -68,6 +71,14 @@ All notable changes to `agent-swarm` are documented in this file.
   - Added `lstatSync` symlink/regular-file + `nlink === 1` hardlink + `realpathSync.native` containment checks on `.hook-sessions.json` reads/writes, prototype-key (`__proto__`/`constructor`/`prototype`) and self-binding rejection in `recordAgySubagentSession`, `!isSubagent` + non-reviewer guards on `defaultMainRole` (`I3`), plus `--end-of-options`, 40–64 hex SHA validation, and symlink checks in `scripts/worktree.mjs` and `resolveMainRepoRoot`/`resolveSwarmDir`.
 
 ### Changed
+- **Executed-Text Matching for Law #5 & Installer Guards (`scripts/lib/{shell,policy-core}.mjs`, `spec/TOOL_POLICY.md`):**
+  - Added `executedText(command)` (`{ text, parsed }`) and matched only Law #5 and the installer / self-update / package-runner block against it (`parsed ? text : command`). Quoted literals are ignored only in AC-1 data-only positions (`git commit`/`tag` `-m`/`--message`, `echo`/`printf`/`grep`/`egrep`/`fgrep`/`rg` args, quoted-delimiter heredocs into `cat`/`tee`, and the exact Claude Code `"$(cat <<'DELIM' … DELIM)"` commit/PR form); substitutions inside double quotes, pipes/redirects/wrappers/interpreters, function/alias definitions, and parse failures stay raw (fail-closed).
+- **Generic Adapter Export Cleanup (`scripts/sync-adapters.mjs`):**
+  - Added `{ flat }` to `exportSkills` (reused by the generic export instead of a duplicated loop) and `{ skills }` to `renderGenericAgentsBlock` so the generic `AGENTS.md` block lists only the skills actually written.
+- **`--clean-loose-skills` Ownership Rule (`scripts/install.mjs`, `README.md`):**
+  - Non-symlink `.agents/skills/<name>` directories are removed only when `<name>/SKILL.md` is a regular file whose frontmatter `name:` matches `<name>` and either `description:` contains `agent-swarm` or the body contains `npx github:d3nhatv0lam/agent-swarm`. Kept entries print `[agent-swarm] kept user skill .agents/skills/<name> (not an agent-swarm skill)` to stderr, are re-checked with `validateContainedTarget`, and are reported in `install --json` as `keptLooseSkills`. Symlink entries continue to be unlinked without following targets, and regular files at `.agents/skills/<name>` continue to be removed.
+- **`nfr-audit` Severity Wording (`skills/nfr-audit/SKILL.md`):**
+  - Static audit findings now use the reviewer vocabulary (`[Important]` → `Verdict: FAIL`), reserving `BLOCKER` for measured runtime overruns reported by `ui-agent`.
 - **`ui-agent` Ownership & Runtime File Protection (`scripts/lib/{lanes,state,policy-core,plan}.mjs`, `scripts/sync-adapters.mjs`, `agents/ui-agent.md`, `rules/AGENTS.md`, `spec/{SWARM_SPEC,TOOL_POLICY,HARNESS_MATRIX}.md`):**
   - Assigned `.swarm/reviews/ui.md` exclusively to `ui-agent` via native file tools only (locked in `REVIEW_ROLE_OWNERS`, `LOCKED_REVIEWER_ROLES`, and `EXPECTED_REVIEWER_OWNS`; shell writes and other roles blocked 24/7).
   - Protected `.swarm/CHECKPOINT.md`, `.swarm/lessons.draft.md`, and `.swarm/handovers/**` (`ORCHESTRATOR_STATE_FILES` / `ORCHESTRATOR_STATE_DIRS`) as Orchestrator-only runtime files while `ACTIVE`.
@@ -75,6 +86,12 @@ All notable changes to `agent-swarm` are documented in this file.
 - **Global Absolute-Path Adapter Export (`scripts/sync-adapters.mjs`):** Added `{ preferAbsolute = false }` to `bundlePathFor`, `hookCommandFor`, `renderPlanIntakeSkill`, `rewriteBundleScriptRefs`, `renderGenericAgentsBlock`, and `exportAdapters` (plus `--prefer-absolute` CLI flag), preserving byte-identical repo-relative output by default while emitting cross-drive-safe absolute POSIX paths and shell-safe quoted script commands for Global (`-g`) exports.
 - **Promoter `projectRoot` Support & Symlink-Safe Entrypoint (`scripts/self-update.mjs`):** Extended `resolveInstallDest` and `promoteBundle` with optional `projectRoot` boundary/active-lock validation while keeping existing `target = "global"` and `skipTests = false` defaults backward-compatible, updated `syncTreeInPlace` to unlink symlinks before copying, and resolved symlinked `process.argv[1]` entrypoints via `resolveRealPath`.
 - **Active-Swarm Installer & Package-Runner Guards (`scripts/lib/policy-core.mjs`, `rules/AGENTS.md`, `agents/orchestrator.md`, `agents/code-agent.md`, `spec/TOOL_POLICY.md`):** Added `shellRunsInstaller` alongside `shellRunsSelfUpdate` to block active-swarm shell execution of `scripts/install.mjs`, `agent-swarm` bin, and package-runner commands (`npx`, `npm exec`/`x`, `pnpm dlx`/`exec`, `pnpx`, `yarn dlx`, `bunx`, `bun x`) targeting `agent-swarm` while `Status: ACTIVE`, while allowing `node --check`, `git diff`, and `node --test`.
+
+### Fixed
+- **Cross-Platform Payload Path Resolution (`scripts/lib/normalize.mjs`):**
+  - Added `resolvePayloadPath(base, p)` using `path.win32.resolve` when `process.platform === "win32"` or `base` is drive-absolute / UNC (otherwise `path.resolve`), fixing the agy `write_file` normalization test on POSIX while keeping POSIX bases anchored against drive-prefixed payloads.
+- **`<bundle>` Reference Rewrites in Exported Skills & Agents (`scripts/sync-adapters.mjs`, `skills/{plan-intake,brainstorm}/SKILL.md`, `agents/{quality-reviewer,ui-agent,spec-reviewer}.md`):**
+  - Rewrote `<bundle>/skills/<name>/SKILL.md` and `<bundle>/spec/<file>` tokens in `rewriteBundleScriptRefs` and `renderSkill` (and called `rewriteBundleScriptRefs` in claude/codex agent exports) so exported files no longer contain dead bundle-relative paths.
 
 ## [2.1.1] - 2026-12-13
 

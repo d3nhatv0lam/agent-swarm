@@ -391,7 +391,43 @@ function unlinkSymlinkEntry(entryPath) {
   }
 }
 
-export function cleanLooseSkills(scopeRoot, { dryRun = false } = {}) {
+function isAgentSwarmLooseSkillDir(skillName, skillMdPath) {
+  const lst = lstatOrNull(skillMdPath);
+  if (!lst || !lst.isFile()) return false;
+  let raw;
+  try {
+    raw = fs.readFileSync(skillMdPath, "utf8");
+  } catch {
+    return false;
+  }
+  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/);
+  if (!fmMatch) return false;
+  const [, fmText, body = ""] = fmMatch;
+  let fmName = null;
+  let fmDesc = "";
+  let inDesc = false;
+  for (const line of fmText.split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*?)\s*$/);
+    if (kv) {
+      inDesc = false;
+      const [, key, val] = kv;
+      if (key === "name" && fmName === null) {
+        fmName = val.replace(/^(['"])(.*)\1$/, "$2").trim();
+      } else if (key === "description") {
+        fmDesc = val;
+        inDesc = true;
+      }
+    } else if (inDesc && /^\s+/.test(line)) {
+      fmDesc += ` ${line.trim()}`;
+    } else {
+      inDesc = false;
+    }
+  }
+  if (fmName !== skillName) return false;
+  return fmDesc.includes("agent-swarm") || body.includes("npx github:d3nhatv0lam/agent-swarm");
+}
+
+export function cleanLooseSkills(scopeRoot, { dryRun = false, stderr = process.stderr } = {}) {
   const scopeAbs = path.resolve(scopeRoot);
   const scopeReal = resolveRealPath(scopeAbs);
   const agentsDir = path.join(scopeAbs, ".agents");
@@ -400,10 +436,11 @@ export function cleanLooseSkills(scopeRoot, { dryRun = false } = {}) {
   validateDirectoryEntry(agentsDir, scopeReal, ".agents");
   const skillsStat = validateDirectoryEntry(skillsDir, scopeReal, ".agents/skills");
   if (!skillsStat) {
-    return { cleaned: [], removed: [], skillsDir };
+    return { cleaned: [], removed: [], kept: [], skillsDir };
   }
 
   const cleaned = [];
+  const kept = [];
   for (const skillName of LOOSE_SKILL_NAMES) {
     const entryPath = path.join(skillsDir, skillName);
     const lst = lstatOrNull(entryPath);
@@ -413,15 +450,30 @@ export function cleanLooseSkills(scopeRoot, { dryRun = false } = {}) {
         unlinkSymlinkEntry(entryPath);
       }
       cleaned.push(skillName);
-    } else {
+    } else if (!lst.isDirectory()) {
       if (!dryRun) {
         fs.rmSync(entryPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
       }
       cleaned.push(skillName);
+    } else {
+      const skillMdPath = path.join(entryPath, "SKILL.md");
+      if (isAgentSwarmLooseSkillDir(skillName, skillMdPath)) {
+        if (!dryRun) {
+          fs.rmSync(entryPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        }
+        cleaned.push(skillName);
+      } else {
+        kept.push(skillName);
+        if (stderr) {
+          stderr.write(`[agent-swarm] kept user skill .agents/skills/${skillName} (not an agent-swarm skill)\n`);
+        }
+        validateContainedTarget(entryPath, scopeReal, `.agents/skills/${skillName}`, { expectType: "dir" });
+        validateContainedTarget(skillMdPath, scopeReal, `.agents/skills/${skillName}/SKILL.md`, { expectType: "file" });
+      }
     }
   }
 
-  return { cleaned, removed: cleaned, skillsDir };
+  return { cleaned, removed: cleaned, kept, skillsDir };
 }
 
 function hasAnyLooseSkill(scopeRoot) {
@@ -876,7 +928,8 @@ export function installBundle({
   dryRun = false,
   skipTests = true,
   homeDir = os.homedir(),
-  runTests = defaultRunTests
+  runTests = defaultRunTests,
+  stderr = process.stderr
 } = {}) {
   const srcReal = resolveRealPath(path.resolve(sourceRoot));
   const homeReal = resolveRealPath(path.resolve(homeDir));
@@ -899,6 +952,7 @@ export function installBundle({
       items: [],
       adaptersExported: [],
       cleanedLooseSkills: [],
+      keptLooseSkills: [],
       gitignoreUpdated: false,
       error: null,
       ...overrides
@@ -981,9 +1035,12 @@ export function installBundle({
   }
 
   let dryCleanedSkills = [];
+  let dryKeptSkills = [];
   if (cleanLoose) {
     try {
-      dryCleanedSkills = cleanLooseSkills(scopeRoot, { dryRun: true }).cleaned;
+      const previewClean = cleanLooseSkills(scopeRoot, { dryRun: true, stderr: dryRun ? stderr : null });
+      dryCleanedSkills = previewClean.cleaned;
+      dryKeptSkills = previewClean.kept;
     } catch (err) {
       return buildResult(false, err?.exitCode ?? 2, { harnesses: selectedHarnesses, dest: bundleDest, error: err.message });
     }
@@ -1023,6 +1080,7 @@ export function installBundle({
       items: promo.items,
       adaptersExported: [],
       cleanedLooseSkills: dryCleanedSkills,
+      keptLooseSkills: dryKeptSkills,
       gitignoreUpdated: dryGitignoreUpdated
     });
   }
@@ -1042,7 +1100,9 @@ export function installBundle({
     fs.writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 
     // 2. Clean loose skills BEFORE exportAdapters so codex writes fresh bundle-linked skill
-    const cleanedLooseSkills = cleanLoose ? cleanLooseSkills(scopeRoot, { dryRun: false }).cleaned : [];
+    const cleanRes = cleanLoose ? cleanLooseSkills(scopeRoot, { dryRun: false, stderr }) : { cleaned: [], kept: [] };
+    const cleanedLooseSkills = cleanRes.cleaned;
+    const keptLooseSkills = cleanRes.kept;
 
     // 3. Ensure .swarm/ in .gitignore for local installs
     const gitignoreUpdated =
@@ -1074,6 +1134,7 @@ export function installBundle({
       items: promo.items ?? [...BUNDLE_ITEMS],
       adaptersExported,
       cleanedLooseSkills,
+      keptLooseSkills,
       gitignoreUpdated
     });
   } catch (err) {
@@ -1312,7 +1373,8 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     dryRun: opts.dryRun,
     skipTests: opts.skipTests,
     homeDir: homeReal,
-    runTests
+    runTests,
+    stderr
   });
 
   if (opts.json) {
@@ -1327,6 +1389,9 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     }
     if (res.cleanedLooseSkills.length > 0) {
       stdout.write(`  Cleaned loose skills: ${res.cleanedLooseSkills.join(", ")}\n`);
+    }
+    if (res.keptLooseSkills.length > 0) {
+      stdout.write(`  Kept loose skills: ${res.keptLooseSkills.join(", ")}\n`);
     }
     if (res.gitignoreUpdated) {
       stdout.write("  Updated .gitignore with .swarm/\n");

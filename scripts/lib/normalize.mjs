@@ -30,8 +30,17 @@ export function matchSubagentTranscript(transcriptPath) {
   return m ? m[1] : null;
 }
 
+const WIN32_BASE_RE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\])/;
+
+export function resolvePayloadPath(base, p) {
+  if (process.platform === "win32" || (typeof base === "string" && WIN32_BASE_RE.test(base))) {
+    return path.win32.resolve(base, p);
+  }
+  return path.resolve(base, p);
+}
+
 function resolveAll(paths, base) {
-  return paths.filter(Boolean).map((p) => path.resolve(base, p));
+  return paths.filter(Boolean).map((p) => resolvePayloadPath(base, p));
 }
 
 export function patchPaths(text) {
@@ -79,7 +88,7 @@ function parsePatchChanges(text, cwd) {
       }
       if (unsimulatable) hunks = [];
       const hasDiff = added.length > 0 || hasRemoved;
-      if (cur.moveTo && path.resolve(cur.moveTo) !== path.resolve(cur.path)) {
+      if (cur.moveTo && cur.moveTo !== cur.path) {
         changes.push({ path: cur.path, full: true, content: "", hunks: [] });
         changes.push({ path: cur.moveTo, full: false, content: null, hunks: [] });
       } else {
@@ -92,12 +101,12 @@ function parsePatchChanges(text, cwd) {
     const header = line.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
     if (header) {
       flush();
-      cur = { op: header[1], path: path.resolve(cwd, header[2].trim()), moveTo: null, lines: [] };
+      cur = { op: header[1], path: resolvePayloadPath(cwd, header[2].trim()), moveTo: null, lines: [] };
       continue;
     }
     const move = cur && line.match(/^\*\*\* Move to: (.+)$/);
     if (move) {
-      cur.moveTo = path.resolve(cwd, move[1].trim());
+      cur.moveTo = resolvePayloadPath(cwd, move[1].trim());
       continue;
     }
     if (/^\*\*\* End Patch\b/.test(line)) {
@@ -124,17 +133,17 @@ function fromAgy(p) {
     commandEntries.push({ command: args.CommandLine, cwd });
   }
   if (name.endsWith("run_checks") && Array.isArray(args.commands)) {
-    const checksBase = str(args.cwd) ? path.resolve(cwd, args.cwd) : cwd;
+    const checksBase = str(args.cwd) ? resolvePayloadPath(cwd, args.cwd) : cwd;
     for (const c of args.commands) {
       const cmd = str(c?.command);
       if (!cmd) continue;
-      const cmdCwd = str(c?.cwd) ? path.resolve(checksBase, c.cwd) : checksBase;
+      const cmdCwd = str(c?.cwd) ? resolvePayloadPath(checksBase, c.cwd) : checksBase;
       commands.push(cmd);
       commandEntries.push({ command: cmd, cwd: cmdCwd });
     }
   }
   if (AGY_FILE_TOOLS.has(name) && str(args.Path)) {
-    const abs = path.resolve(cwd, args.Path);
+    const abs = resolvePayloadPath(cwd, args.Path);
     editPaths.push(abs);
     if (name === "write_file") {
       const hasContent = typeof args.Content === "string";
@@ -154,7 +163,7 @@ function fromAgy(p) {
     }
   }
   if (name.endsWith("apply_edits")) {
-    const base = str(args.cwd) ? path.resolve(cwd, args.cwd) : cwd;
+    const base = str(args.cwd) ? resolvePayloadPath(cwd, args.cwd) : cwd;
     if (str(args.verify)) {
       commands.push(args.verify);
       commandEntries.push({ command: args.verify, cwd: base });
@@ -166,7 +175,7 @@ function fromAgy(p) {
     const edits = Array.isArray(rawEdits) ? rawEdits : [];
     for (const e of edits) {
       if (!str(e?.path)) continue;
-      const abs = path.resolve(base, e.path);
+      const abs = resolvePayloadPath(base, e.path);
       editPaths.push(abs);
       if (typeof e.create === "string") {
         fileChanges.push({ path: abs, full: true, content: e.create, hunks: [] });
