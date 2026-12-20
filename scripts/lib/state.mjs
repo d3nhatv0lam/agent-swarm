@@ -182,7 +182,8 @@ export function loadState(repoRoot, { env = process.env, bundleRoot = null } = {
     roleDefaults: loadRoleDefaults(bundleRoot),
     config,
     presets: active ? resolvePresetConfig(repoRoot, config, { presetsDir }) : EMPTY_PRESET_CONFIG,
-    envRole: typeof env.SWARM_ROLE === "string" && env.SWARM_ROLE ? env.SWARM_ROLE : null
+    envRole: typeof env.SWARM_ROLE === "string" && env.SWARM_ROLE ? env.SWARM_ROLE : null,
+    publishOptIn: env.AGENT_SWARM_ALLOW_PUBLISH === "1"
   };
 }
 

@@ -166,7 +166,7 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + max-fro
   const projDir = realTempDir(t, "swarm-wiz-proj-");
   writeTree(projDir, {
     ".claude/settings.local.json": "{}",
-    ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\n---\nloose",
+    ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\ndescription: Stale agent-swarm skill\n---\nloose",
     ".agents/skills/custom-user/SKILL.md": "---\nname: custom-user\n---\nkeep"
   });
 
@@ -551,13 +551,15 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
 
   const skillsRoot = path.join(projDir, ".agents", "skills");
   writeTree(projDir, {
-    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\n---\nstale loose skill\n",
+    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: Stale agent-swarm skill\n---\nstale loose skill\n",
     ".agents/skills/custom-user/SKILL.md": "---\nname: custom-user\n---\nuser sibling skill\n"
   });
   const linkedAgentSwarm = path.join(skillsRoot, "agent-swarm");
   const hasJunc = tryCreateDirJunction(externalTarget, linkedAgentSwarm);
   if (!hasJunc) {
-    writeTree(projDir, { ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\n---\nloose copy\n" });
+    writeTree(projDir, {
+      ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\ndescription: Stale agent-swarm skill\n---\nloose copy\n"
+    });
   }
 
   // dryRun does not remove loose skills
@@ -669,8 +671,8 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
   // Global -g --harness codex --clean-loose-skills cleans <homeDir>/.agents/skills/agent-swarm and refreshes plan-intake
   const globalHome = realTempDir(t, "swarm-tc06-ghome-");
   writeTree(globalHome, {
-    ".agents/skills/agent-swarm/SKILL.md": "loose global",
-    ".agents/skills/plan-intake/SKILL.md": "stale global",
+    ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\ndescription: Stale agent-swarm skill\n---\nloose global",
+    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: Stale agent-swarm skill\n---\nstale global",
     ".agents/skills/user-global/SKILL.md": "keep global"
   });
   const gRes = await captureInstallCli(
@@ -914,9 +916,12 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.m
     assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${rel} must contain zero banned model names`);
   }
 
-  // Snapshot invariant: skills/plan-intake/SKILL.md must not add <bundle> literals outside node <bundle>/scripts/check-plan.mjs
+  // Snapshot invariant: skills/plan-intake/SKILL.md must not add <bundle> literals outside node <bundle>/scripts/check-plan.mjs, <bundle>/spec/, and <bundle>/skills/
   const intakeRaw = fs.readFileSync(path.join(repoRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
-  const stripped = intakeRaw.replace(/node <bundle>\/scripts\/check-plan\.mjs/g, "");
+  const stripped = intakeRaw
+    .replace(/node <bundle>\/scripts\/check-plan\.mjs/g, "")
+    .replace(/<bundle>\/spec\//g, "")
+    .replace(/<bundle>\/skills\//g, "");
   assert.doesNotMatch(stripped, /<bundle>/, "plan-intake SKILL.md must not introduce new <bundle> literals");
 });
 
@@ -934,6 +939,7 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
   const escLink = path.join(escProj, ".claude", "skills", "brainstorm");
   if (tryCreateDirJunction(outsideDir, escLink)) {
     let rejected = false;
+    let rejectMsg = "";
     try {
       const r = installBundle({
         sourceRoot: srcRepo,
@@ -942,11 +948,16 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
         harnesses: ["claude"],
         homeDir: emptyHome
       });
-      if (r && r.ok === false) rejected = true;
-    } catch {
+      if (r && r.ok === false) {
+        rejected = true;
+        rejectMsg = String(r.error ?? "");
+      }
+    } catch (err) {
       rejected = true;
+      rejectMsg = String(err?.message ?? err);
     }
     assert.equal(rejected, true, "installBundle must reject escaping .claude/skills/brainstorm symlink");
+    assert.match(rejectMsg, /escapes|outside|symlink/i, `unexpected rejection message: ${rejectMsg}`);
     assert.equal(fs.existsSync(path.join(escProj, ".agents", "plugins")), false, "bundle must not be promoted on escaping skill symlink");
     assert.equal(fs.existsSync(path.join(outsideDir, "SKILL.md")), false, "must not write SKILL.md outside project root");
     assert.equal(fs.readFileSync(path.join(outsideDir, "sentinel.txt"), "utf8"), "untouched-outside");
@@ -956,17 +967,21 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
       { homeDir: emptyHome }
     );
     assert.equal(cliRes.status, 2, `CLI should exit 2 on escaping brainstorm symlink: ${cliRes.stdout} ${cliRes.stderr}`);
-    assert.equal(JSON.parse(cliRes.stdout).ok, false);
+    const cliJson = JSON.parse(cliRes.stdout);
+    assert.equal(cliJson.ok, false);
+    assert.match(String(cliJson.error ?? ""), /escapes|outside|symlink/i, `unexpected CLI rejection message: ${cliJson.error}`);
+  } else {
+    t.skip("symlinks unavailable");
   }
 
   // 2) --clean-loose-skills removes stale loose copies of all 5 skills while preserving an unrelated sibling
   const cleanProj = realTempDir(t, "swarm-tc09v22-clean-");
   writeTree(cleanProj, {
-    ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\n---\nstale\n",
-    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\n---\nstale\n",
-    ".agents/skills/brainstorm/SKILL.md": "---\nname: brainstorm\n---\nstale\n",
-    ".agents/skills/nfr-audit/SKILL.md": "---\nname: nfr-audit\n---\nstale\n",
-    ".agents/skills/ui-audit/SKILL.md": "---\nname: ui-audit\n---\nstale\n",
+    ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/brainstorm/SKILL.md": "---\nname: brainstorm\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/nfr-audit/SKILL.md": "---\nname: nfr-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/ui-audit/SKILL.md": "---\nname: ui-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
     ".agents/skills/custom-helper/SKILL.md": "---\nname: custom-helper\n---\nkeep sibling\n"
   });
 

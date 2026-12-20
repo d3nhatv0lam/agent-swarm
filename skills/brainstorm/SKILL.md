@@ -37,4 +37,4 @@ Capture every resolved architectural choice inside `design.md` as a concise ADR:
 1. Choose a task id matching `YYYY-MM-DD-<slug>` and create `docs/tasks/<task-id>/`.
 2. Write `docs/tasks/<task-id>/design.md` following `<bundle>/spec/DESIGN.template.md` (`Context`, `Goals & Non-Goals`, `Architecture`, `NFR & Data Scale`, `Edge-Case Review (6 Dimensions)`, `ADRs`, `Out of Scope`).
 3. Write `docs/tasks/<task-id>/TASK.md` following `<bundle>/spec/TASK.template.md` with `- **Lifecycle:** \`DRAFT\``, `- **Design:** \`design.md\``, and `- **Contracts:** \`None\`` (until `plan-intake` splits plans).
-4. Present a concise summary of key decisions, trade-offs, and `docs/tasks/<task-id>/design.md` for user approval before handing off to `skills/plan-intake/SKILL.md`.
+4. Present a concise summary of key decisions, trade-offs, and `docs/tasks/<task-id>/design.md` for user approval before handing off to `<bundle>/skills/plan-intake/SKILL.md`.

@@ -33,7 +33,7 @@ Inspect visual rendering, browser console health, responsiveness, and UX (`READ-
    - Store all temporary screenshots and logs exclusively under `.swarm/artifacts/` (never in the repo root).
    - Inspect images via `read_file` inside your own session and return **concise text-only findings with `file:line`** (and append to `.swarm/inbox.md` when active) to prevent Coordinator context bloat.
 3. **Skill Activation, Runtime Latency & UX Checks:**
-   - Whenever the diff matches active preset `uiGlobs`, activate `skills/ui-audit/SKILL.md` (`ui-audit`) and execute its checklist (large-list UX, long text, rapid double-click/duplicate submit, modal focus trap + Esc/Enter, form preservation on error, responsive desktop/tablet/mobile, empty/loading/error/success states, and **`0 console errors`** including static asset or `/favicon.ico` 404s).
+   - Whenever the diff matches active preset `uiGlobs`, activate `<bundle>/skills/ui-audit/SKILL.md` (`ui-audit`) and execute its checklist (large-list UX, long text, rapid double-click/duplicate submit, modal focus trap + Esc/Enter, form preservation on error, responsive desktop/tablet/mobile, empty/loading/error/success states, and **`0 console errors`** including static asset or `/favicon.ico` 404s).
    - For web UIs, delegate live DOM/interaction/console checks to the `browser` subagent (fast subagent tier from `models.json`). Measure real interaction latency against the plan's `Performance Budget` (fallback `> 1000ms` for local interactions); any budget overrun is a **`BLOCKER`** (never `UI_UX_PASS`).
 
 ## 2. Verdict File Contract (`.swarm/reviews/ui.md`)

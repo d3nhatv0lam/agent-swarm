@@ -12,14 +12,14 @@ Turn `docs/tasks/<task-id>/design.md` (from `brainstorm`) or an already-clear ta
 ## 1. Pre-Interview Codebase & Lessons Check
 1. Inspect the repository first (`AGENTS.md`, project manifests, directory layout, `docs/tasks/`, `docs/plans/`, and files relevant to the request).
 2. Read `docs/LESSONS.md` (if present) and carry relevant Prevention Rules into plan contracts, pitfalls, and test cases.
-3. If `docs/tasks/<task-id>/design.md` exists, use it as the primary input and skip already-settled decisions. If the request is a vague Epic/MVP with no `design.md`, run `skills/brainstorm/SKILL.md` first.
+3. If `docs/tasks/<task-id>/design.md` exists, use it as the primary input and skip already-settled decisions. If the request is a vague Epic/MVP with no `design.md`, run `<bundle>/skills/brainstorm/SKILL.md` first.
 4. **Expansion Discovery Mode:** When asked to plan upgrades on an existing repo, inspect `README.md`, `CHANGELOG.md`, `docs/plans/`, `spec/`, and `tests/` first so plans ground in real architecture and invariants. Never ask questions the codebase already answers.
 
 ## 2. Targeted Gap Interview & Plan Size Guard
 Only ask follow-up questions for unresolved gaps, walking **one question at a time**:
 - Ask one focused question per turn with a **recommended answer** and brief trade-offs when relevant.
 - **Mandatory NFR / Scale Question (Data Lists & UI):** Whenever the task touches data lists, tables, search/filter views, or UI interactions, explicitly establish `Expected Data Scale`, `Performance Budget`, and `Verification Layer` (C-04; fallback when undeclared: local UI `> 1000ms` = `BLOCKER`).
-- **Plan Size Guard (Multi-Plan Splitting):** Split into a task folder (`docs/tasks/<YYYY-MM-DD>-<slug>/` with `TASK.md` from `spec/TASK.template.md`, `contracts.md` from `spec/CONTRACTS.template.md`, and sequential `plans/NN-<slug>.md`) whenever estimated scope exceeds **any** of:
+- **Plan Size Guard (Multi-Plan Splitting):** Split into a task folder (`docs/tasks/<YYYY-MM-DD>-<slug>/` with `TASK.md` from `<bundle>/spec/TASK.template.md`, `contracts.md` from `<bundle>/spec/CONTRACTS.template.md`, and sequential `plans/NN-<slug>.md`) whenever estimated scope exceeds **any** of:
   - `> 15` files, OR
   - `> 10` acceptance criteria, OR
   - `> 2` subsystems, OR

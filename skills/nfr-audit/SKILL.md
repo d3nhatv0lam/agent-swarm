@@ -31,7 +31,7 @@ Inspect modified hot paths and their immediate callers for:
 
 ## 5. Project-Scoped Latency Budget
 - Always judge against the plan's declared `Expected Data Scale` and `Performance Budget` (`## NFR & Performance Budget`, C-04) — never impose arbitrary unrelated thresholds across different app stacks.
-- **Fallback budget (when undeclared):** Local UI interaction latency `> 1000ms` is a **`BLOCKER`**.
+- **Fallback budget (when undeclared):** A measured local UI interaction latency `> 1000ms` reported by `ui-agent` is a **`BLOCKER`**.
 
 ## 6. Reference Metric Menu (Choose by Stack & Context)
 Select only the metrics relevant to the target repository and C-04 budget:

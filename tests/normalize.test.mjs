@@ -23,7 +23,7 @@ test("agy: real run_command payload", () => {
 
 test("agy: real write_file payload gives absolute edit path", () => {
   const ctx = normalize("agy", agy("write_file"));
-  assert.deepEqual(ctx.editPaths, [path.resolve("D:\\Code\\swarm-probe\\probe.txt")]);
+  assert.deepEqual(ctx.editPaths, ["D:\\Code\\swarm-probe\\probe.txt"]);
   assert.deepEqual(ctx.commands, []);
 });
 

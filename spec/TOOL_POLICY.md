@@ -5,7 +5,7 @@ Enforces **Law #1 (Lane Ownership)**, **Law #2 (Tool Scope & Anti-Forgery)**, **
 ## 1. Hook Pass-Through & Activation Semantics (`D2` · `D3` · `E4` · `E8` · `E9` · `E14` · `E15`)
 - **Never Auto-Approve (`D2`):** Hooks never emit an `"allow"` decision. Pass-through produces **empty stdout (`exit 0`)**, deferring to the host's normal permission prompt/sandbox. Top-level hook JSON stdin parse errors fail open so malformed host events never brick the editor; once inside `policy-core`, uninspectable or unsimulatable edits to `.swarm/SHARED_MEMORY.md` and `.swarm/roles.json` **fail closed**.
 - **Always Enforced (24/7, active and idle — including from linked `git worktree` checkouts via `resolveSwarmDir` + `effectiveSwarmRels`):**
-  - **Law #5:** `git push`, `gh pr merge`, `gh release create`, package/container publish, and cloud/infrastructure deploy.
+  - **Law #5:** `git push`, `gh pr merge`, `gh release create`, package/container publish, and cloud/infrastructure deploy (executed-text matching, idle-only `AGENT_SWARM_ALLOW_PUBLISH=1` opt-in, and set-variable deny: see §4).
   - **Hook-Managed Session Registry Protection (`.swarm/.hook-sessions.json`):** `HOOK_MANAGED_STATE_FILES` is read-only for **every** role (including `orchestrator` and unregistered sessions) 24/7 across file tools (`checkHookManagedEdits` via `effectiveSwarmRels`) and shell writes (`shellWritesHookSessions`). `readHookSessions` rejects symlinks, non-regular files, hardlinks (`nlink > 1`), and `realpathSync.native` escapes; `recordAgySubagentSession` writes atomically (`.tmp` + `renameSync`) while rejecting prototype keys (`__proto__`, `constructor`, `prototype`), self-binding (`childId === sessionId || rootSessionId`), and symlink/hardlink targets.
   - **Review Verdict Anti-Forgery (`E9`):** `REVIEW_ROLE_OWNERS` locks `.swarm/reviews/spec.md` and `.swarm/reviews/plan.md` exclusively to `spec-reviewer`, `.swarm/reviews/quality.md` exclusively to `quality-reviewer`, and `.swarm/reviews/ui.md` exclusively to `ui-agent` via native file tools (`effectiveSwarmRels` checks both `repoRoot` and `swarmDir`, resolving symlinks/junctions via `resolveRealPath`). All other paths under `.swarm/reviews/**` and **all shell writes** to `.swarm/reviews/**` (including relative `cd ../..` writes from linked worktrees) are denied for every role, including Orchestrator and unregistered sessions, even while idle (blocking verdict pre-seeding).
   - **Role-Registry Anti-Elevation (`E15`):** Any shell write to `.swarm/roles.json` is denied (across both `repoRoot` and `swarmDir`). File-tool writes to `.swarm/roles.json` are denied (active or idle) if they map the writing session (`sessionId` or `rootSessionId`) to `spec-reviewer`/`quality-reviewer`/`ui-agent`, assign a reviewer role without a caller `sessionId`, set `defaultMainRole` to a reviewer role or non-string, map a `#role:<tag>` session key to a mismatched `role`, grant write permissions or custom `commandAllowlist` to a reviewer role (allowed `owns` are strictly `.swarm/reviews/{spec,plan}.md` for `spec-reviewer`, `.swarm/reviews/quality.md` for `quality-reviewer`, and `.swarm/reviews/ui.md` for `ui-agent`), or combine a reviewer role with any write role on the same session. While `Status: ACTIVE`, registered sessions in `.swarm/roles.json` are non-removable and role-immutable, and `.swarm/roles.json` cannot be emptied or deleted.
@@ -52,3 +52,40 @@ Enforces **Law #1 (Lane Ownership)**, **Law #2 (Tool Scope & Anti-Forgery)**, **
 | **Quote-Aware Shell Write Detection & Read-Only `commandAllowlist`** | **Best-Effort Heuristic (`R1`)** | `stripQuotedStrings` strips `'...'`/`"..."` interiors while preserving double-quoted `$(...)`/backticks (`extractCommandSubstitutions` inspects bodies in `splitShellSegments`); dual POSIX (`backslashEscape: true`) + PowerShell/cmd (`backslashEscape: false`) lexing handles `\"` / `` `" ``; token-anchored `SAFE_DEVNULL`/`SAFE_FD_DUP` (`(?=$|[\s;|&)])`) prevent `$null.swarm/...` / `>&1.txt` spoofing; shared `PWSH_ENCODED_FLAG_RE` decodes `-EncodedCommand`/`-ec`/`-en...` + `:value` colon syntax; `INLINE_CODE_WRITE_OP` blocks `.NET`/Node/Python inline write APIs; `inspectShellSwarmWrites` tracks `cd`/`pushd`/`Set-Location` across `repoRoot` and `swarmDir`. Cannot parse arbitrary Turing-complete shell programs. |
 | **Antigravity `/swarm` Worker Turns & Tier 2 Generic `AGENTS.md`** | **Advisory + Manual CLI Gates + Post-Hoc Audit** | Antigravity fires plugin hooks on the Coordinator and `invoke_subagent` workers, **not** inside `/swarm` worker turns (`Q-A2`); Tier 2 Generic installs no hooks (`E1`/`E11`). Use `check-plan.mjs`, `run-locked.mjs`, and `check-close.mjs` plus Phase-4 `git diff <baseCommit>` audit. |
 | **Orchestrator Phase-4 `git diff <baseCommit>`, `check-close` & Proof Re-Run** | **Final Deterministic Gate** | Catches any heuristic shell write, out-of-lane touch, stale/unreviewed edit, or weakened test assertion before human review. |
+
+## 4. Text-Matching Guards, Publish Opt-In & Residual Risks
+
+Applies identically across Antigravity (`hook-agy.mjs`), Claude Code (`hook-claude.mjs`), and Codex CLI (`hook-codex.mjs`).
+
+### Executed-Text Matching (`executedText`)
+Only **Law #5** patterns (`git push`, `gh pr merge`, `gh release create`, package publish, infra deploy) and the **installer / self-update / package-runner block** (`INSTALLER_TEXT_RE`, `self-update.mjs`, and `npx github:d3nhatv0lam/agent-swarm` modes) match against `executedText(command)` (`parsed ? text : command`). All other guards (lanes write-path guards, `SWARM_RULES`, heavy patterns, `commandAllowlist`, `shellWritesProtected`) keep their existing inputs.
+
+- **Data-only positions where quoted literals are stripped (replaced with `''`, after `stripLeadingEnv` / `unwrapRunLocked`):**
+  1. The `-m` / `--message` value for `git commit` and `git tag`.
+  2. Every argument of `echo`, `printf`, `grep`, `egrep`, `fgrep`, and `rg`.
+  3. The body of a heredoc whose delimiter is quoted (`<<'EOF'`, `<<"EOF"`, `<<-'EOF'`) and whose command base is `cat` or `tee` (the `<<'EOF'` operator and closing delimiter line stay in `text`).
+  4. The Claude Code commit/PR form: when the **whole** value of `git commit|tag -m/--message` or `gh pr create|edit --title/--body` is exactly `"$(cat <<'DELIM'` … `DELIM` … `)"` — quoted delimiter, `cat` only, single heredoc with no other arguments, and no pipe, redirect, or other command inside the substitution. The body ends at the **first** line exactly equal to `DELIM` (leading tabs allowed only for `<<-`), and only whitespace/newlines may appear between that line and `)"`.
+- **Always inspected raw (never stripped):**
+  - Leading env assignments removed by `stripLeadingEnv`.
+  - Any `$(…)` or backtick substitution inside a stripped double-quoted literal (appended after the command, one per line).
+  - Outside the Claude Code commit/PR form: piped-out segments (`… | x`), segments containing `<<<` / `<(` / `>(`, `printf -v`, and anything inside `$(…)`, backticks, or `<(…)` (captured output can be executed).
+  - Every other command/position, including `<shell> -c`, `eval`, `source` / `.`, `node -e|-p|-r|--import`, `python|perl|ruby -c|-e`, `NODE_OPTIONS=…`, `xargs`, `find -exec`, `env`/`sudo`/`nohup`/`timeout`/`nice`/`command`/`exec` wrappers, and unquoted-delimiter heredocs.
+- **Fail-closed fallback (`parsed: false`):** Function definitions (`name() {`, `function name`), `alias` definitions (shadowing), shell comments (a word starting with `#`), ANSI-C / locale quoting (`$'...'` and `$"..."`), an unquoted `<<` or word-start `#` inside a `$( )` or backtick body (except the pinned Claude Code commit/PR heredoc form), unbalanced quotes, unterminated heredocs, or inputs exceeding the unwrap depth cap return `parsed: false`, falling back to raw-text inspection.
+
+### Human `AGENT_SWARM_ALLOW_PUBLISH=1` Opt-In (Idle Only)
+- `loadState` (`scripts/lib/state.mjs`) sets `publishOptIn: env.AGENT_SWARM_ALLOW_PUBLISH === "1"` (`false` when unset or any other value). No other guard reads this variable.
+- When `.swarm/SHARED_MEMORY.md` is **not** `ACTIVE` and `state.publishOptIn` is `true`, Law #5 denials are skipped so the human can launch the harness with `AGENT_SWARM_ALLOW_PUBLISH=1` to run publish commands directly.
+- While `Status: ACTIVE` (including a paused run), Law #5 is **always** enforced and the opt-in is never honored.
+- Every Law #5 deny message ends with:
+  ` (human: launch the harness with AGENT_SWARM_ALLOW_PUBLISH=1 outside an ACTIVE run to allow)`
+
+### Best-Effort Agent Set-Variable Deny
+- Regardless of run state or `publishOptIn`, if `executedText(command).text` (raw command when `parsed: false`), after removing every `'`, `"` and `\` (including a leading `$` before `'`, `"`, or `\`), matches `PUBLISH_OPT_IN_SET_RE` (also catching `+=` prefix assignments and PowerShell `env:` forms such as `${env:VAR}` and `Set-Item env:VAR`), the command is denied with:
+  `[Law #5] Agents may not set AGENT_SWARM_ALLOW_PUBLISH; only the human launches the harness with it.`
+- **Known gaps:**
+  - Unquoted data such as `grep -n AGENT_SWARM_ALLOW_PUBLISH=1 README.md` is denied.
+  - Shell default-assignment syntax `${AGENT_SWARM_ALLOW_PUBLISH=1}` is not caught.
+
+### Residual Risks
+- **Harness settings edits for a later session (ADR-14):** The environment opt-in is a human convenience, not a hard boundary against an agent editing harness settings files to inject `AGENT_SWARM_ALLOW_PUBLISH=1` into a future session.
+- **Two-step script writes:** Writing a command via `echo`/`printf`/quoted heredoc into a script file and executing that script later bypasses single-command executed-text matching — the same risk class as a native file-write tool.

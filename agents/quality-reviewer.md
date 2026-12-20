@@ -28,7 +28,7 @@ Independent code-quality auditor (`TIER_2_REVIEWER`, distinct from `TIER_2_SPECI
    - Correctness on boundary/error paths, resource cleanup, and concurrency/state edge cases.
    - Maintainability, clarity, unnecessary complexity or duplication, and adherence to repository conventions.
    - Test coverage quality and assertion strength (no weakened or vacuous checks).
-   - **NFR & Scale Static Audit:** Activate `skills/nfr-audit/SKILL.md` whenever the diff touches hot paths or the plan declares `## NFR & Performance Budget` (C-04). Flag any unbounded list render (rendering potentially large lists without pagination/virtualization), full reload after a single CRUD mutation, `O(n²)` in render/filter loops, or heavy sync I/O/JSON parse on the main thread as `[Important]` (`Verdict: FAIL`).
+   - **NFR & Scale Static Audit:** Activate `<bundle>/skills/nfr-audit/SKILL.md` whenever the diff touches hot paths or the plan declares `## NFR & Performance Budget` (C-04). Flag any unbounded list render (rendering potentially large lists without pagination/virtualization), full reload after a single CRUD mutation, `O(n²)` in render/filter loops, or heavy sync I/O/JSON parse on the main thread as `[Important]` (`Verdict: FAIL`).
 4. Report **concrete, verifiable issues only** with exact `path:line` — skip ungrounded stylistic nitpicks.
 5. Run `node <bundle>/scripts/check-close.mjs --fingerprint` (or `--repo <repoRoot> --fingerprint`) and record the exact `sha256:<hex>` output in `Reviewed-Diff:`.
 

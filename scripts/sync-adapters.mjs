@@ -231,11 +231,19 @@ export function rewriteBundleScriptRefs(raw, outDir, bundleRoot = BUNDLE_ROOT, {
     )
     .replace(/<bundle>\/spec\/([\w.-]+)\b/g, (_m, file) =>
       bundlePathFor(outDir, `spec/${file}`, bundleRoot, { preferAbsolute })
+    )
+    .replace(/<bundle>\/skills\/([\w.-]+)\/SKILL\.md\b/g, (_m, skill) =>
+      bundlePathFor(outDir, `skills/${skill}/SKILL.md`, bundleRoot, { preferAbsolute })
     );
   return rewritten.endsWith("\n") ? rewritten : `${rewritten}\n`;
 }
 
-export function renderGenericAgentsBlock(outDir, bundleRoot = BUNDLE_ROOT, agents = [], { preferAbsolute = false } = {}) {
+export function renderGenericAgentsBlock(
+  outDir,
+  bundleRoot = BUNDLE_ROOT,
+  agents = [],
+  { preferAbsolute = false, skills = EXPORTED_SKILLS } = {}
+) {
   const tplPath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot, { preferAbsolute });
   const detectCmd = hookCommandFor(outDir, "detect-presets.mjs", bundleRoot, { preferAbsolute });
   const checkPlanCmd = hookCommandFor(outDir, "check-plan.mjs", bundleRoot, { preferAbsolute });
@@ -244,7 +252,7 @@ export function renderGenericAgentsBlock(outDir, bundleRoot = BUNDLE_ROOT, agent
   const roleList = agents.length
     ? agents.map((a) => `\`${a.name}\``).join(", ")
     : "`orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `security-agent`, `ui-agent`, `fast-executor`, `spec-reviewer`, `quality-reviewer`";
-  const skillList = EXPORTED_SKILLS.map((name) => `\`.agent-swarm/${name}.md\``).join(", ");
+  const skillList = skills.map((name) => `\`.agent-swarm/${name}.md\``).join(", ");
 
   return [
     "## Agent Swarm (Generic / Tier-2 Best-Effort)",
@@ -272,17 +280,17 @@ export function renderGenericAgentsBlock(outDir, bundleRoot = BUNDLE_ROOT, agent
   ].join("\n");
 }
 
-function exportSkills(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute = false } = {}) {
+function exportSkills(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute = false, flat = false } = {}) {
   const skillsOut = path.join(outDir, ...relSkillsDir.split("/"));
   let skillFile = null;
   const skillFiles = [];
   for (const name of EXPORTED_SKILLS) {
     const skillSrc = path.join(bundleRoot, "skills", name, "SKILL.md");
     if (!fs.existsSync(skillSrc)) {
-      warn(`[agent-swarm] Warning: ${name} skill not found at "${toPosix(skillSrc)}"; skipping ${relSkillsDir}/${name} export.`);
+      warn(`[agent-swarm] Warning: ${name} skill not found at "${toPosix(skillSrc)}"; skipping ${relSkillsDir}/${flat ? `${name}.md` : name} export.`);
       continue;
     }
-    const destFile = path.join(skillsOut, name, "SKILL.md");
+    const destFile = flat ? path.join(skillsOut, `${name}.md`) : path.join(skillsOut, name, "SKILL.md");
     fs.mkdirSync(path.dirname(destFile), { recursive: true });
     fs.writeFileSync(
       destFile,
@@ -324,7 +332,12 @@ export function exportAdapters({
     for (const agent of agents) {
       const claudeModel = resolveHarnessModel(modelsCfg, swarmCfg, agent, "claude", { onWarn: warn }) || "sonnet";
       const mappedTools = [...new Set(agent.tools.flatMap((t) => CLAUDE_TOOL_MAP[t] ?? []))];
-      const body = agent.body.replace(/\binvoke_subagent\b/g, "Agent");
+      const body = rewriteBundleScriptRefs(
+        agent.body.replace(/\binvoke_subagent\b/g, "Agent"),
+        outDir,
+        bundleRoot,
+        { preferAbsolute }
+      ).replace(/\n$/, "");
       const lines = ["---", `name: ${agent.name}`, `description: ${JSON.stringify(agent.description)}`, `model: ${claudeModel}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
       fs.writeFileSync(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), "utf8");
     }
@@ -348,13 +361,14 @@ export function exportAdapters({
     for (const agent of agents) {
       const codex = resolveHarnessModel(modelsCfg, swarmCfg, agent, "codex", { onWarn: warn });
       const safeName = agent.name.replace(/-/g, "_");
+      const body = rewriteBundleScriptRefs(agent.body, outDir, bundleRoot, { preferAbsolute }).replace(/\n$/, "");
       const lines = [
         `name = ${JSON.stringify(safeName)}`,
         `description = ${JSON.stringify(agent.description)}`,
         ...(codex.model ? [`model = ${JSON.stringify(codex.model)}`] : []),
         `model_reasoning_effort = ${JSON.stringify(codex.effort)}`,
         ...(agent.readOnly ? [`sandbox_mode = "read-only"`] : []),
-        `developer_instructions = ${formatTomlMultiline(agent.body)}`,
+        `developer_instructions = ${formatTomlMultiline(body)}`,
         ""
       ];
       fs.writeFileSync(path.join(destDir, `${safeName}.toml`), lines.join("\n"), "utf8");
@@ -384,10 +398,8 @@ export function exportAdapters({
   if (target === "generic") {
     const agentsMdPath = path.join(outDir, "AGENTS.md");
     const existingAgentsMd = fs.existsSync(agentsMdPath) ? fs.readFileSync(agentsMdPath, "utf8") : null;
-    const mergedAgentsMd = mergeMarkedBlock(
-      existingAgentsMd,
-      renderGenericAgentsBlock(outDir, bundleRoot, agents, { preferAbsolute })
-    );
+    // Validate existing markers before writing anything under .agent-swarm
+    mergeMarkedBlock(existingAgentsMd, "");
 
     const genericRoot = path.join(outDir, ".agent-swarm");
     const rolesDir = path.join(genericRoot, "roles");
@@ -404,25 +416,15 @@ export function exportAdapters({
       );
     }
 
-    let planIntakeFile = null;
-    const skillFiles = [];
-    for (const name of EXPORTED_SKILLS) {
-      const skillSrc = path.join(bundleRoot, "skills", name, "SKILL.md");
-      if (!fs.existsSync(skillSrc)) {
-        warn(`[agent-swarm] Warning: ${name} skill not found at "${toPosix(skillSrc)}"; skipping .agent-swarm/${name}.md export.`);
-        continue;
-      }
-      const destFile = path.join(genericRoot, `${name}.md`);
-      fs.writeFileSync(
-        destFile,
-        renderSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute }),
-        "utf8"
-      );
-      skillFiles.push(destFile);
-      if (name === "plan-intake") {
-        planIntakeFile = destFile;
-      }
-    }
+    const { skillFile: planIntakeFile, skillFiles } = exportSkills(outDir, bundleRoot, ".agent-swarm", warn, {
+      preferAbsolute,
+      flat: true
+    });
+    const writtenSkills = skillFiles.map((f) => path.basename(f, ".md"));
+    const mergedAgentsMd = mergeMarkedBlock(
+      existingAgentsMd,
+      renderGenericAgentsBlock(outDir, bundleRoot, agents, { preferAbsolute, skills: writtenSkills })
+    );
 
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(agentsMdPath, mergedAgentsMd, "utf8");
