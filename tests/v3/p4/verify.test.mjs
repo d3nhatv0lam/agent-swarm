@@ -8,7 +8,7 @@ import { abort as runAbort } from "../../../scripts/lib/cmd/abort.mjs";
 import { contentFp } from "../../../scripts/lib/git.mjs";
 import { loadModels } from "../../../scripts/lib/models.mjs";
 import { readRun, resolveRun, writeRun } from "../../../scripts/lib/run.mjs";
-import { isPidAlive } from "../../../scripts/run-locked.mjs";
+import { isPidAlive } from "../../../scripts/lib/lock.mjs";
 import {
   REPO_ROOT,
   SWARM_CLI,

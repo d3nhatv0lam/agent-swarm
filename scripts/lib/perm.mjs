@@ -1,6 +1,5 @@
 import path from "node:path";
-import { globToRegExp, matchesAny, relativeTo, toPosix } from "./glob.mjs";
-import { resolveRealPath } from "./lanes.mjs";
+import { globToRegExp, matchesAny, relativeTo, resolveRealPath, toPosix } from "./glob.mjs";
 import { normalizeRoleName } from "./normalize.mjs";
 
 export const ROLE_TO_REVIEW_KIND = Object.freeze({

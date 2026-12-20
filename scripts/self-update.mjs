@@ -11,16 +11,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { relativeTo } from "./lib/glob.mjs";
-import { resolveRealPath } from "./lib/lanes.mjs";
-import { ACTIVE_LINE } from "./lib/state.mjs";
+import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 
 export const BUNDLE_ITEMS = Object.freeze([
   "plugin.json",
   "hooks.json",
   "models.json",
   "agents",
-  "presets",
   "rules",
   "scripts",
   "spec",
@@ -220,15 +217,13 @@ function inspectBundleTree(entryPath, repoReal, visitedDirs) {
 }
 
 function checkNotActive(repoReal) {
-  const memoryPath = path.join(repoReal, ".swarm", "SHARED_MEMORY.md");
+  const currentDir = path.join(repoReal, ".swarm", "current");
   try {
-    const memory = fs.readFileSync(memoryPath, "utf8");
-    if (ACTIVE_LINE.test(memory)) {
-      return "Cannot run self-update while .swarm/SHARED_MEMORY.md has Status: ACTIVE; close the swarm run first.";
-    }
+    fs.lstatSync(currentDir);
+    return "Cannot run self-update while .swarm/current exists; close or abort the active swarm run first.";
   } catch (err) {
     if (err?.code !== "ENOENT") {
-      return `Cannot inspect .swarm/SHARED_MEMORY.md: ${err.code ?? err.message}`;
+      return `Cannot inspect .swarm/current: ${err.code ?? err.message}`;
     }
   }
   return null;

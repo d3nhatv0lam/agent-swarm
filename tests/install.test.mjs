@@ -7,7 +7,6 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import {
-  applyModelProfile,
   BUNDLE_SOURCE_ROOT,
   cleanLooseSkills,
   detectInstalledHarnesses,
@@ -16,13 +15,11 @@ import {
   installBundle,
   LOCAL_HARNESSES,
   LOOSE_SKILL_NAMES,
-  MODEL_PROFILES,
   parseHarnessList,
   runInstallCli,
   runInteractiveWizard
 } from "../scripts/install.mjs";
 import { BUNDLE_ITEMS } from "../scripts/self-update.mjs";
-import { describeReviewerSpecialistCollision } from "../scripts/sync-adapters.mjs";
 import { toPosix } from "../scripts/lib/glob.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -52,10 +49,9 @@ function makeSourceRepo(t, { status = null, withGit = false } = {}) {
   for (const item of BUNDLE_ITEMS) {
     fs.cpSync(path.join(repoRoot, item), path.join(root, item), { recursive: true });
   }
-  if (status !== null) {
+  if (status === "ACTIVE") {
     writeTree(root, {
-      ".swarm/SHARED_MEMORY.md": `- **Status:** \`${status}\`\n`,
-      ".swarm/roles.json": "{}"
+      ".swarm/current/run.json": "{}\n"
     });
   }
   if (withGit) {
@@ -110,9 +106,8 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
   assert.equal(BUNDLE_SOURCE_ROOT, path.resolve(repoRoot));
   assert.deepEqual(LOCAL_HARNESSES, ["agy", "claude", "codex", "generic"]);
   assert.deepEqual(GLOBAL_HARNESSES, ["agy", "claude", "codex"]);
-  assert.deepEqual(MODEL_PROFILES, ["balanced", "quota-saver", "max-frontier"]);
   assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
-  for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, MODEL_PROFILES, LOOSE_SKILL_NAMES]) {
+  for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, LOOSE_SKILL_NAMES]) {
     assert.equal(Object.isFrozen(c), true);
   }
 
@@ -160,7 +155,7 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
   );
 });
 
-test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + max-frontier + cleanLoose) and clean cancel (aborted: true)", async (t) => {
+test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + cleanLoose) and clean cancel (aborted: true)", async (t) => {
   const srcRepo = makeSourceRepo(t);
   const emptyHome = realTempDir(t, "swarm-wiz-home-");
   const projDir = realTempDir(t, "swarm-wiz-proj-");
@@ -191,7 +186,6 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + max-fro
         aborted: false,
         target: "local",
         harnesses: ["claude", "codex"],
-        profile: "max-frontier",
         cleanLoose: true
       };
     }
@@ -207,13 +201,13 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + max-fro
 
   const dest = path.join(projDir, ".agents", "plugins", "agent-swarm");
   const meta = JSON.parse(fs.readFileSync(path.join(dest, ".installed-meta.json"), "utf8"));
-  assert.equal(meta.profile, "max-frontier");
+  assert.equal("profile" in meta, false);
   assert.deepEqual(meta.harnesses, ["claude", "codex"]);
 
   const codeMd = fs.readFileSync(path.join(projDir, ".claude", "agents", "code-agent.md"), "utf8");
   const codeToml = fs.readFileSync(path.join(projDir, ".codex", "agents", "code_agent.toml"), "utf8");
-  assert.match(codeMd, /^model: opus$/m);
-  assert.match(codeToml, /^model_reasoning_effort = "high"$/m);
+  assert.doesNotMatch(codeMd, /^model:/m);
+  assert.doesNotMatch(codeToml, /^model(?:_reasoning_effort)? =/m);
 
   assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "agent-swarm")), false);
   assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "custom-user", "SKILL.md")), true);
@@ -258,7 +252,7 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + max-fro
       homeDir: emptyHome,
       wizardRunner: async () => {
         bothCalls++;
-        return { aborted: false, target: "local", harnesses: ["claude"], profile: "balanced", cleanLoose: false };
+        return { aborted: false, target: "local", harnesses: ["claude"], cleanLoose: false };
       }
     }
   );
@@ -272,7 +266,7 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + max-fro
   fakeStdin.setRawMode = () => fakeStdin;
   let wizStdout = "";
   const wizPromise = runInteractiveWizard(
-    { target: "local", harnesses: ["claude"], profile: "balanced", cleanLoose: false },
+    { target: "local", harnesses: ["claude"], cleanLoose: false },
     {
       stdin: fakeStdin,
       stdout: { write: (s) => { wizStdout += String(s); } },
@@ -394,86 +388,29 @@ test("TC-03: Global (-g) Antigravity vs Vendor-Neutral Global (-g --harness clau
   assert.deepEqual(fs.readdirSync(cwdProj), []);
 });
 
-test("TC-04: applyModelProfile and --profile (balanced|quota-saver|max-frontier) update dest models, meta, and exported agents while keeping source untouched", async (t) => {
-  // 1) Pure transform + collision freedom
-  const inputSnapshot = JSON.stringify(canonicalModels);
-  const bal = applyModelProfile(canonicalModels, "balanced");
-  assert.deepEqual(bal, canonicalModels);
-  assert.notEqual(bal, canonicalModels);
-  assert.notEqual(bal.tiers, canonicalModels.tiers);
-
-  const qs = applyModelProfile(canonicalModels, "quota-saver");
-  assert.equal(qs.tiers.TIER_2_SPECIALIST.agy.subagentModel, "flash");
-  assert.equal(qs.tiers.TIER_2_SPECIALIST.claude, "haiku");
-  assert.equal(qs.tiers.TIER_2_SPECIALIST.codex.effort, "low");
-  assert.equal(qs.tiers.TIER_2_REVIEWER.agy.subagentModel, "inherit");
-  assert.equal(qs.tiers.TIER_2_REVIEWER.claude, "sonnet");
-  assert.equal(qs.tiers.TIER_2_REVIEWER.codex.effort, "medium");
-  assert.equal(qs.tiers.TIER_3_FAST_CHEAP.agy.subagentModel, "flash");
-  assert.equal(qs.tiers.TIER_3_FAST_CHEAP.claude, "haiku");
-  assert.equal(qs.tiers.TIER_3_FAST_CHEAP.codex.effort, "low");
-  assert.equal(describeReviewerSpecialistCollision(qs.tiers.TIER_2_REVIEWER.agy, qs.tiers.TIER_2_SPECIALIST.agy, "agy"), null);
-
-  const mf = applyModelProfile(canonicalModels, "max-frontier");
-  assert.equal(mf.tiers.TIER_1_FRONTIER.agy.subagentModel, "pro");
-  assert.equal(mf.tiers.TIER_1_FRONTIER.claude, "opus");
-  assert.equal(mf.tiers.TIER_1_FRONTIER.codex.effort, "high");
-  assert.equal(mf.tiers.TIER_2_SPECIALIST.agy.subagentModel, "pro");
-  assert.equal(mf.tiers.TIER_2_SPECIALIST.claude, "opus");
-  assert.equal(mf.tiers.TIER_2_SPECIALIST.codex.effort, "high");
-  assert.equal(mf.tiers.TIER_2_REVIEWER.agy.subagentModel, "inherit");
-  assert.equal(mf.tiers.TIER_2_REVIEWER.claude, "opus");
-  assert.equal(mf.tiers.TIER_2_REVIEWER.codex.effort, "high");
-  assert.equal(mf.tiers.TIER_3_FAST_CHEAP.agy.subagentModel, "flash");
-  assert.equal(mf.tiers.TIER_3_FAST_CHEAP.claude, "sonnet");
-  assert.equal(mf.tiers.TIER_3_FAST_CHEAP.codex.effort, "medium");
-  assert.equal(describeReviewerSpecialistCollision(mf.tiers.TIER_2_REVIEWER.agy, mf.tiers.TIER_2_SPECIALIST.agy, "agy"), null);
-
-  assert.equal(JSON.stringify(canonicalModels), inputSnapshot);
-  assert.throws(() => applyModelProfile(canonicalModels, "unknown-profile"), /profile/i);
-
-  // 2) End-to-end installer runs for all 3 profiles
+test("TC-04: install copies canonical models.json untouched and exports agents without static models", async (t) => {
   const srcRepo = makeSourceRepo(t);
   const srcModelsRaw = fs.readFileSync(path.join(srcRepo, "models.json"), "utf8");
   const emptyHome = realTempDir(t, "swarm-tc04-home-");
+  const proj = realTempDir(t, "swarm-tc04-proj-");
 
-  const expectations = [
-    ["balanced", { codeMd: "sonnet", revMd: "opus", execMd: "haiku", codeToml: "medium", revToml: "high", execToml: "low" }],
-    ["quota-saver", { codeMd: "haiku", revMd: "sonnet", execMd: "haiku", codeToml: "low", revToml: "medium", execToml: "low" }],
-    ["max-frontier", { codeMd: "opus", revMd: "opus", execMd: "sonnet", codeToml: "high", revToml: "high", execToml: "medium" }]
-  ];
+  const res = await captureInstallCli(
+    ["--local", "--harness", "claude,codex", "-y", "--source", srcRepo, "--project", proj, "--json"],
+    { homeDir: emptyHome }
+  );
+  assert.equal(res.status, 0, res.stderr);
+  const out = JSON.parse(res.stdout);
 
-  for (const [profile, exp] of expectations) {
-    const proj = realTempDir(t, `swarm-tc04-${profile}-`);
-    const res = await captureInstallCli(
-      ["--local", "--harness", "claude,codex", "--profile", profile, "-y", "--source", srcRepo, "--project", proj, "--json"],
-      { homeDir: emptyHome }
-    );
-    assert.equal(res.status, 0, `${profile}: ${res.stderr}`);
-    const out = JSON.parse(res.stdout);
-    assert.equal(out.profile, profile);
+  const installedModels = JSON.parse(fs.readFileSync(path.join(out.dest, "models.json"), "utf8"));
+  assert.deepEqual(installedModels, canonicalModels);
 
-    const installedModels = JSON.parse(fs.readFileSync(path.join(out.dest, "models.json"), "utf8"));
-    assert.deepEqual(installedModels, applyModelProfile(canonicalModels, profile));
-    assert.equal(
-      describeReviewerSpecialistCollision(installedModels.tiers.TIER_2_REVIEWER.agy, installedModels.tiers.TIER_2_SPECIALIST.agy, "agy"),
-      null
-    );
+  const meta = JSON.parse(fs.readFileSync(path.join(out.dest, ".installed-meta.json"), "utf8"));
+  assert.equal("profile" in meta, false);
+  assert.deepEqual(meta.harnesses, ["claude", "codex"]);
 
-    const meta = JSON.parse(fs.readFileSync(path.join(out.dest, ".installed-meta.json"), "utf8"));
-    assert.equal(meta.profile, profile);
-    assert.deepEqual(meta.harnesses, ["claude", "codex"]);
-
-    assert.match(fs.readFileSync(path.join(proj, ".claude", "agents", "code-agent.md"), "utf8"), new RegExp(`^model: ${exp.codeMd}$`, "m"));
-    assert.match(fs.readFileSync(path.join(proj, ".claude", "agents", "spec-reviewer.md"), "utf8"), new RegExp(`^model: ${exp.revMd}$`, "m"));
-    assert.match(fs.readFileSync(path.join(proj, ".claude", "agents", "fast-executor.md"), "utf8"), new RegExp(`^model: ${exp.execMd}$`, "m"));
-
-    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "code_agent.toml"), "utf8"), new RegExp(`^model_reasoning_effort = "${exp.codeToml}"$`, "m"));
-    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "spec_reviewer.toml"), "utf8"), new RegExp(`^model_reasoning_effort = "${exp.revToml}"$`, "m"));
-    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "fast_executor.toml"), "utf8"), new RegExp(`^model_reasoning_effort = "${exp.execToml}"$`, "m"));
-    assert.match(fs.readFileSync(path.join(proj, ".codex", "agents", "security_agent.toml"), "utf8"), /^model_reasoning_effort = "high"$/m);
-  }
-
+  assert.doesNotMatch(fs.readFileSync(path.join(proj, ".claude", "agents", "code-agent.md"), "utf8"), /^model:/m);
+  assert.doesNotMatch(fs.readFileSync(path.join(proj, ".codex", "agents", "code_agent.toml"), "utf8"), /^model(?:_reasoning_effort)? =/m);
+  assert.equal(fs.existsSync(path.join(proj, ".claude", "agents", "fast-executor.md")), false);
   assert.equal(fs.readFileSync(path.join(srcRepo, "models.json"), "utf8"), srcModelsRaw);
 });
 
@@ -504,7 +441,7 @@ test("TC-05: Local safety guards refuse projectRoot === homeDir and Status: ACTI
   // 2) Active swarm in projectRoot -> exit 2 with zero mutations
   const activeProj = realTempDir(t, "swarm-tc05-actproj-");
   writeTree(activeProj, {
-    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/current/run.json": "{}\n",
     ".agents/plugins/agent-swarm/sentinel.txt": "keep",
     ".gitignore": "dist/\n"
   });
@@ -514,7 +451,7 @@ test("TC-05: Local safety guards refuse projectRoot === homeDir and Status: ACTI
   );
   assert.equal(actProjRes.status, 2);
   assert.equal(JSON.parse(actProjRes.stdout).ok, false);
-  assert.match(JSON.parse(actProjRes.stdout).error, /ACTIVE/);
+  assert.match(JSON.parse(actProjRes.stdout).error, /\.swarm\/current|active/i);
   assert.equal(fs.readFileSync(path.join(activeProj, ".agents", "plugins", "agent-swarm", "sentinel.txt"), "utf8"), "keep");
   assert.equal(fs.readFileSync(path.join(activeProj, ".gitignore"), "utf8"), "dist/\n");
   assert.equal(fs.existsSync(path.join(activeProj, ".claude")), false);
@@ -529,7 +466,7 @@ test("TC-05: Local safety guards refuse projectRoot === homeDir and Status: ACTI
     { homeDir: fakeHome }
   );
   assert.equal(actSrcLocal.status, 2);
-  assert.match(JSON.parse(actSrcLocal.stdout).error, /ACTIVE/);
+  assert.match(JSON.parse(actSrcLocal.stdout).error, /\.swarm\/current|active/i);
   assert.equal(fs.readFileSync(path.join(cleanProj, ".agents", "plugins", "agent-swarm", "sentinel.txt"), "utf8"), "keep");
   assert.equal(fs.existsSync(path.join(cleanProj, ".claude")), false);
 
@@ -538,7 +475,7 @@ test("TC-05: Local safety guards refuse projectRoot === homeDir and Status: ACTI
     { homeDir: fakeHome }
   );
   assert.equal(actSrcGlobal.status, 2);
-  assert.match(JSON.parse(actSrcGlobal.stdout).error, /ACTIVE/);
+  assert.match(JSON.parse(actSrcGlobal.stdout).error, /\.swarm\/current|active/i);
   assert.deepEqual(fs.readdirSync(fakeHome), []);
 });
 
@@ -839,7 +776,7 @@ test("TC-08: parseHarnessList, CLI flag validation (exit 1), --help (exit 0), an
     assert.equal(helpRes.status, 0);
     assert.match(helpRes.stdout, /--global/);
     assert.match(helpRes.stdout, /--harness/);
-    assert.match(helpRes.stdout, /--profile/);
+    assert.doesNotMatch(helpRes.stdout, /--profile/);
     assert.match(helpRes.stdout, /--clean-loose-skills/);
   }
 

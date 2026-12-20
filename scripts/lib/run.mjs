@@ -1,10 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { isPidAlive } from "../run-locked.mjs";
 import { MAX_FILE_BYTES, SwarmError, fail, formatUtcStamp } from "./cmd/common.mjs";
 import { git } from "./git.mjs";
-import { withRunLock } from "./lock.mjs";
+import { isPidAlive, withRunLock } from "./lock.mjs";
 import { loadSchemas, validate } from "./schema.mjs";
 
 export const PROTECTED_STATE_FILES = Object.freeze([

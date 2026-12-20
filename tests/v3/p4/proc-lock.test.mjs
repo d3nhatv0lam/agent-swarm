@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SwarmError } from "../../../scripts/lib/cmd/common.mjs";
-import { isPidAlive } from "../../../scripts/run-locked.mjs";
+import { isPidAlive } from "../../../scripts/lib/lock.mjs";
 import { REPO_ROOT, listFilesRecursive, makeTempDir } from "../helpers.mjs";
 
 const PROC_MOD = "../../../scripts/lib/proc.mjs";

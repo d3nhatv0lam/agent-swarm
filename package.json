@@ -14,7 +14,6 @@
     "hooks.json",
     "models.json",
     "agents",
-    "presets",
     "rules",
     "scripts",
     "spec",

@@ -30,11 +30,10 @@ function makeBundleRepo(t, { withGit = false, dirty = false, status = null, muta
   writeTree(root, {
     "plugin.json": JSON.stringify({ name: "agent-swarm", version: "2.1.0" }, null, 2),
     "hooks.json": JSON.stringify({ "swarm-tool-governance": { enabled: true } }, null, 2),
-    "models.json": JSON.stringify({ tiers: {} }, null, 2),
-    "agents/code-agent.md": "---\nname: code-agent\ntier: TIER_2_SPECIALIST\n---\n# Code\n",
-    "presets/node.json": JSON.stringify({ name: "node", serialize: true }),
+    "models.json": JSON.stringify({ schema: "d3n-swarm/models@1" }, null, 2),
+    "agents/code-agent.md": "---\nname: code-agent\n---\n# Code\n",
     "rules/AGENTS.md": "# Rules\n",
-    "scripts/check-plan.mjs": "export const ok = true;\n",
+    "scripts/swarm.mjs": "export const ok = true;\n",
     "spec/SWARM_SPEC.md": "# Spec\n",
     "skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: demo\n---\n",
     ".gitignore": ".swarm/\n.agents/plugins/agent-swarm/\n",
@@ -43,10 +42,9 @@ function makeBundleRepo(t, { withGit = false, dirty = false, status = null, muta
     "docs/plans/demo.md": "# excluded from bundle\n",
     "README.md": "# excluded from bundle\n"
   });
-  if (status !== null) {
+  if (status === "ACTIVE") {
     writeTree(root, {
-      ".swarm/SHARED_MEMORY.md": `- **Status:** \`${status}\`\n`,
-      ".swarm/roles.json": "{}"
+      ".swarm/current/run.json": "{}\n"
     });
   }
   if (typeof mutate === "function") {
@@ -105,15 +103,14 @@ function assertSentinelUntouched(dest, parent) {
   );
 }
 
-test("TC-04: BUNDLE_ITEMS and promoteBundle / CLI --dest --skip-tests --json copy strictly 9 items + .installed-meta.json, record git provenance, and replace cleanly", (t) => {
-  assert.equal(BUNDLE_ITEMS.length, 9);
+test("TC-04: BUNDLE_ITEMS and promoteBundle / CLI --dest --skip-tests --json copy strictly 8 items + .installed-meta.json, record git provenance, and replace cleanly", (t) => {
+  assert.equal(BUNDLE_ITEMS.length, 8);
   assert.equal(Object.isFrozen(BUNDLE_ITEMS), true);
   assert.deepEqual(BUNDLE_ITEMS, [
     "plugin.json",
     "hooks.json",
     "models.json",
     "agents",
-    "presets",
     "rules",
     "scripts",
     "spec",
@@ -137,7 +134,7 @@ test("TC-04: BUNDLE_ITEMS and promoteBundle / CLI --dest --skip-tests --json cop
   assert.match(json.gitCommit, /^[0-9a-f]{40}$/);
   assert.equal(json.gitDirty, false);
   assert.equal(json.testsRan, false);
-  assert.equal(json.items.length, 9);
+  assert.equal(json.items.length, 8);
   assert.deepEqual(json.items, [...BUNDLE_ITEMS]);
   assert.equal(json.error, null);
 
@@ -242,7 +239,7 @@ test("TC-06: self-update.mjs exits 2 without mutating dest on ACTIVE swarm, dest
   assert.equal(activeSub.status, 2);
   const activeJson = JSON.parse(activeSub.stdout);
   assert.equal(activeJson.ok, false);
-  assert.match(activeJson.error, /ACTIVE/);
+  assert.match(activeJson.error, /\.swarm\/current|active/i);
   assertSentinelUntouched(dActive, pActive);
 
   // 2) Destination boundary violations (Gate 1): repoRoot, ancestor of repoRoot, <repoRoot>/scripts, custom inside repoRoot
@@ -354,6 +351,7 @@ test("TC-06: self-update.mjs exits 2 without mutating dest on ACTIVE swarm, dest
 
   // In-repo symlinks/junctions inside BUNDLE_ITEMS targeting non-bundle repo dirs (.swarm / tests) must fail
   const innerNonBundleJuncRepo = makeBundleRepo(t, { status: "CLOSED" });
+  fs.mkdirSync(path.join(innerNonBundleJuncRepo, ".swarm"), { recursive: true });
   let hasNonBundleJunc = false;
   try {
     fs.symlinkSync(path.join(innerNonBundleJuncRepo, ".swarm"), path.join(innerNonBundleJuncRepo, "scripts", "swarm-junc"), "junction");

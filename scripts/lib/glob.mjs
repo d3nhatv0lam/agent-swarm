@@ -4,6 +4,7 @@
  * Case-insensitive by default on Windows.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 
 const IS_WIN = process.platform === "win32";
@@ -60,6 +61,31 @@ export function relativeTo(p, root, { caseInsensitive = IS_WIN } = {}) {
     return "";
   }
   return a.startsWith(`${b}/`) ? target.slice(base.length + 1) : null;
+}
+
+export function resolveRealPath(absPath) {
+  let cur = path.resolve(absPath);
+  const tail = [];
+  let hops = 0;
+  while (hops < 16) {
+    try {
+      return path.join(fs.realpathSync.native(cur), ...tail);
+    } catch {
+      try {
+        if (fs.lstatSync(cur).isSymbolicLink()) {
+          const rawTarget = fs.readlinkSync(cur).replace(/^\\\\\?\\/, "");
+          cur = path.resolve(path.dirname(cur), rawTarget);
+          hops++;
+          continue;
+        }
+      } catch {}
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.resolve(cur, ...tail);
+      tail.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+  return path.resolve(absPath);
 }
 
 const OTHER_SYM = Symbol("OTHER");

@@ -65,36 +65,5 @@
     {
       "model": "claude:opus"
     }
-  ],
-  "tiers": {
-    "TIER_1_FRONTIER": {
-      "agy": { "subagentModel": "pro", "swarmPin": "gemini-4-carbon" },
-      "claude": "opus",
-      "codex": { "model": null, "effort": "high" },
-      "byok": "google/gemini-4-carbon"
-    },
-    "TIER_2_SPECIALIST": {
-      "agy": { "subagentModel": "pro", "swarmPin": "gemini-4-neon" },
-      "claude": "sonnet",
-      "codex": { "model": null, "effort": "medium" },
-      "byok": "google/gemini-4-neon"
-    },
-    "TIER_2_REVIEWER": {
-      "agy": { "subagentModel": "flash", "swarmPin": "gemini-4-carbon" },
-      "claude": "opus",
-      "codex": { "model": null, "effort": "high" },
-      "byok": "google/gemini-4-carbon"
-    },
-    "TIER_3_FAST_CHEAP": {
-      "agy": { "subagentModel": "flash", "swarmPin": "gemini-4-hydrogen" },
-      "claude": "haiku",
-      "codex": { "model": null, "effort": "low" },
-      "byok": "deepseek/deepseek-chat"
-    }
-  },
-  "roleOverrides": {
-    "security-agent": {
-      "codex": { "effort": "high" }
-    }
-  }
+  ]
 }

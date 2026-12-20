@@ -2,8 +2,19 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isPidAlive } from "../run-locked.mjs";
 import { MAX_FILE_BYTES, fail } from "./cmd/common.mjs";
+
+export const LOCK_BUSY_EXIT = 73;
+
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
 
 function readLockJson(filePath, fsImpl = fs) {
   try {

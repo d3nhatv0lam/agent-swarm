@@ -5,16 +5,23 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { loadRoleDefaults } from "./agents.mjs";
 import { MAX_FILE_BYTES } from "./cmd/common.mjs";
-import { relativeTo } from "./glob.mjs";
-import { inspect } from "./hook-rules.mjs";
-import { HOOK_CONFIG_FILES, resolveRealPath } from "./lanes.mjs";
+import { relativeTo, resolveRealPath } from "./glob.mjs";
+import { inspect, scan } from "./hook-rules.mjs";
 import { allowedWrite, resolveV3Role, specDirOf } from "./perm.mjs";
-import { PASS, checkRoleCommands, commandEntriesFor } from "./policy-core.mjs";
 import { publishDecision } from "./publish.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
-import { expandShellSegments, hasShellWrite } from "./shell.mjs";
-import { loadRoleDefaults } from "./state.mjs";
+
+export const PASS = Object.freeze({ verdict: "pass" });
+
+export const HOOK_CONFIG_FILES = [
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".codex/hooks.json",
+  ".codex/config.toml",
+  ".agents/hooks.json"
+];
 
 export const V3_HISTORY_RE =
   /^git(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*\s+(commit|rebase|reset|cherry-pick|merge|am|revert|pull|switch|checkout)(?=\s|$)/i;
@@ -23,6 +30,54 @@ const IS_WIN = process.platform === "win32";
 const FORBIDDEN_SESSION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const deny = (reason) => ({ verdict: "deny", reason });
+
+function commandEntriesFor(ctx, repoRoot) {
+  if (Array.isArray(ctx.commandEntries) && ctx.commandEntries.length === ctx.commands.length) {
+    return ctx.commandEntries;
+  }
+  const fallbackCwd = ctx.cwd ?? repoRoot;
+  return ctx.commands.map((command) => ({ command, cwd: fallbackCwd }));
+}
+
+function checkRoleCommands(commands, roleEntry, inspected) {
+  if (!roleEntry || commands.length === 0) return null;
+  const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;
+  if (list && list.length === 0) {
+    return `[Law #2] Role "${roleEntry.role}" is not permitted to run shell commands.`;
+  }
+  const allow = list
+    ? list
+        .map((p) => {
+          try {
+            return new RegExp(p, "i");
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean)
+    : null;
+  if (!allow && !roleEntry.readOnly) return null;
+
+  for (let idx = 0; idx < commands.length; idx++) {
+    const cmd = commands[idx];
+    const segs = scan(cmd);
+    for (const seg of segs) {
+      let i = 0;
+      while (i < seg.words.length && /^\w+\+?=/.test(seg.words[i])) i++;
+      const segText = seg.words.slice(i).join(" ");
+      if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
+        return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
+      }
+      if (allow && segText && !allow.some((re) => re.test(segText))) {
+        return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
+      }
+    }
+    if (roleEntry.readOnly && (inspected[idx]?.writes?.length ?? 0) > 0) {
+      return `[Law #2] Read-only role "${roleEntry.role}" cannot run mutating shell command (${cmd}).`;
+    }
+  }
+  return null;
+}
 
 function hasForbiddenOwnKey(obj) {
   if (!obj || typeof obj !== "object") return false;
@@ -103,7 +158,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     ? HOOK_CONFIG_FILES.map((rel) => normAbs(path.join(repoReal, rel)))
     : [];
   const cmdEntries = Array.isArray(ctx?.commands)
-    ? commandEntriesFor(ctx, { repoRoot })
+    ? commandEntriesFor(ctx, repoRoot)
     : Array.isArray(ctx?.commandEntries)
       ? ctx.commandEntries
       : [];
@@ -279,16 +334,12 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
 
     if (run.status === "ACTIVE" && commands.length > 0) {
       if (!role) {
-        for (const cmd of commands) {
-          for (const seg of expandShellSegments(cmd)) {
-            if (hasShellWrite(seg)) {
-              return deny("[E_ROLE_UNKNOWN] Unmapped session cannot run shell write commands during an active run.");
-            }
-          }
+        if (inspected.some((item) => item.writes.length > 0)) {
+          return deny("[E_ROLE_UNKNOWN] Unmapped session cannot run shell write commands during an active run.");
         }
       } else {
         const roleDef = roleDefaults[role] ?? {};
-        const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef }, { bundleRoot, repoRoot });
+        const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef }, inspected);
         if (roleCmdErr !== null) {
           return deny(`[E_OUT_OF_SCOPE] ${roleCmdErr}`);
         }

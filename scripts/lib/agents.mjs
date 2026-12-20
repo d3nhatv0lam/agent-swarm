@@ -90,3 +90,17 @@ export function loadAgents(agentsDir) {
   cache.set(dir, map);
   return map;
 }
+
+export function loadRoleDefaults(bundleRoot) {
+  if (!bundleRoot) return {};
+  const agents = loadAgents(path.join(bundleRoot, "agents"));
+  const defaults = {};
+  for (const [name, a] of agents.entries()) {
+    const entry = { readOnly: a.readOnly };
+    if (a.commandAllowlist !== null) entry.commandAllowlist = a.commandAllowlist;
+    if (a.owns !== null) entry.owns = a.owns;
+    if (a.mustNotTouch !== null) entry.mustNotTouch = a.mustNotTouch;
+    defaults[name] = entry;
+  }
+  return defaults;
+}

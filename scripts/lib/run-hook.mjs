@@ -7,11 +7,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadRoleDefaults } from "./agents.mjs";
 import { normalize, normalizeRoleName } from "./normalize.mjs";
-import { loadRoleDefaults } from "./state.mjs";
-import { PASS } from "./policy-core.mjs";
 import { MAX_FILE_BYTES } from "./cmd/common.mjs";
-import { guardV3 } from "./guard-v3.mjs";
+import { PASS, guardV3 } from "./guard-v3.mjs";
+import { isPidAlive } from "./lock.mjs";
 import { resolveRun } from "./run.mjs";
 
 export const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -44,16 +44,6 @@ const SLEEP_ARR = new Int32Array(new SharedArrayBuffer(4));
 
 function sleepSync(ms) {
   Atomics.wait(SLEEP_ARR, 0, 0, ms);
-}
-
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === "EPERM";
-  }
 }
 
 function tryRecoverStaleLock(lockPath) {
