@@ -171,10 +171,17 @@ export function commitFile(repoRoot, relPath, content, message = "side commit") 
   return gitRun(repoRoot, ["rev-parse", "HEAD"]).stdout.trim();
 }
 
+function cleanProcessEnv() {
+  const base = { ...process.env };
+  delete base.SWARM_ROLE;
+  delete base.AGENT_SWARM_ALLOW_PUBLISH;
+  return base;
+}
+
 export function runSwarmCli(args, { cwd, env = {}, input } = {}) {
   const res = spawnSync(process.execPath, [SWARM_CLI, ...args], {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...cleanProcessEnv(), ...env },
     input,
     encoding: "utf8"
   });
@@ -198,7 +205,7 @@ export function runHookClaude(payload, { cwd, env = {} } = {}) {
   const input = typeof payload === "string" ? payload : JSON.stringify(payload);
   return spawnSync(process.execPath, [HOOK_CLAUDE], {
     cwd,
-    env: { ...process.env, CLAUDE_PROJECT_DIR: cwd, ...env },
+    env: { ...cleanProcessEnv(), CLAUDE_PROJECT_DIR: cwd, ...env },
     input,
     encoding: "utf8"
   });
@@ -225,7 +232,7 @@ export function makeMockIo(answers = [], { isTTY = true } = {}) {
 export function makeCmdCtx(cwd, overrides = {}) {
   const ctx = {
     cwd,
-    env: { ...process.env, ...(overrides.env ?? {}) },
+    env: { ...cleanProcessEnv(), ...(overrides.env ?? {}) },
     io: overrides.io ?? makeMockIo([], { isTTY: false }),
     now: overrides.now ?? (() => new Date("2026-12-20T12:00:00Z")),
     bundleRoot: overrides.bundleRoot ?? REPO_ROOT

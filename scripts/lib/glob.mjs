@@ -40,8 +40,53 @@ export function globToRegExp(glob, { caseInsensitive = IS_WIN } = {}) {
   return new RegExp(`^${re}$`, caseInsensitive ? "i" : "");
 }
 
-export function matchesGlob(relPath, glob, opts) {
-  return globToRegExp(glob, opts).test(toPosix(relPath));
+function epsilonClosure(states, startSet) {
+  const seen = new Uint8Array(states.length);
+  const stack = [];
+  for (let i = 0; i < startSet.length; i++) {
+    const id = startSet[i];
+    if (!seen[id]) {
+      seen[id] = 1;
+      stack.push(id);
+    }
+  }
+  const out = [];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    out.push(cur);
+    const eps = states[cur].eps;
+    for (let i = 0; i < eps.length; i++) {
+      const nxt = eps[i];
+      if (!seen[nxt]) {
+        seen[nxt] = 1;
+        stack.push(nxt);
+      }
+    }
+  }
+  return out;
+}
+
+export function matchesGlob(relPath, glob, { caseInsensitive = IS_WIN } = {}) {
+  const raw = toPosix(relPath);
+  const str = caseInsensitive ? raw.toLowerCase() : raw;
+  const nfa = compileGlobNfa(glob, caseInsensitive);
+  if (!nfa.hasWildcard) {
+    return str === nfa.prefix;
+  }
+  if (nfa.prefix && !str.startsWith(nfa.prefix)) return false;
+  if (nfa.suffix && !str.endsWith(nfa.suffix)) return false;
+
+  let active = epsilonClosure(nfa.states, [0]);
+  for (let i = 0; i < str.length && active.length > 0; i++) {
+    const ch = str[i];
+    const nextSet = [];
+    for (let k = 0; k < active.length; k++) {
+      const nexts = stepState(nfa.states[active[k]], ch);
+      for (let j = 0; j < nexts.length; j++) nextSet.push(nexts[j]);
+    }
+    active = epsilonClosure(nfa.states, nextSet);
+  }
+  return active.includes(nfa.accept);
 }
 
 export function matchesAny(relPath, globs = [], opts) {

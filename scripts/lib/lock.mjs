@@ -16,23 +16,41 @@ export function isPidAlive(pid) {
   }
 }
 
+const STALE_CORRUPT_MS = 5000;
+
 function readLockJson(filePath, fsImpl = fs) {
+  let st;
   try {
-    const st = fsImpl.lstatSync(filePath);
-    if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) {
-      return null;
-    }
-    const raw = fsImpl.readFileSync(filePath, "utf8");
-    if (!raw.trim()) return null;
-    const parsed = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null ? { holder: parsed, raw } : null;
+    st = fsImpl.lstatSync(filePath);
   } catch (err) {
     if (err?.code === "ENOENT") return undefined;
     return null;
   }
+  if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) {
+    return null;
+  }
+  try {
+    const raw = fsImpl.readFileSync(filePath, "utf8");
+    if (!raw.trim()) {
+      return { holder: null, raw: null, mtimeMs: st.mtimeMs, corrupt: true };
+    }
+    const parsed = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null) {
+      return { holder: parsed, raw, mtimeMs: st.mtimeMs, corrupt: false };
+    }
+    return { holder: null, raw: null, mtimeMs: st.mtimeMs, corrupt: true };
+  } catch (err) {
+    if (err?.code === "ENOENT") return undefined;
+    return { holder: null, raw: null, mtimeMs: st.mtimeMs, corrupt: true };
+  }
 }
 
-function isReclaimable(holder, currentHost, checkAlive = isPidAlive) {
+function isReclaimable(read, currentHost, checkAlive = isPidAlive, nowMs = Date.now(), staleMs = STALE_CORRUPT_MS) {
+  if (!read) return false;
+  if (read.corrupt) {
+    return typeof read.mtimeMs === "number" && nowMs - read.mtimeMs >= staleMs;
+  }
+  const holder = read.holder;
   return (
     holder !== null &&
     holder !== undefined &&
@@ -55,6 +73,8 @@ function writeLockDirect(lockFile, payload, fsImpl = fs) {
 function acquireLock(paths, opts = {}) {
   const fsImpl = opts.fs ? { ...fs, ...opts.fs } : fs;
   const checkAlive = opts.isPidAlive ?? isPidAlive;
+  const nowFn = typeof opts.now === "function" ? opts.now : Date.now;
+  const staleMs = typeof opts.staleCorruptMs === "number" ? opts.staleCorruptMs : STALE_CORRUPT_MS;
   const lockFile = paths.lockFile;
 
   const ownToken = crypto.randomBytes(16).toString("hex");
@@ -105,7 +125,7 @@ function acquireLock(paths, opts = {}) {
       if (read === undefined) continue;
       const holder = read ? read.holder : null;
       lastHolder = holder;
-      if (isReclaimable(holder, currentHost, checkAlive)) {
+      if (isReclaimable(read, currentHost, checkAlive, nowFn(), staleMs)) {
         const stalePath = `${lockFile}.stale.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}`;
         try {
           fsImpl.renameSync(lockFile, stalePath);
@@ -114,7 +134,7 @@ function acquireLock(paths, opts = {}) {
         }
         const movedRead = readLockJson(stalePath, fsImpl);
         const moved = movedRead ? movedRead.holder : null;
-        if (moved && !isReclaimable(moved, currentHost, checkAlive)) {
+        if (moved && !isReclaimable(movedRead, currentHost, checkAlive, nowFn(), staleMs)) {
           let restored = false;
           try {
             fsImpl.linkSync(stalePath, lockFile);

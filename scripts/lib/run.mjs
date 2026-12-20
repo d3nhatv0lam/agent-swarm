@@ -291,9 +291,6 @@ export function archiveRun(
       }
       const cleanup = ensureDirTracked(paths.archiveDir, path.dirname(targetDir), relTarget);
       try {
-        fs.unlinkSync(paths.lockFile);
-      } catch {}
-      try {
         renameSync(paths.currentDir, targetDir);
       } catch (err) {
         cleanup();
@@ -339,9 +336,6 @@ export function archiveRun(
       cleanup();
       throw err;
     }
-    try {
-      fs.unlinkSync(paths.lockFile);
-    } catch {}
     try {
       renameSync(paths.currentDir, targetDir);
     } catch (err) {

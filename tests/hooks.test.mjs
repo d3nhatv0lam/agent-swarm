@@ -23,8 +23,15 @@ const payloads = {
   codex: (cwd, cmd) => ({ hook_event_name: "PreToolUse", cwd, session_id: "s", tool_name: "shell", tool_input: { command: ["bash", "-lc", cmd] } })
 };
 
+const cleanEnv = (extra = {}) => {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: "" };
+  delete env.SWARM_ROLE;
+  delete env.AGENT_SWARM_ALLOW_PUBLISH;
+  return { ...env, ...extra };
+};
+
 const exec = (h, payload, env = {}) =>
-  spawnSync(process.execPath, [script(h)], { input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: "", ...env } });
+  spawnSync(process.execPath, [script(h)], { input: JSON.stringify(payload), encoding: "utf8", env: cleanEnv(env) });
 
 for (const h of ["agy", "claude", "codex"]) {
   test(`${h}: pass-through prints nothing and exits 0`, (t) => {

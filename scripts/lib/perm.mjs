@@ -1,5 +1,5 @@
 import path from "node:path";
-import { globToRegExp, matchesAny, relativeTo, resolveRealPath, toPosix } from "./glob.mjs";
+import { matchesAny, relativeTo, resolveRealPath, toPosix } from "./glob.mjs";
 import { normalizeRoleName } from "./normalize.mjs";
 
 export const ROLE_TO_REVIEW_KIND = Object.freeze({
@@ -138,10 +138,7 @@ export function attribute(
   const compiledTasks = tasks.map((task) => {
     byTask[task.id] = [];
     const globs = Array.isArray(task.globs) ? task.globs : [];
-    return {
-      task,
-      regexes: globs.map((g) => globToRegExp(g))
-    };
+    return { task, globs };
   });
 
   const effSpecDir = toPosix(specDir ?? specDirOf(run))
@@ -153,7 +150,7 @@ export function attribute(
       toPosix(f).replace(/^\.\//, "")
     )
   );
-  const testRegexes = (Array.isArray(testGlobs) ? testGlobs : []).map((g) => globToRegExp(g));
+  const testGlobList = Array.isArray(testGlobs) ? testGlobs : [];
 
   const pathSet = new Set();
   for (const p of changed ?? []) {
@@ -178,11 +175,11 @@ export function attribute(
       continue;
     }
 
-    const isTestPath = testRegexes.length > 0 && testRegexes.some((re) => re.test(p));
+    const isTestPath = testGlobList.length > 0 && matchesAny(p, testGlobList);
     const matching = [];
     for (const entry of compiledTasks) {
       if (isTestPath && entry.task.role !== "test-agent") continue;
-      if (entry.regexes.some((re) => re.test(p))) {
+      if (matchesAny(p, entry.globs)) {
         matching.push(entry.task);
       }
     }
