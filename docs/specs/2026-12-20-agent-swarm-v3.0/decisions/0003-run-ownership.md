@@ -1,0 +1,18 @@
+# ADR-0003 — Run owner = harness + rotating token
+- **Status:** Accepted (user choice, 2026-12-20)
+- **Context:**
+  - Quota or crash death is the most common failure.
+  - Session ids change on restart, and there is no heartbeat.
+  - The CLI cannot see the caller's harness session id.
+- **Decision:**
+  - `run.json.owner = {harness, tokenHash, since}`.
+  - `start` and `resume --as <same harness>` print a fresh random token; mutating commands require `--token`.
+  - `resume` rotates the token, so a still-alive old session gets `E_NOT_OWNER` on its next call: contention is detected, not silent.
+  - A different harness needs the human-only `takeover`.
+- **Rejected:**
+  - Exact-session owner: needs a human step after every quota death.
+  - No owner: two sessions could interleave silently.
+  - Lease or heartbeat: cut in PLAN-DRAFT §6.
+- **Trade-off:**
+  - The token is a contention detector, not a secret. A same-harness agent that deliberately runs `resume` can take over.
+  - An orchestrator that loses the token to context compaction simply runs `resume`.

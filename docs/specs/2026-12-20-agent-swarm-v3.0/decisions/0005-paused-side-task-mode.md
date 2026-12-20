@@ -1,0 +1,12 @@
+# ADR-0005 — PAUSED is a human-granted side-task mode
+- **Status:** Accepted (user choice)
+- **Context:**
+  - v2.2's self-granted pause relaxed enforcement, which the audit flagged as a hole.
+  - In v3 a dead run survives without pausing.
+- **Decision:**
+  - `pause` is human-only (ADR-0004).
+  - While PAUSED, `task start` is refused (`E_PAUSED`) and the root session gets idle-repo permissions.
+  - `current/`, `run.json` and the bundle stay protected (R-021, R-022).
+  - Every agent-mutating command exits `E_PAUSED` (R-035).
+  - `resume` from PAUSED is human-only too (Carbon review: otherwise the orchestrator could unpause a human pause and rotate the token). If HEAD moved because the human committed side work, `resume` offers `base=HEAD`, logs `rebasedFrom` and clears reviews.
+- **Trade-off:** Edits made during the pause show up in the run's diff. Uncommitted ones must be reverted or stashed before close (`close` refuses strays, R-020); committed ones are accepted only through the human `resume` rebase. Larger side work belongs in another worktree.

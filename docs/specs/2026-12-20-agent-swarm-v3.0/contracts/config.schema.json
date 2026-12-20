@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "config.schema.json",
+  "title": ".swarm/config.json — per-repo settings written by the installer/preset detection; CLI-only during a run (R-021)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "verify"
+  ],
+  "properties": {
+    "schema": {
+      "const": "d3n-swarm/config@1"
+    },
+    "verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test"
+      ],
+      "properties": {
+        "test": {
+          "$ref": "#/$defs/argv"
+        },
+        "build": {
+          "$ref": "#/$defs/argv"
+        },
+        "timeoutSec": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 900
+        },
+        "testFile": {
+          "$ref": "#/$defs/argv",
+          "description": "Runs one test file; must contain the literal argument \"{file}\" (P4-AC2)."
+        }
+      }
+    },
+    "uiGlobs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Seeded from detected presets by the installer; single source for the ui review requirement (fixes B.2)."
+    },
+    "defaultBranch": {
+      "type": "string",
+      "default": "main"
+    },
+    "testGlobs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "tests/**",
+        "**/*.test.*",
+        "**/*.spec.*"
+      ]
+    },
+    "memoryDirs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Outside-repo harness memory dirs agents may write (P5-AC5)."
+    },
+    "publish": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "pr-only",
+            "allow"
+          ]
+        },
+        "protectedBranches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only when the repo has a remote, else allow; protectedBranches default [\"main\",\"master\"] plus defaultBranch. Read by the hook only; humans are unaffected."
+    }
+  },
+  "$defs": {
+    "argv": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "description": "Spawned without a shell."
+    }
+  }
+}

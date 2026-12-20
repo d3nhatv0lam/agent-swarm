@@ -1,0 +1,14 @@
+# ADR-0002 — Spec ⊃ Plan ⊃ Task vocabulary and folder layout
+- **Status:** Accepted
+- **Context:** v2.2's Task ⊃ plan ⊃ lane order is inverted against industry practice. Checked 2026-12-20:
+  - Spec Kit: `specs/<NNN-slug>/{spec.md, plan.md, tasks.md, contracts/, research.md, data-model.md}` with the constitution in `memory/constitution.md`; parallel tasks are marked `[P]`.
+  - Kiro: `requirements.md` (EARS) + `design.md` + `tasks.md`; tasks run in waves derived from a dependency graph; steering lives in `.kiro/steering/`.
+  - KEP: `README.md` + machine `kep.yaml`.
+- **Decision:**
+  - Hierarchy: Constitution → Spec ⊃ Plan ⊃ Task.
+  - Layout: `docs/specs/<id>/{spec.json, spec.md, design.md, decisions/, contracts/, plans/<NN-slug>/{plan.json, plan.md, handover.md}}`.
+  - `spec.json` and `plan.json` play the role of `kep.yaml`, but in JSON because the project has zero dependencies.
+  - Waves come from task `deps` (Kiro), not `[P]` markers.
+  - The constitution is a JSON rule list exported into the AGENTS.md/CLAUDE.md managed block (P6).
+  - This spec stays under `docs/tasks/` until P6 because P1/P2 run on v2.2 tooling.
+- **Trade-off:** We depart from Spec Kit's single `tasks.md` (tasks live inside `plan.json`) so that hooks and gates read machine data.

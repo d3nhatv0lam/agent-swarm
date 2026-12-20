@@ -1,0 +1,13 @@
+# ADR-0007 — Verdicts bound by CLI snapshot; only the `Verdict:` line is parsed
+- **Status:** Accepted (user choice)
+- **Context:**
+  - Reviewers are often agy workers with no shell, so they cannot compute fingerprints.
+  - v2.2 invalidated whole verdicts over an extra section (A.7).
+  - The Source Plan could be swapped before close.
+- **Decision:**
+  - `review start <kind>` records `{planFp, contentFp, model}` in `run.json`.
+  - The reviewer writes free-form `current/reviews/<kind>.md`; the only parsed line is the first one matching `^Verdict: (PASS|FAIL|INCONCLUSIVE)$`.
+  - `close` requires PASS, a snapshot equal to the current planFp/contentFp, and planId = run planId.
+  - `contentFp` is a sha256 computed in-process over `git ls-files -co --exclude-standard` contents, excluding `.swarm/` and the spec folder: independent of staging, runs no clean filters, and orchestrator bookkeeping no longer stales reviews (A.2).
+  - Lands in P2, not P3, so the core installed after P2 enforces at least as much as v2.2 (ADR-0013).
+- **Trade-off:** The orchestrator must call `review start` before dispatching each reviewer. Forgetting it gives `E_REVIEW_INVALID(MISSING)` at close, which fails closed.

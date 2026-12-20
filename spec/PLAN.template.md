@@ -23,7 +23,7 @@
 
 ## Scope / Lanes
 
-<Paths each role may edit. One backticked path or glob per item; used for roles.json and the single-agent hint.>
+<Paths each role may edit. One backticked path or glob per item; used for task globs in plan.json.>
 
 - `src/module/**` — code-agent
 - `tests/module/**` — test-agent

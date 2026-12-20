@@ -1,0 +1,13 @@
+# ADR-0012 — Task weights, model lists, reactive quota
+- **Status:** Accepted (PLAN-DRAFT §5a, verified 2026-12-20)
+- **Verified:**
+  - Claude Code's Agent tool takes `model` (alias) and `effort`; subagent frontmatter takes `model` and `isolation: worktree`.
+  - `agy` takes `--model <id>` and `--effort` per invocation, so per-worker selection works.
+  - `agy models` lists ids such as `gemini-4-neon-medium` and `claude-opus-5-5-high`.
+  - `agy usage` prints the remaining 5-hour and weekly quota per model family.
+- **Decision:**
+  - Shape of `models.json`: see `contracts/models.schema.json`.
+  - The CLI validates `--model` against the lists and the diversity rule; the orchestrator chooses.
+  - Quota stays reactive: `exit: quota` or `model-unavailable` → next entry, not counted toward N=2.
+  - The orchestrator prompt *may* consult `agy usage` before dispatching heavy tasks; this is advisory, with no code and no parser.
+- **Trade-off:** Parsing `agy usage` would allow proactive switching on one harness only; skipped as a fragile, agy-only feature.

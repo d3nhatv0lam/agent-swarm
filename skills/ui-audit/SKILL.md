@@ -8,7 +8,7 @@ description: Composable UI and UX edge-case audit skill for agent-swarm enforcin
 Verify visual rendering, interactive edge cases, accessibility, and runtime latency budgets for changed UI surfaces. Usable standalone or auto-activated by `ui-agent` whenever a diff matches active preset `uiGlobs`.
 
 ## 1. Activation & Artifact Hygiene
-- **Automatic activation:** Triggered in Phase 2 (`ui-agent`) whenever changed files match preset `uiGlobs` in `.swarm/swarm.config.json`.
+- **Automatic activation:** Triggered during review (`ui-agent`) whenever changed files match `uiGlobs` in `.swarm/config.json`.
 - **Read-only on repo:** Never modify UI source files during audit.
 - **Artifact hygiene:** Save all temporary screenshots and browser logs strictly under `.swarm/artifacts/` (never in the repository root). Inspect screenshots inside the auditor session and return concise **text-only** findings with `file:line`.
 

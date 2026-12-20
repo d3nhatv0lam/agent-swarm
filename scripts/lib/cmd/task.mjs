@@ -1,0 +1,317 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  checkGreen,
+  checkRed,
+  isBuilder,
+  planAcIds,
+  readCapped,
+  redChecked,
+  splitTestFiles
+} from "../evidence.mjs";
+import { changedPaths, contentFp, head } from "../git.mjs";
+import { toPosix } from "../glob.mjs";
+import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
+import { specDirOf } from "../perm.mjs";
+import { loadTestGlobs } from "../plancheck.mjs";
+import { resolveRun, writeRun } from "../run.mjs";
+import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags } from "./common.mjs";
+import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
+
+const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const VALID_EXITS = new Set(["quota", "model-unavailable", "error"]);
+
+function parseStartArgs(args = []) {
+  const { flags, positionals } = parseFlags(args, {
+    value: ["--model", "--effort", "--token"],
+    allowEmpty: ["--token"],
+    maxPositionals: 1
+  });
+  const id = positionals[0];
+  const { model, effort, token } = flags;
+
+  if (!id) {
+    throwFail("E_USAGE", { arg: "id" }, "Missing required task id");
+  }
+  if (!model) {
+    throwFail("E_USAGE", { flag: "--model" }, "Missing required --model <model>");
+  }
+
+  return { id, model, effort, token };
+}
+
+function parseDoneArgs(args = []) {
+  const { flags, positionals } = parseFlags(args, {
+    value: ["--token"],
+    allowEmpty: ["--token"],
+    maxPositionals: 1
+  });
+  const id = positionals[0];
+  const { token } = flags;
+
+  if (!id) {
+    throwFail("E_USAGE", { arg: "id" }, "Missing required task id");
+  }
+
+  return { id, token };
+}
+
+function parseFailArgs(args = []) {
+  const { flags, positionals } = parseFlags(args, {
+    value: ["--exit", "--token"],
+    allowEmpty: ["--token"],
+    maxPositionals: 1
+  });
+  const id = positionals[0];
+  const exitKind = flags.exit;
+
+  if (!id) {
+    throwFail("E_USAGE", { arg: "id" }, "Missing required task id");
+  }
+  if (!VALID_EXITS.has(exitKind)) {
+    throwFail(
+      "E_USAGE",
+      { flag: "--exit", exit: exitKind ?? null },
+      "Invalid or missing --exit <quota|model-unavailable|error>"
+    );
+  }
+
+  return { id, exitKind, token: flags.token };
+}
+
+export async function start(args = [], ctx = {}) {
+  const {
+    cwd = process.cwd(),
+    now = () => new Date(),
+    bundleRoot = DEFAULT_BUNDLE_ROOT,
+    fs: fsImpl,
+    spawn
+  } = ctx;
+  const gitOpts = spawn ? { spawn } : {};
+
+  try {
+    const { id, model, effort, token } = parseStartArgs(args);
+    const paths = resolveRun(cwd, gitOpts);
+    const { run, snapshot } = loadActive(paths, token, { bundleRoot, fs: fsImpl });
+    assertPlanUnchanged(paths, run, snapshot, { fs: fsImpl });
+
+    const task = findTask(run, id);
+    if (task.state === "done") {
+      throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task is already done");
+    }
+    if (task.state === "blocked") {
+      throwFail(
+        "E_ATTEMPTS_EXHAUSTED",
+        { task: id, attempts: task.attempts },
+        "Task is blocked after failed attempts"
+      );
+    }
+
+    const open = (task.deps ?? []).filter(
+      (depId) => run.tasks.find((t) => t.id === depId)?.state !== "done"
+    );
+    if (open.length > 0) {
+      throwFail("E_DEPS_OPEN", { open }, "Task has unfinished dependencies");
+    }
+
+    const models = loadModels(bundleRoot);
+    const snapPlan = snapshotPlan(snapshot);
+    const list = snapPlan?.models?.[task.weight] ?? models.weights[task.weight];
+    const entry = pickEntry(list, model, effort);
+    if (entry === null) {
+      throwFail(
+        "E_MODEL_NOT_ALLOWED",
+        { allowed: Array.isArray(list) ? list.map((e) => e.model) : [] },
+        `Model "${model}" is not allowed for weight "${task.weight}"`
+      );
+    }
+
+    if (isBuilder(task)) {
+      const fsEff = fsImpl ? { ...fs, ...fsImpl } : fs;
+      const swarmRel = toPosix(path.relative(paths.repoRoot, paths.swarmDir)).replace(/\/+$/, "");
+      const specRel = toPosix(specDirOf(run)).replace(/^\.\//, "").replace(/\/+$/, "");
+      const changed = changedPaths(paths.repoRoot, run.base, gitOpts).filter((p) => {
+        if (swarmRel && (p === swarmRel || p.startsWith(`${swarmRel}/`))) return false;
+        if (specRel && specRel !== "." && (p === specRel || p.startsWith(`${specRel}/`))) return false;
+        return true;
+      });
+      const testGlobs = loadTestGlobs(paths, { fs: fsImpl });
+      const { runnable } = splitTestFiles(changed, testGlobs, (rel) =>
+        fsEff.existsSync(path.join(paths.repoRoot, rel))
+      );
+      const acIds = planAcIds(snapPlan);
+      const redFiles = redChecked(runnable, acIds, (rel) => readCapped(paths.repoRoot, rel));
+      const redErr = checkRed(run, redFiles);
+      if (redErr) {
+        throwFail(redErr.code, redErr.details, `Red test evidence required (${redErr.details.reason})`);
+      }
+    }
+
+    const nextEffort = entry.effort ?? null;
+    const histEntry = { at: now().toISOString(), event: "start", model };
+    const nextTasks = run.tasks.map((t) =>
+      t.id === id
+        ? {
+            ...t,
+            state: "running",
+            model,
+            effort: nextEffort,
+            history: [...t.history, histEntry]
+          }
+        : t
+    );
+
+    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
+    const dispatch = dispatchFor(entry, { agySubagent: models.agySubagent });
+    return {
+      exitCode: 0,
+      result: envelope({ task: id, model, effort: nextEffort, dispatch })
+    };
+  } catch (err) {
+    if (err instanceof SwarmError) {
+      return { exitCode: exitFor(err.code), result: envelope(err) };
+    }
+    throw err;
+  }
+}
+
+export async function done(args = [], ctx = {}) {
+  const {
+    cwd = process.cwd(),
+    now = () => new Date(),
+    bundleRoot = DEFAULT_BUNDLE_ROOT,
+    fs: fsImpl,
+    spawn
+  } = ctx;
+  const gitOpts = spawn ? { spawn } : {};
+
+  try {
+    const { id, token } = parseDoneArgs(args);
+    const paths = resolveRun(cwd, gitOpts);
+    const { run, snapshot } = loadActive(paths, token, { bundleRoot, fs: fsImpl });
+    assertPlanUnchanged(paths, run, snapshot, { fs: fsImpl });
+
+    const task = findTask(run, id);
+    if (task.state !== "running") {
+      throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task must be running");
+    }
+
+    const curHead = head(paths.repoRoot, gitOpts);
+    if (curHead !== run.base) {
+      throwFail("E_HEAD_MOVED", { base: run.base, head: curHead }, "HEAD moved from run base");
+    }
+
+    const { strays, byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
+    if (strays.length > 0) {
+      throwFail("E_OUT_OF_SCOPE", { paths: strays }, "Out-of-scope or tampered paths detected");
+    }
+
+    if (isBuilder(task)) {
+      const fp = contentFp(paths.repoRoot, {
+        excludeDirs: [paths.swarmDir, specDirOf(run), "docs/LESSONS.md"],
+        ...gitOpts,
+        ...(fsImpl ? { fs: fsImpl } : {})
+      });
+      const greenErr = checkGreen(run, fp);
+      if (greenErr) {
+        throwFail(greenErr.code, greenErr.details, `Green verify evidence required (${greenErr.details.reason})`);
+      }
+    }
+
+    const owned = byTask[id] ?? [];
+    const files = {};
+    for (const p of owned) {
+      files[p] = hashFn(p);
+    }
+
+    const histEntry = {
+      at: now().toISOString(),
+      event: "done",
+      ...(typeof task.model === "string" ? { model: task.model } : {})
+    };
+    const nextTasks = run.tasks.map((t) =>
+      t.id === id
+        ? {
+            ...t,
+            state: "done",
+            files,
+            history: [...t.history, histEntry]
+          }
+        : t
+    );
+
+    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
+    return {
+      exitCode: 0,
+      result: envelope({ task: id, files: owned.length })
+    };
+  } catch (err) {
+    if (err instanceof SwarmError) {
+      return { exitCode: exitFor(err.code), result: envelope(err) };
+    }
+    throw err;
+  }
+}
+
+export async function fail(args = [], ctx = {}) {
+  const {
+    cwd = process.cwd(),
+    now = () => new Date(),
+    bundleRoot = DEFAULT_BUNDLE_ROOT,
+    fs: fsImpl,
+    spawn
+  } = ctx;
+  const gitOpts = spawn ? { spawn } : {};
+
+  try {
+    const { id, exitKind, token } = parseFailArgs(args);
+    const paths = resolveRun(cwd, gitOpts);
+    const { run } = loadActive(paths, token, { bundleRoot, fs: fsImpl });
+
+    const task = findTask(run, id);
+    if (task.state !== "running") {
+      throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task must be running");
+    }
+
+    let attempts = task.attempts;
+    let quotaRetries = task.quotaRetries;
+    let state;
+    if (exitKind === "error") {
+      attempts = task.attempts + 1;
+      state = attempts >= 2 ? "blocked" : "failed";
+    } else {
+      quotaRetries = task.quotaRetries + 1;
+      state = "failed";
+    }
+
+    const histEntry = {
+      at: now().toISOString(),
+      event: "fail",
+      ...(typeof task.model === "string" ? { model: task.model } : {}),
+      exit: exitKind
+    };
+    const nextTasks = run.tasks.map((t) =>
+      t.id === id
+        ? {
+            ...t,
+            state,
+            attempts,
+            quotaRetries,
+            history: [...t.history, histEntry]
+          }
+        : t
+    );
+
+    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
+    return {
+      exitCode: 0,
+      result: envelope({ task: id, state, attempts, quotaRetries })
+    };
+  } catch (err) {
+    if (err instanceof SwarmError) {
+      return { exitCode: exitFor(err.code), result: envelope(err) };
+    }
+    throw err;
+  }
+}

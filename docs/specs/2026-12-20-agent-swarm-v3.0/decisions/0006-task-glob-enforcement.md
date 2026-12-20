@@ -1,0 +1,15 @@
+# ADR-0006 — Role-union hook + post-hoc diff attribution
+- **Status:** Accepted (user choice)
+- **Context:**
+  - Several tasks of one role run concurrently in one working tree.
+  - The hook knows a session's role (host `agentType`) but not its task.
+- **Decision:**
+  - The hook allows a role to write its role dir plus the union of the globs of its `running` tasks.
+  - `task done` and `close` take every path changed since base (`git diff --no-renames` + untracked, through the hardened helper). Each path must match exactly one task glob or role dir, or it is a stray (`E_OUT_OF_SCOPE`).
+  - A path is also a stray if it matches a *pending* task's glob, or changes a file whose hash a *done* task recorded (so tests cannot be rewritten after the test task is done). The orchestrator's spec folder is an allowed owner.
+  - P3 guarantees disjoint globs, so the attribution is unambiguous.
+  - Role resolution adds hook-managed `current/sessions.json` (agy child conversations) and `SWARM_ROLE` for CLI workers; a root session of a non-owner harness is read-only (R-026). This keeps v2.2's `.hook-sessions.json` idea, renamed and scoped per run.
+- **Rejected:**
+  - Per-task session binding: racy on agy and Generic.
+  - Post-hoc only: catches mistakes late.
+- **Trade-off:** Two same-role tasks in one wave can write into each other's globs without a hook deny. The post-hoc gate still catches it at `done`, because the path is attributed to the other, still-running task.

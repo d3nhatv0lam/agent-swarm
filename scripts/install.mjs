@@ -11,31 +11,26 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { relativeTo } from "./lib/glob.mjs";
-import { resolveRealPath } from "./lib/lanes.mjs";
+import { SwarmError } from "./lib/errors.mjs";
+import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
+import { writeShim } from "./lib/shim.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
 import { EXPORTED_SKILLS, exportAdapters } from "./sync-adapters.mjs";
 
 export const BUNDLE_SOURCE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const LOCAL_HARNESSES = Object.freeze(["agy", "claude", "codex", "generic"]);
 export const GLOBAL_HARNESSES = Object.freeze(["agy", "claude", "codex"]);
-export const MODEL_PROFILES = Object.freeze(["balanced", "quota-saver", "max-frontier"]);
 export const LOOSE_SKILL_NAMES = Object.freeze(["agent-swarm", ...EXPORTED_SKILLS]);
 
 const HARNESS_LABELS = Object.freeze({
   agy: "Antigravity (native plugin bundle + PreToolUse hooks)",
   claude: "Claude Code (.claude/agents/*.md, skills, settings.json hooks)",
   codex: "OpenAI Codex CLI (.codex/agents/*.toml, .agents/skills, hooks.json)",
-  generic: "Generic / Tier-2 (AGENTS.md marker block + .agent-swarm/roles)"
-});
-
-const PROFILE_LABELS = Object.freeze({
-  balanced: "Balanced — frontier orchestrator, specialist coder, distinct reviewer, fast executor",
-  "quota-saver": "Quota-Saver — fast/cheap subagents with distinct mid-tier reviewer",
-  "max-frontier": "Max-Frontier — top-tier capability across orchestrator, coder, and reviewer"
+  generic: "Generic / Best-Effort (AGENTS.md marker block + .agent-swarm/roles)"
 });
 
 const failureExitCodes = new WeakMap();
+const foreignShimFailures = new WeakSet();
 
 function sameResolvedPath(a, b) {
   return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -141,46 +136,6 @@ export function detectInstalledHarnesses({ projectRoot = null, homeDir = os.home
   }
 
   return detected;
-}
-
-export function applyModelProfile(modelsObj, profile = "balanced") {
-  if (!modelsObj || typeof modelsObj !== "object" || Array.isArray(modelsObj)) {
-    throw new Error("models.json must contain a JSON object.");
-  }
-  if (!MODEL_PROFILES.includes(profile)) {
-    throw new Error(`Unknown model profile "${profile}". Expected: ${MODEL_PROFILES.join(", ")}.`);
-  }
-  const next = structuredClone(modelsObj);
-  if (profile === "balanced") {
-    return next;
-  }
-
-  if (!next.tiers || typeof next.tiers !== "object" || Array.isArray(next.tiers)) {
-    next.tiers = {};
-  }
-  const setTier = (tierName, { subagentModel, claude, effort }) => {
-    const cur = next.tiers[tierName] && typeof next.tiers[tierName] === "object" ? next.tiers[tierName] : {};
-    const curAgy = cur.agy && typeof cur.agy === "object" ? cur.agy : {};
-    const curCodex = cur.codex && typeof cur.codex === "object" ? cur.codex : {};
-    next.tiers[tierName] = {
-      ...cur,
-      agy: { ...curAgy, subagentModel },
-      claude,
-      codex: { ...curCodex, effort }
-    };
-  };
-
-  if (profile === "quota-saver") {
-    setTier("TIER_2_SPECIALIST", { subagentModel: "flash", claude: "haiku", effort: "low" });
-    setTier("TIER_2_REVIEWER", { subagentModel: "inherit", claude: "sonnet", effort: "medium" });
-    setTier("TIER_3_FAST_CHEAP", { subagentModel: "flash", claude: "haiku", effort: "low" });
-  } else if (profile === "max-frontier") {
-    setTier("TIER_1_FRONTIER", { subagentModel: "pro", claude: "opus", effort: "high" });
-    setTier("TIER_2_SPECIALIST", { subagentModel: "pro", claude: "opus", effort: "high" });
-    setTier("TIER_2_REVIEWER", { subagentModel: "inherit", claude: "opus", effort: "high" });
-    setTier("TIER_3_FAST_CHEAP", { subagentModel: "flash", claude: "sonnet", effort: "medium" });
-  }
-  return next;
 }
 
 function validateDirectoryEntry(entryPath, rootReal, label) {
@@ -820,7 +775,7 @@ export async function runInteractiveWizard(
     let target = initial?.target === "global" || initial?.target === "local" ? initial.target : (isHome ? "global" : "local");
     if (!initial?.explicitTarget) {
       const pickedTarget = await promptSingleSelect({
-        title: "Step 1/4 — Select installation scope:",
+        title: "Step 1/3 — Select installation scope:",
         options: [
           { id: "local", label: `Local project (${projReal})` },
           { id: "global", label: `Global user config (${homeReal})` }
@@ -843,7 +798,7 @@ export async function runInteractiveWizard(
         ? initial.harnesses.filter((h) => available.includes(h))
         : detected;
     const harnesses = await promptMultiSelect({
-      title: "Step 2/4 — Select harnesses to configure:",
+      title: "Step 2/3 — Select harnesses to configure:",
       options: available.map((id) => ({
         id,
         label: `${HARNESS_LABELS[id]}${detected.includes(id) ? " [detected]" : ""}`
@@ -856,20 +811,7 @@ export async function runInteractiveWizard(
     });
     if (!harnesses || harnesses.length === 0) return { aborted: true };
 
-    // Step 3: Model tier profile
-    const defaultProfile = MODEL_PROFILES.includes(initial?.profile) ? initial.profile : "balanced";
-    const profile = await promptSingleSelect({
-      title: "Step 3/4 — Select model tier profile:",
-      options: MODEL_PROFILES.map((id) => ({ id, label: PROFILE_LABELS[id] })),
-      defaultId: defaultProfile,
-      stdin,
-      stdout,
-      lineReader,
-      useRaw
-    });
-    if (!profile) return { aborted: true };
-
-    // Step 4: Loose-skills cleanup (when detected) & summary confirmation
+    // Step 3: Loose-skills cleanup (when detected) & summary confirmation
     const scopeRoot = target === "global" ? homeReal : projReal;
     const looseExist = hasAnyLooseSkill(scopeRoot);
     let cleanLoose = Boolean(initial?.cleanLoose);
@@ -897,11 +839,10 @@ export async function runInteractiveWizard(
     stdout.write(`  Scope:        ${target}\n`);
     stdout.write(`  Bundle dest:  ${previewDest}\n`);
     stdout.write(`  Harnesses:    ${harnesses.join(", ")}\n`);
-    stdout.write(`  Profile:      ${profile}\n`);
     stdout.write(`  Clean loose:  ${cleanLoose ? "yes" : "no"}\n`);
 
     const confirmed = await promptConfirm({
-      message: "Step 4/4 — Proceed with installation?",
+      message: "Step 3/3 — Proceed with installation?",
       defaultYes: true,
       stdin,
       stdout,
@@ -910,7 +851,7 @@ export async function runInteractiveWizard(
     });
     if (!confirmed) return { aborted: true };
 
-    return { aborted: false, target, harnesses, profile, cleanLoose };
+    return { aborted: false, target, harnesses, cleanLoose };
   } finally {
     if (lineReader) lineReader.close();
   }
@@ -922,14 +863,14 @@ export function installBundle({
   target = "local",
   dest = null,
   harnesses = [],
-  profile = "balanced",
   cleanLoose = false,
   gitignore = true,
   dryRun = false,
   skipTests = true,
   homeDir = os.homedir(),
   runTests = defaultRunTests,
-  stderr = process.stderr
+  stderr = process.stderr,
+  shimDir = null
 } = {}) {
   const srcReal = resolveRealPath(path.resolve(sourceRoot));
   const homeReal = resolveRealPath(path.resolve(homeDir));
@@ -941,7 +882,6 @@ export function installBundle({
       dryRun: Boolean(dryRun),
       target: String(target ?? ""),
       harnesses: [],
-      profile: String(profile ?? ""),
       sourceRoot: srcReal,
       projectRoot: projReal,
       dest: "",
@@ -972,13 +912,6 @@ export function installBundle({
     selectedHarnesses = parseHarnessList(harnesses, { target });
   } catch (err) {
     return buildResult(false, 1, { error: err.message });
-  }
-
-  if (!MODEL_PROFILES.includes(profile)) {
-    return buildResult(false, 1, {
-      harnesses: selectedHarnesses,
-      error: `Unknown model profile "${profile}". Expected: ${MODEL_PROFILES.join(", ")}.`
-    });
   }
 
   if (target === "local" && sameResolvedPath(projReal, homeReal)) {
@@ -1086,16 +1019,10 @@ export function installBundle({
   }
 
   try {
-    // 1. Rewrite <dest>/models.json + .installed-meta.json BEFORE exportAdapters
-    const destModelsPath = path.join(promo.dest, "models.json");
-    const installedModels = JSON.parse(fs.readFileSync(destModelsPath, "utf8"));
-    const profiledModels = applyModelProfile(installedModels, profile);
-    fs.writeFileSync(destModelsPath, `${JSON.stringify(profiledModels, null, 2)}\n`, "utf8");
-
+    // 1. Update .installed-meta.json BEFORE exportAdapters
     const metaPath = path.join(promo.dest, ".installed-meta.json");
     const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
     meta.target = bundleTargetLabel;
-    meta.profile = profile;
     meta.harnesses = selectedHarnesses;
     fs.writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 
@@ -1124,6 +1051,11 @@ export function installBundle({
       adaptersExported.push(harness);
     }
 
+    const extra = {};
+    if (shimDir) {
+      extra.shim = writeShim({ binDir: path.resolve(shimDir), bundleRoot: promo.dest });
+    }
+
     return buildResult(true, 0, {
       harnesses: selectedHarnesses,
       dest: promo.dest,
@@ -1135,9 +1067,24 @@ export function installBundle({
       adaptersExported,
       cleanedLooseSkills,
       keptLooseSkills,
-      gitignoreUpdated
+      gitignoreUpdated,
+      ...extra
     });
   } catch (err) {
+    if (err instanceof SwarmError && err.code === "E_SHIM_FOREIGN") {
+      const foreignPath = err.details?.path ?? path.resolve(shimDir);
+      const res = buildResult(false, 2, {
+        harnesses: selectedHarnesses,
+        dest: promo.dest,
+        version: promo.version,
+        gitCommit: promo.gitCommit,
+        gitDirty: promo.gitDirty,
+        testsRan: promo.testsRan,
+        error: `shim: refusing to overwrite foreign ${foreignPath}`
+      });
+      foreignShimFailures.add(res);
+      return res;
+    }
     return buildResult(false, err?.exitCode ?? 2, {
       harnesses: selectedHarnesses,
       dest: promo.dest,
@@ -1161,8 +1108,8 @@ function printHelp(stdout) {
       "  --project <dir>               Target project directory for local install (default: cwd)",
       "  --source <dir>                Source bundle repository (default: package root)",
       "  --dest <dir>                  Override bundle destination directory",
+      "  --shim-dir <dir>              Write opt-in d3n-swarm CLI shim into <dir>",
       "  --harness <csv|all>           Harnesses: agy, claude, codex, generic (local only), or all",
-      "  --profile <name>              Model profile: balanced (default) | quota-saver | max-frontier",
       "  --clean-loose-skills          Remove loose bundled agent-swarm skills under .agents/skills/ before export",
       "  --no-gitignore                Skip adding .swarm/ to <project>/.gitignore",
       "  --run-tests                   Run source repository tests before bundle promotion",
@@ -1181,8 +1128,8 @@ function parseCliArgs(argv) {
     project: null,
     source: null,
     dest: null,
+    shimDir: null,
     harness: null,
-    profile: "balanced",
     cleanLoose: false,
     gitignore: true,
     skipTests: true,
@@ -1193,7 +1140,7 @@ function parseCliArgs(argv) {
     error: null
   };
 
-  const valueFlags = new Set(["--project", "--source", "--dest", "--harness", "--profile"]);
+  const valueFlags = new Set(["--project", "--source", "--dest", "--shim-dir", "--harness"]);
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -1232,8 +1179,8 @@ function parseCliArgs(argv) {
         if (flag === "--project") opts.project = val;
         else if (flag === "--source") opts.source = val;
         else if (flag === "--dest") opts.dest = val;
+        else if (flag === "--shim-dir") opts.shimDir = val;
         else if (flag === "--harness") opts.harness = val;
-        else if (flag === "--profile") opts.profile = val;
       } else {
         return { ...opts, error: `Unknown argument "${arg}"` };
       }
@@ -1242,9 +1189,6 @@ function parseCliArgs(argv) {
 
   if (opts.explicitGlobal && opts.explicitLocal) {
     return { ...opts, error: "Conflicting flags: cannot pass both -g/--global and --local." };
-  }
-  if (!MODEL_PROFILES.includes(opts.profile)) {
-    return { ...opts, error: `Unknown model profile "${opts.profile}". Expected: ${MODEL_PROFILES.join(", ")}.` };
   }
   return opts;
 }
@@ -1301,7 +1245,6 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
   const isInteractiveTty = isTTY !== undefined ? Boolean(isTTY) : Boolean(stdin?.isTTY && stdout?.isTTY);
   let target = opts.explicitGlobal ? "global" : "local";
   let harnesses = [];
-  let profile = opts.profile;
   let cleanLoose = opts.cleanLoose;
 
   if (!opts.yes && !opts.json && isInteractiveTty && (!hasExplicitHarness || !hasExplicitScope)) {
@@ -1323,7 +1266,6 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
         explicitTarget: hasExplicitScope,
         harnesses: initialHarnesses,
         detectedHarnesses: detected,
-        profile,
         cleanLoose
       },
       { stdin, stdout, projectRoot: projReal, homeDir: homeReal }
@@ -1333,15 +1275,11 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
       return 0;
     }
     target = wizardRes.target ?? initialTarget;
-    profile = wizardRes.profile ?? profile;
     cleanLoose = wizardRes.cleanLoose ?? cleanLoose;
     try {
       harnesses = parseHarnessList(wizardRes.harnesses, { target });
     } catch (err) {
       return emitFailure(1, err.message);
-    }
-    if (!MODEL_PROFILES.includes(profile)) {
-      return emitFailure(1, `Unknown model profile "${profile}". Expected: ${MODEL_PROFILES.join(", ")}.`);
     }
   } else {
     if (hasExplicitHarness) {
@@ -1367,22 +1305,25 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     target,
     dest: opts.dest,
     harnesses,
-    profile,
     cleanLoose,
     gitignore: opts.gitignore,
     dryRun: opts.dryRun,
     skipTests: opts.skipTests,
     homeDir: homeReal,
     runTests,
-    stderr
+    stderr,
+    shimDir: opts.shimDir !== null ? path.resolve(cwd, opts.shimDir) : null
   });
 
   if (opts.json) {
     stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+    if (!res.ok && (foreignShimFailures.has(res) || res.error?.startsWith("shim: refusing to overwrite foreign "))) {
+      stderr.write(`${res.error}\n`);
+    }
   } else if (res.ok) {
     const label = res.dryRun ? "DRY_RUN" : "INSTALLED";
     stdout.write(
-      `${label} ${res.dest} (target: ${res.target}, harnesses: ${res.harnesses.join(",")}, profile: ${res.profile})\n`
+      `${label} ${res.dest} (target: ${res.target}, harnesses: ${res.harnesses.join(",")})\n`
     );
     if (res.adaptersExported.length > 0) {
       stdout.write(`  Adapters exported: ${res.adaptersExported.join(", ")}\n`);
@@ -1396,9 +1337,14 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     if (res.gitignoreUpdated) {
       stdout.write("  Updated .gitignore with .swarm/\n");
     }
+    if (res.shim) {
+      stdout.write(`  Shim written: ${res.shim}\n`);
+    }
     if (!res.dryRun && res.harnesses.includes("codex")) {
       stdout.write("  Note: Run /hooks inside Codex CLI to approve .codex/hooks.json.\n");
     }
+  } else if (foreignShimFailures.has(res) || res.error?.startsWith("shim: refusing to overwrite foreign ")) {
+    stderr.write(`${res.error}\n`);
   } else {
     stderr.write(`[agent-swarm] ${res.error}\n`);
   }

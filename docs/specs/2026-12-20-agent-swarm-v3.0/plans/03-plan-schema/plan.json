@@ -1,0 +1,42 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "03-plan-schema",
+  "title": "v3.0 Plan 03 — plan/spec check, derived spec status, deps and lessons gates, softened R-004, plan-intake v3, check-* deletion",
+  "acs": [
+    {"id": "AC-1", "ears": "WHEN `plan check <planDir>` or `spec check <specDir>` runs, THE SYSTEM SHALL validate against the schemas and report, each as a separate error, every cyclic dependency component, duplicate id, unknown dep, unknown AC reference and intersecting glob pair (spec check: also across plans of one group), exiting 2 with E_PLAN_INVALID if any exist.", "rules": ["R-033"]},
+    {"id": "AC-2", "ears": "IF a builder task glob (role not test-agent) is itself test-shaped, that is the glob text read as a path matches a config.testGlobs pattern, THEN `plan check` and `start` SHALL fail with E_TEST_GLOB_IN_BUILDER; AND WHEN `task done` or `close` attributes changed paths, a path matching config.testGlobs SHALL be attributed only to test-agent tasks.", "rules": ["R-004", "R-020"]},
+    {"id": "AC-3", "ears": "WHEN `start` runs, THE SYSTEM SHALL run the full plan check, SHALL exit 2 with E_DEPS_OPEN when a spec.json dep plan is not CLOSED, SHALL warn on 11 to 15 ACs and SHALL fail on more than 15.", "rules": ["R-033", "R-004"]},
+    {"id": "AC-4", "ears": "WHEN `spec status <specDir>` runs, THE SYSTEM SHALL derive one status per plan with precedence CLOSED > ACTIVE/PAUSED > INVALID > BLOCKED > READY and print the computed waves."},
+    {"id": "AC-5", "ears": "WHEN sync-adapters exports roles, THE SYSTEM SHALL take the role list only from the bundle agents/*.md roster and SHALL reference `scripts/swarm.mjs` commands instead of the deleted check-* scripts."},
+    {"id": "AC-6", "ears": "WHEN plan-intake runs, THE SYSTEM SHALL emit plan.json + plan.md in `plans/<NN-slug>/`, propose one weight per task with a one-line reason in a single table, and re-run `swarm.mjs plan check` until it exits 0."},
+    {"id": "AC-7", "ears": "THE SYSTEM SHALL no longer contain scripts/check-plan.mjs, scripts/check-task.mjs or scripts/check-close.mjs, and the full test suite SHALL stay green after their tests are removed."},
+    {"id": "AC-8", "ears": "WHEN `close` runs, THE SYSTEM SHALL refuse with E_NO_LESSONS, as its last failure, unless the draft `plans/<id>/handover.md` has a non-empty `## Pitfalls & Lessons` section and either docs/LESSONS.md changed since base or the handover holds a line `Lessons: none — <reason>`; on success it SHALL prepend `Outcome: closed` to the draft.", "rules": ["R-009"]},
+    {"id": "AC-9", "ears": "THE SYSTEM SHALL apply the P1 and P2 deferred findings targeted at P3: cross-file $ref keyword scan, empty `--token` on task commands returning E_NOT_OWNER, one shared contract-path resolver, and `plan amend` running the full plan check.", "rules": ["R-025", "R-033"]},
+    {"id": "AC-10", "ears": "THE SYSTEM SHALL pass the full test suite on Linux, keep `plan check` and `spec status` within 500 ms p95 for a 20-plan spec, and report plans 01 and 02 of the live v3.0 spec as CLOSED."}
+  ],
+  "invariants": [
+    {"id": "INV-01", "text": "No .swarm literal outside scripts/lib/run.mjs; plancheck.mjs and cmd/check.mjs join the scan list."},
+    {"id": "INV-02", "text": "run.json stays self-contained; config.testGlobs is read at command time only (contracts.md INV-02 exception list)."},
+    {"id": "INV-03", "text": "git is spawned only through scripts/lib/git.mjs; the lessons check reuses close's changedPaths (no extra spawn)."},
+    {"id": "INV-04", "text": "Error codes are frozen; tests assert codes, exit codes and JSON keys."},
+    {"id": "INV-05", "text": "No concrete model names outside models.json."},
+    {"id": "INV-06", "text": "1 MB cap on every read; glob intersection is an NFA product with no backtracking regex."},
+    {"id": "INV-07", "text": "Zero new dependencies; full test suite green; existing tests edited only as listed in plan.md Contracts section 6."}
+  ],
+  "contracts": ["contracts/plan.schema.json", "contracts/spec.schema.json", "contracts/config.schema.json", "contracts/constitution.json", "contracts/cli.md", "decisions/0019-lessons-gate.md"],
+  "tasks": [
+    {"id": "spine", "role": "code-agent", "weight": "normal", "weightReason": "Glob intersection, SCC, status derivation and attribution rules are core logic every lane imports.", "deps": [], "acs": ["AC-1", "AC-2", "AC-4", "AC-8", "AC-9"],
+     "globs": ["scripts/lib/glob.mjs", "scripts/lib/schema.mjs", "scripts/lib/perm.mjs", "scripts/lib/cmd/common.mjs"]},
+    {"id": "cli", "role": "code-agent", "weight": "normal", "weightReason": "Wires the spine into start, plan/spec commands, task/amend fixes and the close lessons gate.", "deps": ["spine"], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-8", "AC-9"],
+     "globs": ["scripts/lib/plancheck.mjs", "scripts/lib/cmd/check.mjs","scripts/lib/cmd/start.mjs", "scripts/lib/cmd/close.mjs", "scripts/lib/cmd/review.mjs", "scripts/lib/cmd/task.mjs", "scripts/lib/cmd/status.mjs", "scripts/lib/cmd/guards.mjs", "scripts/lib/cmd/amend.mjs", "scripts/swarm.mjs"]},
+    {"id": "legacy", "role": "code-agent", "weight": "light", "weightReason": "Mechanical deletions and string swaps in sync-adapters.", "deps": [], "acs": ["AC-5", "AC-7"],
+     "globs": ["scripts/check-plan.mjs", "scripts/check-task.mjs", "scripts/check-close.mjs", "scripts/sync-adapters.mjs"]},
+    {"id": "skill", "role": "docs-agent", "weight": "light", "weightReason": "Prose rewrite of one skill.", "deps": [], "acs": ["AC-6"],
+     "globs": ["skills/plan-intake/SKILL.md"]},
+    {"id": "tests-v3", "role": "test-agent", "weight": "heavy", "weightReason": "Spec-first tests, fixtures and the pinned v3 test edits are heavy by default.", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-8", "AC-9", "AC-10"],
+     "globs": ["tests/v3/p3/**", "tests/v3/helpers.mjs", "tests/v3/cli.test.mjs", "tests/v3/tasks-reviews-amend.test.mjs"]},
+    {"id": "tests-legacy", "role": "test-agent", "weight": "normal", "weightReason": "Pinned deletions and edits of legacy tests plus one regenerated fixture.", "deps": ["legacy", "skill"], "acs": ["AC-5", "AC-6", "AC-7", "AC-10"],
+     "globs": ["tests/check-task.test.mjs", "tests/plan.test.mjs", "tests/review.test.mjs", "tests/review-v22.test.mjs", "tests/release.test.mjs", "tests/doc-contracts.test.mjs", "tests/pilot-bootstrap.test.mjs", "tests/install.test.mjs", "tests/sync-adapters.test.mjs", "tests/fixtures/skills/**"]}
+  ],
+  "reviews": ["spec", "quality"]
+}

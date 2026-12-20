@@ -1,33 +1,69 @@
 {
-  "tiers": {
-    "TIER_1_FRONTIER": {
-      "agy": { "subagentModel": "pro", "swarmPin": "gemini-4-carbon" },
-      "claude": "opus",
-      "codex": { "model": null, "effort": "high" },
-      "byok": "google/gemini-4-carbon"
-    },
-    "TIER_2_SPECIALIST": {
-      "agy": { "subagentModel": "pro", "swarmPin": "gemini-4-neon" },
-      "claude": "sonnet",
-      "codex": { "model": null, "effort": "medium" },
-      "byok": "google/gemini-4-neon"
-    },
-    "TIER_2_REVIEWER": {
-      "agy": { "subagentModel": "flash", "swarmPin": "gemini-4-carbon" },
-      "claude": "opus",
-      "codex": { "model": null, "effort": "high" },
-      "byok": "google/gemini-4-carbon"
-    },
-    "TIER_3_FAST_CHEAP": {
-      "agy": { "subagentModel": "flash", "swarmPin": "gemini-4-hydrogen" },
-      "claude": "haiku",
-      "codex": { "model": null, "effort": "low" },
-      "byok": "deepseek/deepseek-chat"
-    }
+  "schema": "d3n-swarm/models@1",
+  "weights": {
+    "heavy": [
+      {
+        "model": "agy:gemini-4-neon",
+        "effort": "high"
+      },
+      {
+        "model": "agy:gemini-4-carbon",
+        "effort": "high"
+      },
+      {
+        "model": "claude:opus",
+        "effort": "high"
+      }
+    ],
+    "normal": [
+      {
+        "model": "agy:gemini-4-neon",
+        "effort": "medium"
+      },
+      {
+        "model": "agy:gemini-4-hydrogen",
+        "effort": "high"
+      },
+      {
+        "model": "claude:sonnet",
+        "effort": "medium"
+      }
+    ],
+    "light": [
+      {
+        "model": "agy:gemini-4-hydrogen",
+        "effort": "low"
+      },
+      {
+        "model": "agy:gemini-4-neon",
+        "effort": "low"
+      },
+      {
+        "model": "claude:sonnet",
+        "effort": "low"
+      }
+    ]
   },
-  "roleOverrides": {
-    "security-agent": {
-      "codex": { "effort": "high" }
+  "reviewer": [
+    {
+      "model": "claude:opus",
+      "effort": "high"
+    },
+    {
+      "model": "claude:sonnet",
+      "effort": "high"
+    },
+    {
+      "model": "agy:gemini-4-carbon",
+      "effort": "high"
     }
-  }
+  ],
+  "orchestrator": [
+    {
+      "model": "agy:gemini-pro-orchestrator-neon"
+    },
+    {
+      "model": "claude:opus"
+    }
+  ]
 }

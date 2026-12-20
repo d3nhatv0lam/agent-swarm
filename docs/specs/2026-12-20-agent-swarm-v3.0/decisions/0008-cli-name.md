@@ -1,0 +1,12 @@
+# ADR-0008 — CLI name `d3n-swarm`; personal tool prefix `d3n-`
+- **Status:** Accepted (user choice)
+- **Context:**
+  - `swarm` is too generic.
+  - `d3n:swarm` is impossible on Windows (`:` in file names), and the repo supports win32.
+  - The user plans more tools later.
+- **Decision:**
+  - All of the user's CLIs use `d3n-<tool>` (npm scope `@d3n/<tool>` if published).
+  - This one is `d3n-swarm`, an installer-written shim to `scripts/swarm.mjs`.
+  - The installer never overwrites a foreign `d3n-swarm`.
+  - Runtime dirs keep their names (`.swarm/`).
+- **Trade-off:** Nine characters to type (Tab completes it); one name, no alias.

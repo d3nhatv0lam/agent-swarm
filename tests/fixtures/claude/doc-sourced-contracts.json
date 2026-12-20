@@ -98,7 +98,7 @@
     },
     {
       "id": "write-review-forgery-deny",
-      "description": "PreToolUse Write by code-agent targeting .swarm/reviews/spec.md is denied as forgery",
+      "description": "PreToolUse Write by code-agent targeting .swarm/current/reviews/spec.md is denied as out-of-scope",
       "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
       "payload": {
         "session_id": "claude-root-001",
@@ -107,22 +107,22 @@
         "hook_event_name": "PreToolUse",
         "tool_name": "Write",
         "tool_input": {
-          "file_path": ".swarm/reviews/spec.md",
-          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\nReviewed-Diff: sha256:0000\n"
+          "file_path": ".swarm/current/reviews/spec.md",
+          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\n"
         }
       },
       "expectNormalize": {
         "event": "PreToolUse",
         "sessionId": "claude-code-001",
         "toolName": "Write",
-        "editRelPaths": [".swarm/reviews/spec.md"]
+        "editRelPaths": [".swarm/current/reviews/spec.md"]
       },
       "expectVerdict": "deny",
-      "expectReasonMatch": "spec-reviewer"
+      "expectReasonMatch": "E_OUT_OF_SCOPE"
     },
     {
       "id": "write-reviewer-own-verdict-pass",
-      "description": "PreToolUse Write by spec-reviewer targeting .swarm/reviews/spec.md passes",
+      "description": "PreToolUse Write by spec-reviewer targeting .swarm/current/reviews/spec.md passes",
       "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
       "payload": {
         "session_id": "claude-root-001",
@@ -131,15 +131,15 @@
         "hook_event_name": "PreToolUse",
         "tool_name": "Write",
         "tool_input": {
-          "file_path": ".swarm/reviews/spec.md",
-          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\nReviewed-Diff: sha256:0000\n"
+          "file_path": ".swarm/current/reviews/spec.md",
+          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\n"
         }
       },
       "expectNormalize": {
         "event": "PreToolUse",
         "sessionId": "claude-spec-001",
         "toolName": "Write",
-        "editRelPaths": [".swarm/reviews/spec.md"]
+        "editRelPaths": [".swarm/current/reviews/spec.md"]
       },
       "expectVerdict": "pass"
     },
@@ -166,11 +166,11 @@
         "editRelPaths": ["tests/app.test.js"]
       },
       "expectVerdict": "deny",
-      "expectReasonMatch": "MUST NOT TOUCH"
+      "expectReasonMatch": "E_OUT_OF_SCOPE"
     },
     {
       "id": "notebook-edit-normalize",
-      "description": "PreToolUse NotebookEdit extracts notebook_path",
+      "description": "PreToolUse NotebookEdit extracts notebook_path and denies out-of-scope orchestrator edit while ACTIVE",
       "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
       "payload": {
         "session_id": "claude-root-001",
@@ -187,7 +187,8 @@
         "toolName": "NotebookEdit",
         "editRelPaths": ["notebooks/analysis.ipynb"]
       },
-      "expectVerdict": "pass"
+      "expectVerdict": "deny",
+      "expectReasonMatch": "E_OUT_OF_SCOPE"
     },
     {
       "id": "post-tool-use-pass",
@@ -260,11 +261,11 @@
         "editRelPaths": ["tests/app.test.js"]
       },
       "expectVerdict": "deny",
-      "expectReasonMatch": "MUST NOT TOUCH"
+      "expectReasonMatch": "E_OUT_OF_SCOPE"
     },
     {
       "id": "write-spec-reviewer-agent-type-pass",
-      "description": "PreToolUse Write with shared session_id and agent_type=spec-reviewer (no agent_id) writes .swarm/reviews/spec.md without E15 deadlock",
+      "description": "PreToolUse Write with shared session_id and agent_type=spec-reviewer (no agent_id) writes .swarm/current/reviews/spec.md",
       "env": { "CLAUDE_PROJECT_DIR": "<REPO>" },
       "payload": {
         "session_id": "claude-root-001",
@@ -273,8 +274,8 @@
         "hook_event_name": "PreToolUse",
         "tool_name": "Write",
         "tool_input": {
-          "file_path": ".swarm/reviews/spec.md",
-          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\nReviewed-Diff: sha256:0000\n"
+          "file_path": ".swarm/current/reviews/spec.md",
+          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\n"
         }
       },
       "expectNormalize": {
@@ -283,7 +284,7 @@
         "agentType": "spec-reviewer",
         "isSubagent": true,
         "toolName": "Write",
-        "editRelPaths": [".swarm/reviews/spec.md"]
+        "editRelPaths": [".swarm/current/reviews/spec.md"]
       },
       "expectVerdict": "pass"
     },
@@ -310,7 +311,8 @@
         "toolName": "Write",
         "editRelPaths": ["src/sneak.js"]
       },
-      "expectVerdict": "deny"
+      "expectVerdict": "deny",
+      "expectReasonMatch": "E_ROLE_UNKNOWN"
     },
     {
       "id": "edit-transcript-subagent-id",
@@ -337,7 +339,8 @@
         "toolName": "Edit",
         "editRelPaths": ["src/app.js"]
       },
-      "expectVerdict": "deny"
+      "expectVerdict": "deny",
+      "expectReasonMatch": "E_ROLE_UNKNOWN"
     }
   ]
 }

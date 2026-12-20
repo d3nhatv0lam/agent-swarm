@@ -1,0 +1,44 @@
+{
+  "schema": "d3n-swarm/run@1",
+  "rev": 1,
+  "runId": "plan-valid-20261220T000000Z",
+  "specId": "2026-12-20-demo",
+  "planId": "plan-valid",
+  "planDir": "docs/specs/2026-12-20-demo/plans/plan-valid",
+  "planFp": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base": "0123456789abcdef0123456789abcdef01234567",
+  "branch": "feat/test",
+  "status": "ACTIVE",
+  "owner": {
+    "harness": "claude",
+    "tokenHash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "since": "2026-12-20T00:00:00Z"
+  },
+  "createdAt": "2026-12-20T00:00:00Z",
+  "tasks": [
+    {
+      "id": "t-1",
+      "role": "code-agent",
+      "globs": [
+        "src/**"
+      ],
+      "weight": "normal",
+      "deps": [],
+      "state": "pending",
+      "attempts": 0,
+      "quotaRetries": 0,
+      "model": null,
+      "history": []
+    }
+  ],
+  "reviews": {},
+  "amendments": [],
+  "requiredReviews": [
+    "spec",
+    "quality"
+  ],
+  "verifyCmd": [
+    "npm",
+    "test"
+  ]
+}

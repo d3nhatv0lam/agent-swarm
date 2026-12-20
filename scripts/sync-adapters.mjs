@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Cross-platform adapter exporter (`P4`).
- * Reads canonical `agents/*.md` + `models.json` (+ optional `<outDir>/.swarm/swarm.config.json` overrides)
- * and generates native agent definitions and non-destructive `PreToolUse` hook configs.
+ * Cross-platform adapter exporter.
+ * Reads canonical `agents/*.md` and generates native agent definitions
+ * and non-destructive `PreToolUse` hook configs.
  */
 
 import fs from "node:fs";
@@ -22,17 +22,9 @@ const CLAUDE_TOOL_MAP = {
   invoke_subagent: ["Agent"]
 };
 
-const SLOW_REASONING_MODEL_REGEX = /\b(reasoner|r1|thinking|qwq)\b/i;
-const REVIEWER_TIER = "TIER_2_REVIEWER";
-const SPECIALIST_TIER = "TIER_2_SPECIALIST";
-
 export const GENERIC_MARKER_START = "<!-- agent-swarm:start -->";
 export const GENERIC_MARKER_END = "<!-- agent-swarm:end -->";
 export const EXPORTED_SKILLS = Object.freeze(["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
-
-function isPlainObject(v) {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
 
 function readJsonOrEmpty(file, label) {
   if (!fs.existsSync(file)) return {};
@@ -69,103 +61,13 @@ export function hookCommandFor(outDir, scriptName, bundleRoot = BUNDLE_ROOT, { p
 
 export function renderSkill(raw, outDir, bundleRoot = BUNDLE_ROOT, { preferAbsolute = false } = {}) {
   const templatePath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot, { preferAbsolute });
-  const checkPlanPath = bundlePathFor(outDir, "scripts/check-plan.mjs", bundleRoot, { preferAbsolute });
-  const checkPlanCmd = formatNodeScriptCommand(checkPlanPath);
   const rewritten = String(raw)
     .replace(/\r\n?/g, "\n")
-    .replace(/<bundle>\/spec\/PLAN\.template\.md\b|(?<![\w/\\.-])spec\/PLAN\.template\.md\b/g, () => templatePath)
-    .replace(
-      /node\s+(?:<bundle>\/)?(?:scripts\/)?check-plan\.mjs\b|<bundle>\/scripts\/check-plan\.mjs\b|(?<![\w/\\.-])(?:scripts\/)?check-plan\.mjs\b/g,
-      (m) => (m.startsWith("node") ? checkPlanCmd : checkPlanPath)
-    );
+    .replace(/<bundle>\/spec\/PLAN\.template\.md\b|(?<![\w/\\.-])spec\/PLAN\.template\.md\b/g, () => templatePath);
   return rewriteBundleScriptRefs(rewritten, outDir, bundleRoot, { preferAbsolute });
 }
 
 export const renderPlanIntakeSkill = renderSkill;
-
-function hasSpecialistConfig(modelsCfg, swarmCfg, harness) {
-  return Boolean(
-    modelsCfg?.tiers?.[SPECIALIST_TIER]?.[harness] !== undefined ||
-    swarmCfg?.models?.tiers?.[SPECIALIST_TIER]?.[harness] !== undefined ||
-    swarmCfg?.models?.[SPECIALIST_TIER]?.[harness] !== undefined
-  );
-}
-
-function resolveRawHarnessModel(modelsCfg, swarmCfg, agent, harness) {
-  const tierBase = modelsCfg?.tiers?.[agent?.tier]?.[harness];
-  const roleBase = agent?.name ? modelsCfg?.roleOverrides?.[agent.name]?.[harness] : undefined;
-  const tierUser = swarmCfg?.models?.tiers?.[agent?.tier]?.[harness] ?? swarmCfg?.models?.[agent?.tier]?.[harness];
-  const roleUser = agent?.name
-    ? swarmCfg?.models?.roleOverrides?.[agent.name]?.[harness] ?? swarmCfg?.models?.roles?.[agent.name]?.[harness]
-    : undefined;
-
-  if (harness === "codex") {
-    return {
-      model: null,
-      effort: "medium",
-      ...(isPlainObject(tierBase) ? tierBase : {}),
-      ...(isPlainObject(roleBase) ? roleBase : {}),
-      ...(isPlainObject(tierUser) ? tierUser : {}),
-      ...(isPlainObject(roleUser) ? roleUser : {})
-    };
-  }
-  if (harness === "agy") {
-    return {
-      subagentModel: null,
-      swarmPin: null,
-      ...(isPlainObject(tierBase) ? tierBase : {}),
-      ...(isPlainObject(roleBase) ? roleBase : {}),
-      ...(isPlainObject(tierUser) ? tierUser : {}),
-      ...(isPlainObject(roleUser) ? roleUser : {})
-    };
-  }
-  const pick = (v) => (typeof v === "string" ? v : typeof v?.model === "string" ? v.model : null);
-  return pick(roleUser) ?? pick(tierUser) ?? pick(roleBase) ?? pick(tierBase);
-}
-
-export function describeReviewerSpecialistCollision(reviewer, specialist, harness) {
-  if (harness === "agy") {
-    if (!isPlainObject(reviewer) || !isPlainObject(specialist)) return null;
-    const parts = [];
-    if (reviewer.subagentModel && specialist.subagentModel && reviewer.subagentModel === specialist.subagentModel) {
-      parts.push(`subagentModel=${JSON.stringify(reviewer.subagentModel)}`);
-    }
-    if (reviewer.swarmPin && specialist.swarmPin && reviewer.swarmPin === specialist.swarmPin) {
-      parts.push(`swarmPin=${JSON.stringify(reviewer.swarmPin)}`);
-    }
-    return parts.length ? parts.join(", ") : null;
-  }
-  if (harness === "codex") {
-    if (!isPlainObject(reviewer) || !isPlainObject(specialist)) return null;
-    const revModel = reviewer.model || null;
-    const specModel = specialist.model || null;
-    if (revModel === specModel && reviewer.effort && specialist.effort && reviewer.effort === specialist.effort) {
-      return `model=${JSON.stringify(revModel)}, effort=${JSON.stringify(reviewer.effort)}`;
-    }
-    return null;
-  }
-  if (typeof reviewer === "string" && typeof specialist === "string" && reviewer === specialist) {
-    return JSON.stringify(reviewer);
-  }
-  return null;
-}
-
-export function resolveHarnessModel(modelsCfg, swarmCfg, agent, harness, options = {}) {
-  const resolved = resolveRawHarnessModel(modelsCfg, swarmCfg, agent, harness);
-  if (agent?.tier === REVIEWER_TIER && hasSpecialistConfig(modelsCfg, swarmCfg, harness)) {
-    const specialist = resolveRawHarnessModel(modelsCfg, swarmCfg, { name: "", tier: SPECIALIST_TIER }, harness);
-    const detail = describeReviewerSpecialistCollision(resolved, specialist, harness);
-    if (detail) {
-      const label = agent.name ? `role "${agent.name}" (${REVIEWER_TIER})` : REVIEWER_TIER;
-      const msg = `[agent-swarm] Warning: reviewer ${label} on ${harness} collides with ${SPECIALIST_TIER} (${detail}); cross-model review diversity is reduced.`;
-      const handled = typeof options.onWarn === "function" || Array.isArray(options.warnings);
-      if (typeof options.onWarn === "function") options.onWarn(msg);
-      if (Array.isArray(options.warnings)) options.warnings.push(msg);
-      if (!handled) process.stderr.write(`${msg}\n`);
-    }
-  }
-  return resolved;
-}
 
 function mergePreToolUseHook(existing, scriptName, entry) {
   const next = { ...existing };
@@ -245,38 +147,31 @@ export function renderGenericAgentsBlock(
   { preferAbsolute = false, skills = EXPORTED_SKILLS } = {}
 ) {
   const tplPath = bundlePathFor(outDir, "spec/PLAN.template.md", bundleRoot, { preferAbsolute });
-  const detectCmd = hookCommandFor(outDir, "detect-presets.mjs", bundleRoot, { preferAbsolute });
-  const checkPlanCmd = hookCommandFor(outDir, "check-plan.mjs", bundleRoot, { preferAbsolute });
-  const runLockedCmd = hookCommandFor(outDir, "run-locked.mjs", bundleRoot, { preferAbsolute });
-  const checkCloseCmd = hookCommandFor(outDir, "check-close.mjs", bundleRoot, { preferAbsolute });
-  const roleList = agents.length
-    ? agents.map((a) => `\`${a.name}\``).join(", ")
-    : "`orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `security-agent`, `ui-agent`, `fast-executor`, `spec-reviewer`, `quality-reviewer`";
+  const swarmCmd = hookCommandFor(outDir, "swarm.mjs", bundleRoot, { preferAbsolute });
+  const roleList = agents.map((a) => `\`${a.name}\``).join(", ");
   const skillList = skills.map((name) => `\`.agent-swarm/${name}.md\``).join(", ");
 
   return [
-    "## Agent Swarm (Generic / Tier-2 Best-Effort)",
+    "## Agent Swarm (Generic / Best-Effort)",
     "",
-    "> No runtime hooks are installed in generic mode. Enforce every gate manually via the scripts below.",
+    "> No runtime hooks are installed in generic mode. Enforce every gate via the CLI commands below.",
     "",
     "### Key Files",
-    `- **Exported skills:** ${skillList}`,
+    ...(skills.length > 0 ? [`- **Exported skills:** ${skillList}`] : []),
     `- **Plan template:** \`${tplPath}\``,
     `- **Role definitions:** \`.agent-swarm/roles/*.md\` (${roleList})`,
     "",
-    "### Manual Gate Commands",
-    `1. **Detect presets (Phase 0):** \`${detectCmd} --repo . --write\``,
-    `2. **Plan readiness gate (Phase 0, hard gate):** \`${checkPlanCmd} --plan <repo-relative-plan-path> --json\` — must exit \`0\` (\`READY\`) before setting \`Status: ACTIVE\` with \`Source Plan:\` and \`Base Commit:\` in \`.swarm/SHARED_MEMORY.md\`. If \`SUGGEST_SINGLE_AGENT\` is reported, ask the user before starting a swarm.`,
-    `3. **Single-flight heavy builds/tests (Phase 2–3):** \`${runLockedCmd} --wait 120 -- <cmd>\``,
-    `4. **Diff fingerprint for reviews (Phase 2.5):** \`${checkCloseCmd} --repo . --fingerprint\` — \`spec-reviewer\` writes \`.swarm/reviews/spec.md\` first; \`quality-reviewer\` writes \`.swarm/reviews/quality.md\` after spec \`PASS\` (or \`SKIPPED\` below threshold); \`ui-agent\` writes \`.swarm/reviews/ui.md\` when UI review is required. All record \`Reviewed-Diff: sha256:<hex>\` and \`Evidence:\` for \`PASS\`.`,
-    `5. **Close gate (Phase 4, hard gate):** \`${checkCloseCmd} --repo . --json\` — must exit \`0\` (\`CLOSE_OK\`) before setting \`Status: CLOSED\`.`,
+    "### CLI Gate Commands",
+    `1. **Plan check:** \`${swarmCmd} plan check <planDir> --json\` — must exit \`0\` before \`${swarmCmd} start <planDir> --as <harness>\`.`,
+    `2. **Task lifecycle & verify:** \`${swarmCmd} task start <id> --model <m> --token <t>\`, \`${swarmCmd} task brief <id>\`, \`${swarmCmd} verify --red --token <t>\`, \`${swarmCmd} verify --token <t>\`, \`${swarmCmd} task done <id> --token <t>\`.`,
+    `3. **Reviews:** \`${swarmCmd} review start <kind> --model <m> --token <t>\` (\`spec\` first, then \`quality\`, \`security\`/\`ui\` when required); reviewers write verdicts to \`.swarm/current/reviews/<kind>.md\`.`,
+    `4. **Close gate:** \`${swarmCmd} close --token <t>\` — must exit \`0\`.`,
     "",
-    "### Five Non-Negotiable Laws",
-    "1. **Single Owner per Lane:** Edit only paths inside your role's `owns` globs; never modify Orchestrator state files or another reviewer's verdict file.",
-    "2. **Read-Only Reviewers:** `spec-reviewer`, `quality-reviewer`, and `ui-agent` are read-only on repository code and own only `.swarm/reviews/spec.md` / `.swarm/reviews/quality.md` / `.swarm/reviews/ui.md`.",
+    "### Core Rules",
+    "1. **Single Owner per Lane:** Edit only paths inside your task's globs; never modify `.swarm/current/run.json` directly.",
+    "2. **Read-Only Reviewers:** `spec-reviewer`, `quality-reviewer`, `security-agent`, and `ui-agent` are read-only on repository code and write only their `.swarm/current/reviews/<kind>.md` file.",
     "3. **Verifiable Proof & Test Integrity:** Report `path/to/file:line`, command, exit code, and proof snippet. Never delete, weaken, or skip existing assertions.",
-    "4. **Hardware & Retry Cap:** Serialize heavy builds/tests with `run-locked.mjs`; stop and escalate after `N = 2` consecutive failed fix attempts.",
-    "5. **No Auto-Deploy:** Never run `git push`, `gh pr merge`, `gh release create`, package publish, or infrastructure deploy without explicit human approval."
+    "4. **No Commits During Run & No Auto-Deploy:** Never run `git commit`, `git push`, `gh pr merge`, `gh release create`, package publish, or deploy without explicit human approval."
   ].join("\n");
 }
 
@@ -309,14 +204,10 @@ export function exportAdapters({
   target,
   outDir,
   bundleRoot = BUNDLE_ROOT,
-  cheapModel = null,
-  experimental = false,
   preferAbsolute = false,
   onWarn = null
 }) {
   const agents = [...loadAgents(path.join(bundleRoot, "agents")).values()];
-  const modelsCfg = JSON.parse(fs.readFileSync(path.join(bundleRoot, "models.json"), "utf8"));
-  const swarmCfg = readJsonOrEmpty(path.join(outDir, ".swarm", "swarm.config.json"), "swarm.config.json");
   const warnings = [];
   const warn = (msg) => {
     if (!warnings.includes(msg)) {
@@ -324,13 +215,11 @@ export function exportAdapters({
       if (typeof onWarn === "function") onWarn(msg);
     }
   };
-  const hasReviewerAgent = agents.some((a) => a.tier === REVIEWER_TIER);
 
   if (target === "claude") {
     const agentsOut = path.join(outDir, ".claude", "agents");
     fs.mkdirSync(agentsOut, { recursive: true });
     for (const agent of agents) {
-      const claudeModel = resolveHarnessModel(modelsCfg, swarmCfg, agent, "claude", { onWarn: warn }) || "sonnet";
       const mappedTools = [...new Set(agent.tools.flatMap((t) => CLAUDE_TOOL_MAP[t] ?? []))];
       const body = rewriteBundleScriptRefs(
         agent.body.replace(/\binvoke_subagent\b/g, "Agent"),
@@ -338,11 +227,8 @@ export function exportAdapters({
         bundleRoot,
         { preferAbsolute }
       ).replace(/\n$/, "");
-      const lines = ["---", `name: ${agent.name}`, `description: ${JSON.stringify(agent.description)}`, `model: ${claudeModel}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
+      const lines = ["---", `name: ${agent.name}`, `description: ${JSON.stringify(agent.description)}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
       fs.writeFileSync(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), "utf8");
-    }
-    if (!hasReviewerAgent) {
-      resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "claude", { onWarn: warn });
     }
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".claude/skills", warn, { preferAbsolute });
     const settingsPath = path.join(outDir, ".claude", "settings.json");
@@ -359,22 +245,16 @@ export function exportAdapters({
     const destDir = path.join(outDir, ".codex", "agents");
     fs.mkdirSync(destDir, { recursive: true });
     for (const agent of agents) {
-      const codex = resolveHarnessModel(modelsCfg, swarmCfg, agent, "codex", { onWarn: warn });
       const safeName = agent.name.replace(/-/g, "_");
       const body = rewriteBundleScriptRefs(agent.body, outDir, bundleRoot, { preferAbsolute }).replace(/\n$/, "");
       const lines = [
         `name = ${JSON.stringify(safeName)}`,
         `description = ${JSON.stringify(agent.description)}`,
-        ...(codex.model ? [`model = ${JSON.stringify(codex.model)}`] : []),
-        `model_reasoning_effort = ${JSON.stringify(codex.effort)}`,
         ...(agent.readOnly ? [`sandbox_mode = "read-only"`] : []),
         `developer_instructions = ${formatTomlMultiline(body)}`,
         ""
       ];
       fs.writeFileSync(path.join(destDir, `${safeName}.toml`), lines.join("\n"), "utf8");
-    }
-    if (!hasReviewerAgent) {
-      resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "codex", { onWarn: warn });
     }
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".agents/skills", warn, { preferAbsolute });
     const hooksPath = path.join(outDir, ".codex", "hooks.json");
@@ -433,39 +313,12 @@ export function exportAdapters({
       rolesDir,
       planIntakeFile,
       skillFiles,
-      note: "Generic target is Tier 2 (best-effort, no hooks): run check-plan.mjs, run-locked.mjs, and check-close.mjs manually.",
+      note: "Generic target is best-effort (no hooks): run swarm.mjs plan check, verify, and close manually.",
       warnings
     };
   }
 
-  if (target === "byok") {
-    if (!experimental) {
-      throw new Error('Target "byok" is gated behind --experimental.');
-    }
-    const tier3Model = cheapModel || resolveHarnessModel(modelsCfg, swarmCfg, { name: "fast-executor", tier: "TIER_3_FAST_CHEAP" }, "byok", { onWarn: warn });
-    if (SLOW_REASONING_MODEL_REGEX.test(tier3Model)) {
-      throw new Error(`[Guardrail] "${tier3Model}" is a slow reasoning model. Layer-3 Executor requires a fast non-thinking model.`);
-    }
-    const destDir = path.join(outDir, ".swarm", "adapters");
-    fs.mkdirSync(destDir, { recursive: true });
-    const routing = {
-      dataPolicy: { requireZeroDataRetention: true, forbidSecretsAndEnvFiles: true },
-      roles: Object.fromEntries(
-        agents.map((a) => [
-          a.name,
-          { tier: a.tier, model: a.tier === "TIER_3_FAST_CHEAP" ? tier3Model : resolveHarnessModel(modelsCfg, swarmCfg, a, "byok", { onWarn: warn }) }
-        ])
-      )
-    };
-    if (!hasReviewerAgent) {
-      resolveHarnessModel(modelsCfg, swarmCfg, { name: "", tier: REVIEWER_TIER }, "byok", { onWarn: warn });
-    }
-    const outFile = path.join(destDir, "byok-routing.json");
-    fs.writeFileSync(outFile, `${JSON.stringify(routing, null, 2)}\n`, "utf8");
-    return { routingFile: outFile, warnings };
-  }
-
-  throw new Error(`Unsupported --target "${target}". Expected: claude | codex | generic${experimental ? " | byok" : ""}`);
+  throw new Error(`Unsupported --target "${target}". Expected: claude | codex | generic`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
@@ -473,11 +326,9 @@ if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLTo
   const getArg = (flag, fallback) => { const i = args.indexOf(flag); return i !== -1 && args[i + 1] ? args[i + 1] : fallback; };
   const target = getArg("--target", "");
   const outDir = path.resolve(getArg("--out", process.cwd()));
-  const cheapModel = getArg("--cheap-model", null);
-  const experimental = args.includes("--experimental");
   const preferAbsolute = args.includes("--prefer-absolute");
-  const res = exportAdapters({ target, outDir, cheapModel, experimental, preferAbsolute });
+  const res = exportAdapters({ target, outDir, preferAbsolute });
   for (const w of res.warnings ?? []) process.stderr.write(`${w}\n`);
-  process.stdout.write(`Exported ${target} adapter configs to: ${res.agentsDir ?? res.agentsMd ?? res.routingFile}\n`);
+  process.stdout.write(`Exported ${target} adapter configs to: ${res.agentsDir ?? res.agentsMd}\n`);
   if (res.note) process.stdout.write(`Note: ${res.note}\n`);
 }

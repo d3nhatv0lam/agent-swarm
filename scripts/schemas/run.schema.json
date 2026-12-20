@@ -1,0 +1,401 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "run.schema.json",
+  "title": ".swarm/current/run.json — written only by the CLI (R-021, R-030)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "rev",
+    "runId",
+    "specId",
+    "planId",
+    "planDir",
+    "planFp",
+    "base",
+    "branch",
+    "status",
+    "owner",
+    "createdAt",
+    "tasks",
+    "reviews",
+    "amendments",
+    "requiredReviews",
+    "verifyCmd"
+  ],
+  "properties": {
+    "schema": {
+      "const": "d3n-swarm/run@1"
+    },
+    "rev": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Incremented on every write; writers compare-and-swap under the lock."
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*-[0-9]{8}T[0-9]{6}Z$",
+      "description": "<planId>-<UTC timestamp>; also the archive folder name."
+    },
+    "specId": {
+      "$ref": "#/$defs/id"
+    },
+    "planId": {
+      "$ref": "#/$defs/id"
+    },
+    "planDir": {
+      "type": "string",
+      "description": "Repo-relative POSIX path of the plan directory."
+    },
+    "planFp": {
+      "$ref": "#/$defs/sha256",
+      "description": "sha256 over LF(plan.json) + \"\\0\" + LF(plan.md) + for each referenced contract (sorted path): \"\\0\" + path + \"\\0\" + LF(content). Snapshot at current/plan.snapshot.json."
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "branch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "ACTIVE",
+        "PAUSED"
+      ],
+      "description": "CLOSED/ABORTED exist only in archive (outcome field)."
+    },
+    "outcome": {
+      "enum": [
+        "closed",
+        "aborted"
+      ],
+      "description": "Set only in the archived copy."
+    },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "harness",
+        "tokenHash",
+        "since"
+      ],
+      "properties": {
+        "harness": {
+          "$ref": "#/$defs/harness"
+        },
+        "tokenHash": {
+          "$ref": "#/$defs/sha256",
+          "description": "sha256 of the token printed by start/resume/takeover; the token itself is never stored."
+        },
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "role",
+          "globs",
+          "weight",
+          "deps",
+          "state",
+          "attempts",
+          "quotaRetries",
+          "history"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "role": {
+            "$ref": "#/$defs/role"
+          },
+          "globs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Copied from plan.json at start/amend so hooks read one file."
+          },
+          "weight": {
+            "enum": [
+              "light",
+              "normal",
+              "heavy"
+            ]
+          },
+          "deps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "failed",
+              "blocked"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Counts exit=error only (R-040)."
+          },
+          "quotaRetries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "harness:model of the current/last dispatch; history only, never re-validated."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "event"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "event": {
+                  "enum": [
+                    "start",
+                    "done",
+                    "fail",
+                    "reset"
+                  ]
+                },
+                "model": {
+                  "type": "string"
+                },
+                "exit": {
+                  "enum": [
+                    "quota",
+                    "model-unavailable",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "effort": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              null
+            ]
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/sha256"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "path -> content hash recorded at task done (R-020); null = the task deleted the file."
+          }
+        }
+      }
+    },
+    "reviews": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(spec|quality|ui|security)$": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "planFp",
+            "contentFp",
+            "model",
+            "startedAt"
+          ],
+          "properties": {
+            "planFp": {
+              "$ref": "#/$defs/sha256"
+            },
+            "contentFp": {
+              "$ref": "#/$defs/contentFp"
+            },
+            "model": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      }
+    },
+    "verify": {
+      "type": "array",
+      "description": "Added in P4. Last entries are evidence for R-001/R-002.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at",
+          "mode",
+          "exit",
+          "ok",
+          "contentFp"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mode": {
+            "enum": [
+              "green",
+              "red"
+            ]
+          },
+          "exit": {
+            "type": "integer"
+          },
+          "contentFp": {
+            "$ref": "#/$defs/contentFp"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "amendments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at",
+          "oldFp",
+          "newFp",
+          "reason",
+          "human"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "oldFp": {
+            "$ref": "#/$defs/sha256"
+          },
+          "newFp": {
+            "$ref": "#/$defs/sha256"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "human": {
+            "type": "boolean",
+            "description": "true when ACs/contracts/invariants changed (R-006)."
+          },
+          "rebasedFrom": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "Set when a human resume moved base to HEAD (P1-AC6)."
+          }
+        }
+      }
+    },
+    "requiredReviews": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "spec",
+          "quality",
+          "ui",
+          "security"
+        ]
+      },
+      "contains": {
+        "const": "spec"
+      },
+      "description": "Copied from plan.json at start/amend (INV-02)."
+    },
+    "verifyCmd": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "description": "Snapshot of plan.verify.test or config.verify.test at start/amend; verify never re-reads config (anti-tamper)."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "contentFp": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Computed in-process: sha256 over sorted (path \\0 sha256(bytes)) of `git ls-files -co --exclude-standard -z`, excluding swarmDir and the spec folder. No git add, so no clean filters run and staging is irrelevant."
+    },
+    "harness": {
+      "enum": [
+        "claude",
+        "agy",
+        "codex",
+        "generic"
+      ]
+    },
+    "role": {
+      "enum": [
+        "code-agent",
+        "test-agent",
+        "docs-agent",
+        "security-agent",
+        "ui-agent"
+      ]
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "05-shell-matcher",
+  "title": "v3.0 Plan 05 — one command-as-typed matcher, v2.2 hook inputs removal, reviewer commands, outside-repo policy, publish protection option, PAUSED parity",
+  "acs": [
+    {"id": "AC-1", "ears": "THE SYSTEM SHALL tokenize shell text only in scripts/lib/shell.mjs `parseCommand`, and every hook guard and command allowlist SHALL decide from its segments.", "rules": ["R-010", "R-011", "R-021", "R-022"]},
+    {"id": "AC-2", "ears": "IF a command contains a construct the matcher does not model, THEN deny-guards SHALL apply their conservative raw-text check and allowlists SHALL deny; text in data positions SHALL never trigger a state, publish or history deny.", "rules": ["R-010", "R-011", "R-021"]},
+    {"id": "AC-3", "ears": "WHILE a run is ACTIVE, THE hook SHALL allow a reviewer of kind K to run grep, git grep, cat, head, tail, wc, ls, git diff|log|show|status, `node --test <repo files>`, `node <current/scratch/K/*.mjs>` and `d3n-swarm status --json`, without env prefixes, wrappers or writing redirects.", "rules": ["R-020"]},
+    {"id": "AC-4", "ears": "THE hook SHALL honor the publish opt-in only from its own process environment and SHALL NOT deny a command for mentioning or setting that variable.", "rules": ["R-010"]},
+    {"id": "AC-5", "ears": "WHILE a run is ACTIVE, THE hook SHALL deny file-tool and shell writes that resolve outside repoRoot with E_OUT_OF_SCOPE, except inside config.memoryDirs or the null device.", "rules": ["R-020"]},
+    {"id": "AC-6", "ears": "THE hook SHALL decide every rule it still enforces through the v3 guard, and the roles.json, .hook-sessions.json, SHARED_MEMORY.md and CHECKPOINT.md code paths, policy-core's legacy parser imports, scripts/resume.mjs and scripts/archive-run.mjs SHALL be gone, with shell.mjs at 500 lines or fewer.", "rules": ["R-021", "R-026"]},
+    {"id": "AC-7", "ears": "WHERE config.publish.mode is pr-only (the default when the repo has a remote), THE hook SHALL deny agent pushes to protectedBranches or to an undeterminable target and every `gh pr merge`; WHERE allow (the default without a remote), the opt-in rule alone; WHILE a run exists, every publish command.", "rules": ["R-010"]},
+    {"id": "AC-8", "ears": "WHILE a run is PAUSED, THE hook SHALL deny shell writes of every session except the root orchestrator exactly as it denies their file-tool writes, and SHALL deny the root orchestrator writes under current/ outside current/orchestrator/.", "rules": ["R-020", "R-021", "R-026"]},
+    {"id": "AC-9", "ears": "THE SYSTEM SHALL keep the P1 guard suite and the P2 parity suite green and the hook decision within 150 ms p95 on Linux.", "rules": ["R-010", "R-011", "R-020", "R-021", "R-022", "R-026"]}
+  ],
+  "invariants": [
+    {"id": "INV-01", "text": "No .swarm literal outside scripts/lib/run.mjs; publish.mjs joins the scan list."},
+    {"id": "INV-02", "text": "run.json stays self-contained; hook-time config reads are limited to config.publish and config.memoryDirs (contracts.md INV-02 exception list)."},
+    {"id": "INV-03", "text": "git is spawned only through scripts/lib/git.mjs, including the remote and branch lookups in publish.mjs."},
+    {"id": "INV-04", "text": "Error codes are frozen; every deny reason starts with [E_CODE]."},
+    {"id": "INV-06", "text": "The matcher is a single-pass scanner; no regex is built from command input."},
+    {"id": "INV-07", "text": "Zero new dependencies; full test suite green; existing tests edited only as listed in plan.md Contracts section 6."}
+  ],
+  "contracts": ["contracts/config.schema.json", "contracts/constitution.json", "contracts/cli.md", "decisions/0018-publish-protection-option.md", "decisions/0005-paused-side-task-mode.md"],
+  "tasks": [
+    {"id": "matcher", "role": "code-agent", "weight": "heavy", "weightReason": "Security-critical tokenizer that every guard depends on.", "deps": [], "acs": ["AC-1", "AC-2", "AC-6"],
+     "globs": ["scripts/lib/shell.mjs"]},
+    {"id": "guards", "role": "code-agent", "weight": "normal", "weightReason": "Re-targets existing guards onto the matcher and adds the publish, outside-repo and PAUSED rules.", "deps": ["matcher"], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7", "AC-8", "AC-9"],
+     "globs": ["scripts/lib/guard-v3.mjs", "scripts/lib/policy-core.mjs", "scripts/lib/publish.mjs", "scripts/lib/run-hook.mjs"]},
+    {"id": "legacy", "role": "code-agent", "weight": "light", "weightReason": "Deletes dead v2.2 state readers and two scripts.", "deps": ["guards"], "acs": ["AC-6"],
+     "globs": ["scripts/lib/lanes.mjs", "scripts/lib/state.mjs", "scripts/resume.mjs", "scripts/archive-run.mjs"]},
+    {"id": "roles", "role": "code-agent", "weight": "light", "weightReason": "Frontmatter allowlist edits only.", "deps": [], "acs": ["AC-3"],
+     "globs": ["agents/spec-reviewer.md", "agents/quality-reviewer.md"]},
+    {"id": "skill", "role": "docs-agent", "weight": "light", "weightReason": "One interview step in brainstorm.", "deps": [], "acs": ["AC-7"],
+     "globs": ["skills/brainstorm/SKILL.md"]},
+    {"id": "tests-v3", "role": "test-agent", "weight": "heavy", "weightReason": "Spec-first matcher, publish, PAUSED and parity tests.", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7", "AC-8", "AC-9"],
+     "globs": ["tests/v3/p5/**"]},
+    {"id": "tests-legacy", "role": "test-agent", "weight": "normal", "weightReason": "Port-then-delete of legacy hook tests per Contracts section 6.", "deps": ["guards", "legacy", "roles"], "acs": ["AC-6", "AC-9"],
+     "globs": ["tests/policy-core.test.mjs", "tests/lanes-v22.test.mjs", "tests/archive-run.test.mjs", "tests/resume.test.mjs", "tests/hooks.test.mjs", "tests/state.test.mjs", "tests/guardrails-v22.test.mjs", "tests/models.test.mjs", "tests/hook-selftest.test.mjs", "tests/fixtures/claude/**", "tests/fixtures/codex/**", "tests/fixtures/agy/**"]}
+  ],
+  "reviews": ["spec", "quality", "security"]
+}
