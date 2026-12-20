@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :--- |
 | `plans/01-prompts-docs-skills.md` | `CLOSED` | `9796134` | `4c6dd95` |
 | `plans/02-code-gates.md` | `CLOSED` | `8bdbe8e` | `585512c` |
-| `plans/04-guardrail-ergonomics.md` | `READY` | `-` | `-` |
+| `plans/04-guardrail-ergonomics.md` | `CLOSED` | `0d2c686` | `6bf0fb8` |
 | `plans/03-runtime-continuity.md` | `READY` | `-` | `-` |
 
 ## Checklist
@@ -29,10 +29,10 @@
 - [x] Plan 02 — verdict parser: ui kind, INCONCLUSIVE, Evidence
 - [x] Plan 02 — ui.md ownership (lanes/policy-core/ui-agent) + Hard UI Gate in check-close
 - [x] Plan 02 — Plan Metadata validation + check-task.mjs + runtime file protection
-- [x] Plan 02 — CLOSED → handover `handovers/02-code-gates-close.md` (self-update pending user approval)
-- [ ] Plan 04 — executed-text guards + Law #5 idle opt-in + cross-platform normalize
-- [ ] Plan 04 — export path rewrites, generic block, clean-loose ownership, test hardening
-- [ ] Plan 04 — CLOSED → handover → self-update (user approval)
+- [x] Plan 02 — CLOSED → handover `handovers/02-code-gates-close.md` (self-update done 2026-12-20, bundles @ `75f85fc`)
+- [x] Plan 04 — executed-text guards + Law #5 idle opt-in + cross-platform normalize
+- [x] Plan 04 — export path rewrites, generic block, clean-loose ownership, test hardening
+- [x] Plan 04 — CLOSED → handover `handovers/04-guardrail-ergonomics-close.md` (self-update pending user approval)
 - [ ] Plan 03 — archive-run.mjs + resume.mjs + policy guard + paused-run unlock
 - [ ] Plan 03 — v2.2.0 version bump + CHANGELOG release + old plan marked SUPERSEDED verified
 - [ ] Plan 03 — CLOSED → handover → self-update (user approval) → Lifecycle COMPLETED
@@ -41,3 +41,4 @@
 
 - `handovers/01-prompts-docs-skills-close.md` — Plan 01 close (2026-12-19)
 - `handovers/02-code-gates-close.md` — Plan 02 close (2026-12-19)
+- `handovers/04-guardrail-ergonomics-close.md` — Plan 04 close (2026-12-20)
