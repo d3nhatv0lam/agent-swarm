@@ -1,0 +1,33 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "05-thin-hook",
+  "title": "v3.0 Plan 05 — Thin hook: one scanner, a table of dangerous commands, publish option, v2.2 engine disconnected",
+  "acs": [
+    {"id": "AC-1", "ears": "WHEN inspect(command) runs, THE SYSTEM SHALL scan the command once and return the matched rule groups and plain write targets, SHALL never throw, and SHALL add no group for input it does not understand."},
+    {"id": "AC-2", "ears": "WHEN decide() receives a command listed in contracts/hook-corpus.json rows, THE SYSTEM SHALL return that row's idle result without a run and its active result during an ACTIVE run.", "rules": ["R-010", "R-011", "R-021", "R-022"]},
+    {"id": "AC-3", "ears": "WHEN guardV3 decides on a shell command, THE SYSTEM SHALL take every publish, deploy, history, work-losing git, dependency, state, bundle, hook-config and installer decision from inspect, and SHALL never match text inside heredoc bodies or quoted arguments.", "rules": ["R-010", "R-011", "R-021", "R-022"]},
+    {"id": "AC-4", "ears": "WHEN an agent publish command is seen, THE SYSTEM SHALL deny it while a run exists, and when idle SHALL apply config.publish (ADR-0018): pr-only denies pushes to protected or unknown branches and every gh pr merge; all other publish commands need the opt-in from the hook's own environment.", "rules": ["R-010"]},
+    {"id": "AC-5", "ears": "WHEN decide() handles a PreToolUse event, THE SYSTEM SHALL return the v3 guard's verdict without calling evaluate or loadState, and the agy recorder SHALL write no file when no run exists."},
+    {"id": "AC-6", "ears": "WHILE a run is PAUSED, IF the root orchestrator writes with a file tool under current/ outside current/orchestrator/, THEN THE SYSTEM SHALL deny it with E_STATE_WRITE.", "rules": ["R-021"]},
+    {"id": "AC-7", "ears": "THE SYSTEM SHALL name no deleted script in the four agent prompts and skills/agent-swarm/SKILL.md, and the full test suite SHALL pass on Linux with no known-red test and no existing-test edit beyond plan.md Contracts section 5."},
+    {"id": "AC-8", "ears": "THE SYSTEM SHALL keep the spawned hook at or under 150 ms p95 over 50 runs and inspect at or under 20 ms on a 100 KB command."}
+  ],
+  "invariants": [
+    {"id": "INV-01", "text": "No runtime .swarm path is built outside scripts/lib/run.mjs; hook-rules.mjs may hold the .swarm text pattern it matches in commands."},
+    {"id": "INV-02", "text": "The hook reads only config.publish and config.defaultBranch from config.json, lazily, when a publish command is seen."},
+    {"id": "INV-03", "text": "Every git spawn goes through scripts/lib/git.mjs."},
+    {"id": "INV-04", "text": "Error codes are frozen; tests assert codes, exit codes and JSON keys only."},
+    {"id": "INV-05", "text": "No concrete model names outside models.json."},
+    {"id": "INV-06", "text": "Every file read is capped at 1 MB; no regex in hook-rules.mjs can backtrack exponentially."},
+    {"id": "INV-07", "text": "Zero new dependencies; Node 22 or later; existing tests are append-only except Contracts section 5."}
+  ],
+  "contracts": ["contracts/hook-corpus.json", "contracts/config.schema.json", "contracts/constitution.json"],
+  "tasks": [
+    {"id": "tests-v3", "role": "test-agent", "globs": ["tests/v3/**"], "weight": "normal", "weightReason": "The corpus is data; the rest are table tests through decide().", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7", "AC-8"]},
+    {"id": "rules", "role": "code-agent", "globs": ["scripts/lib/hook-rules.mjs", "scripts/lib/publish.mjs"], "weight": "heavy", "weightReason": "The scanner decides every shell verdict; small mistakes block normal commands.", "deps": [], "acs": ["AC-1", "AC-2", "AC-4", "AC-8"]},
+    {"id": "guard", "role": "code-agent", "globs": ["scripts/lib/guard-v3.mjs", "scripts/lib/run-hook.mjs"], "weight": "normal", "weightReason": "Replaces existing blocks with calls in a fixed order; mostly deletion.", "deps": [], "acs": ["AC-3", "AC-5", "AC-6"]},
+    {"id": "prompts", "role": "docs-agent", "globs": ["agents/orchestrator.md", "agents/spec-reviewer.md", "agents/quality-reviewer.md", "agents/ui-agent.md", "skills/agent-swarm/SKILL.md"], "weight": "light", "weightReason": "Replaces a fixed list of command names.", "deps": [], "acs": ["AC-7"]},
+    {"id": "tests-legacy", "role": "test-agent", "globs": ["tests/hooks.test.mjs", "tests/guardrails-v22.test.mjs", "tests/models.test.mjs", "tests/sync-adapters.test.mjs", "tests/plan.test.mjs", "tests/fixtures/claude/doc-sourced-contracts.json", "tests/fixtures/codex/doc-sourced-contracts.json"], "weight": "normal", "weightReason": "Pinned edits, most of them ported from the v3-p5 branch.", "deps": [], "acs": ["AC-5", "AC-7"]}
+  ],
+  "reviews": ["spec", "quality", "security"]
+}

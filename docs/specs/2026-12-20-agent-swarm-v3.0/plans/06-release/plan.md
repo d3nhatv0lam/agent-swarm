@@ -18,7 +18,7 @@
 
 ## Plan Metadata
 - Spec-Folder: `docs/specs/2026-12-20-agent-swarm-v3.0`
-- Depends-On: `04-test-first`, `05-shell-matcher`
+- Depends-On: `05b-state-seal`
 - Inherited-Invariants: INV-01 … INV-07
 
 ## Objective
@@ -98,7 +98,7 @@ Builder globs may use wildcards (`agents/*.md`, `presets/*.json`, `spec/**`); no
 - **P2 code (`0e20435`):** `models.mjs` `loadModels` (`:6`), `dispatchFor` (`:71`); `shim.mjs`; `perm.mjs` (`allowedWrite` `:71`); `cmd/common.mjs` `parseFlags` (`:81`); `tests/v3/parity.test.mjs`.
 - **P3:** generated roster, deleted v2.2 checkers, `testGlobs`, R-009 and the draft-handover close.
 - **P4:** `verify`, `task brief`, `config.verify.testFile`, the red-check scope.
-- **P5:** the single matcher, publish option (ADR-0018), outside-repo and PAUSED rules, the hollowed `evaluate()`.
+- **P5 / P5b (ADR-0020):** `hook-rules.mjs`, publish option (ADR-0018), `evaluate()` disconnected, the run-state seal. **This draft still assumes the aborted `05-shell-matcher` in other places** (the Intake re-pin note, AC-7, AC-8, F.12, the P2 recorder row); re-check each at intake. P6 now also deletes `resume.mjs`, `archive-run.mjs` and the v2.2 hook modules.
 - **Existing code:** `sync-adapters.mjs` `mergeMarkedBlock`, `GENERIC_MARKER_START/END`, `renderGenericAgentsBlock`; `self-update.mjs:18-28` `BUNDLE_ITEMS` (unchanged; `docs/` stays out of the bundle); `human.mjs` `confirmHuman`.
 
 **Supersedes:**

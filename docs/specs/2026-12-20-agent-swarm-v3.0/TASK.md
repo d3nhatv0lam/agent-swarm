@@ -6,7 +6,7 @@
 - **Plan status:** derived, not stored here — from `spec.json` (plan DAG) and each `plans/<id>/handover.md` (CLOSED iff its first line is `Outcome: closed`, ADR-0014). From P3 on, `d3n-swarm spec status docs/specs/2026-12-20-agent-swarm-v3.0` prints it. The table below is a convenience snapshot.
 - **Design:** `design.md`
 - **Contracts:** `contracts.md`
-- **Spec:** `spec.md` (EARS ACs per plan, rev 3) · `spec.json` · `decisions/` (ADR-0001…0019) · `contracts/` (schemas, `cli.md`, `constitution.json`)
+- **Spec:** `spec.md` (EARS ACs per plan, rev 3) · `spec.json` · `decisions/` (ADR-0001…0020) · `contracts/` (schemas, `cli.md`, `constitution.json`)
 
 ## Plans
 
@@ -14,9 +14,11 @@
 | :--- | :--- | :--- | :--- |
 | `plans/01-core-state/plan.md` | `CLOSED` | `1f85e6c` | `cfb9fff` |
 | `plans/02-permissions-tasks/plan.md` | `CLOSED` | `fb9c86f` | `0e20435` |
-| `plans/03-plan-schema/{plan.json,plan.md}` | `DRAFT rev 2` | — | — |
-| `plans/04-test-first/{plan.json,plan.md}` | `DRAFT rev 2` | — | — |
-| `plans/05-shell-matcher/{plan.json,plan.md}` | `DRAFT rev 2` | — | — |
+| `plans/03-plan-schema/{plan.json,plan.md}` | `CLOSED` | `f275e37` | `fdf7065` |
+| `plans/04-test-first/{plan.json,plan.md}` | `CLOSED` | `152b185` | `c847a7a` |
+| `plans/05-shell-matcher/{plan.json,plan.md}` | `ABORTED` (ADR-0020) | `474d4b6` | — |
+| `plans/05-thin-hook/{plan.json,plan.md}` | `DRAFT rev 1` | — | — |
+| `plans/05b-state-seal/{plan.json,plan.md}` | `DRAFT rev 1` | — | — |
 | `plans/06-release/{plan.json,plan.md}` | `DRAFT rev 2` | — | — |
 
 ## Checklist
@@ -26,9 +28,10 @@
 - [x] P1 — core state (`01-core-state`) via plan-intake (v2.2 format) — routing ADR-0016
 - [x] P2 — permissions, tasks, models, parity suite (`02-permissions-tasks`, READY rev 5, plan-audit PASS) — closed, committed `0e20435`
 - [x] Cutover (ADR-0017) — spec moved to `docs/specs/`, `spec.json`, P1/P2 `plans/<id>/{plan.md,handover.md}`; spec rev 3 + ADR-0018/0019 + constitution (30 rules) + P3–P6 drafts rev 2
-- [ ] P3 — plan schema, derived status, deps and lessons gates (v3 core)
-- [ ] P4 — test-first: verify / --red / AC mapping / brief
-- [ ] P5 — shell matcher, publish option, PAUSED parity
+- [x] P3 — plan schema, derived status, deps and lessons gates (v3 core)
+- [x] P4 — test-first: verify / --red / AC mapping / brief
+- [ ] P5 — thin hook, publish option, prompts without deleted scripts
+- [ ] P5b — run-state seal and restore
 - [ ] P6 — constitution export, prompt slimming, legacy retirement, config writer, safe self-update, folder moves, v3.0.0 release
 
 After every plan close and human commit: Claude runs self-update + install (ADR-0013 amendment).

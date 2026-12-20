@@ -5,7 +5,7 @@
 ## Invariants
 
 - **INV-01** — v3 modules (`scripts/swarm.mjs`, `scripts/lib/cmd/**`, `scripts/lib/{run,lock,git,schema,human,guard-v3}.mjs`) contain no `.swarm` path literal outside `scripts/lib/run.mjs`; runtime paths come from `resolveRun(cwd)`.
-- **INV-02** — `run.json` is self-contained: the v3 hook guard and every CLI command decide from `run.json` (+ hook-managed `sessions.json`), never from `plan.json` or `config.json` at decision time. Exceptions read at command or hook-decision time: the bundle `models.json`, the bundle `agents/*.md` (role names), and these `config.json` keys: `uiGlobs` (P2, `close`), `testGlobs` (P3, `plan check`/`spec check`/`start`/`task done`/`close`; P4 `verify`), `verify.testFile` and `verify.timeoutSec` (P4 `verify`), `publish` and `memoryDirs` (P5, hook). Agents cannot write any of them (R-021/R-022).
+- **INV-02** — `run.json` is self-contained: the v3 hook guard and every CLI command decide from `run.json` (+ hook-managed `sessions.json`), never from `plan.json` or `config.json` at decision time. Exceptions read at command or hook-decision time: the bundle `models.json`, the bundle `agents/*.md` (role names), and these `config.json` keys: `uiGlobs` (P2, `close`), `testGlobs` (P3, `plan check`/`spec check`/`start`/`task done`/`close`; P4 `verify`), `verify.testFile` and `verify.timeoutSec` (P4 `verify`), `publish` and `defaultBranch` (P5, hook; `memoryDirs` is unused since ADR-0020). Agents cannot write any of them (R-021/R-022).
 - **INV-03** — v3 modules spawn git only through `scripts/lib/git.mjs`.
   - Every spawn gets `-c core.fsmonitor=false`, `-c core.hooksPath=<null device>` and env `GIT_CONFIG_NOSYSTEM=1`.
   - `diff`/`log`/`show` spawns also get `--no-textconv --no-ext-diff`.

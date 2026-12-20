@@ -5,9 +5,10 @@
   "plans": [
     { "id": "01-core-state" },
     { "id": "02-permissions-tasks", "deps": ["01-core-state"] },
-    { "id": "03-plan-schema", "deps": ["02-permissions-tasks"], "group": "p3-p5" },
+    { "id": "03-plan-schema", "deps": ["02-permissions-tasks"] },
     { "id": "04-test-first", "deps": ["03-plan-schema"] },
-    { "id": "05-shell-matcher", "deps": ["02-permissions-tasks"], "group": "p3-p5" },
-    { "id": "06-release", "deps": ["04-test-first", "05-shell-matcher"] }
+    { "id": "05-thin-hook", "deps": ["04-test-first"] },
+    { "id": "05b-state-seal", "deps": ["05-thin-hook"] },
+    { "id": "06-release", "deps": ["05b-state-seal"] }
   ]
 }

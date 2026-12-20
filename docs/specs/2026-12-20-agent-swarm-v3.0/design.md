@@ -3,7 +3,7 @@
 > Status: APPROVED rev 2 (2026-12-20; Carbon review applied, see `review-carbon.md`). Produced by `brainstorm` (step D, 2026-12-20).
 > Companion files:
 > - `spec.md`: goals and EARS ACs per plan.
-> - `decisions/`: ADR-0001…0019.
+> - `decisions/`: ADR-0001…0020.
 > - `contracts/`: JSON Schemas, `cli.md`, `constitution.json`.
 > - `rule-sweep.md`: the agy audit of v2.2 prose rules.
 > - `PLAN-DRAFT.md`: the agreed input. This design supersedes it where they differ.
@@ -184,9 +184,9 @@ See above. Paths are not paginated. `status --json` lists all tasks (≤ 20).
 
 ### Architecture
 - Seams: `resolveRun`, `git()`, `perm`, `gate`.
-- The v2.2 shell guards are carried unchanged through P1–P2 (ADR-0013), and P5 replaces them.
+- The v2.2 shell guards are carried unchanged through P1–P4 (ADR-0013), and P5 replaces them with a thin hook (ADR-0020).
 - Parallel-later needs no interface change (PLAN-DRAFT §9).
-- Plan order is P1 → P2 → P3 → P4, with P5 after P2, then P6. Self-update and install run after every plan close and commit (ADR-0013 amendment).
+- Plan order is P1 → P2 → P3 → P4 → P5 → P5b → P6. Self-update and install run after every plan close and commit (ADR-0013 amendment).
 
 ### Security
 **Trust boundaries:**
@@ -239,6 +239,7 @@ N/A for a GUI. CLI UX:
 | 0017 | Cutover after P2: self-update, move to `docs/specs/`, write spec.json + P1/P2 handover stubs |
 | 0018 | Agent publish protection is a per-repo option: `config.publish` `pr-only` / `allow` |
 | 0019 | Lessons at close are a coded rule (R-009, `E_NO_LESSONS`), draft-handover-first |
+| 0020 | The hook stops plain dangerous commands from a fixed list; state checks catch the rest |
 
 ## Out of Scope
 

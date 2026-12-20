@@ -1,0 +1,27 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "05b-state-seal",
+  "title": "v3.0 Plan 05b — Run-state seal: detect outside changes to run.json and let the human restore it",
+  "acs": [
+    {"id": "AC-1", "ears": "WHEN the CLI writes run.json, THE SYSTEM SHALL write a seal in the git directory with the new and previous content hashes and copies of run.json and the plan snapshot.", "rules": ["R-030"]},
+    {"id": "AC-2", "ears": "IF run.json matches neither sealed hash, THEN readRun SHALL fail with E_STATE_CORRUPT and details.reason seal.", "rules": ["R-030"]},
+    {"id": "AC-3", "ears": "IF the seal names an open run and current/ is missing, THEN status SHALL report lost true with the run id, and start SHALL refuse with E_RUN_EXISTS."},
+    {"id": "AC-4", "ears": "WHEN restore runs from an interactive terminal where the human types the plan id, THE SYSTEM SHALL write the sealed run.json and snapshot back and keep the damaged current/ under archive/_corrupt/.", "rules": ["R-012", "R-013"]},
+    {"id": "AC-5", "ears": "WHEN close or abort ends a run, THE SYSTEM SHALL remove the seal; a run without a seal SHALL keep working."},
+    {"id": "AC-6", "ears": "IF the process stops between the seal write and the run.json write, THEN the next readRun SHALL accept run.json."},
+    {"id": "AC-7", "ears": "THE SYSTEM SHALL add no git spawn, SHALL keep the spawned hook at or under 150 ms p95, and the full test suite SHALL pass on Linux."}
+  ],
+  "invariants": [
+    {"id": "INV-01", "text": "Seal paths come from resolveRun; no .swarm literal outside scripts/lib/run.mjs."},
+    {"id": "INV-03", "text": "Every git spawn goes through scripts/lib/git.mjs."},
+    {"id": "INV-04", "text": "Error codes are frozen; this plan adds none."},
+    {"id": "INV-07", "text": "Zero new dependencies; existing tests are append-only except Contracts section 5."}
+  ],
+  "contracts": ["contracts/cli.md", "contracts/run.schema.json"],
+  "tasks": [
+    {"id": "tests", "role": "test-agent", "globs": ["tests/v3/**"], "weight": "normal", "weightReason": "Failure-injection tests on an existing harness.", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7"]},
+    {"id": "seal", "role": "code-agent", "globs": ["scripts/lib/seal.mjs", "scripts/lib/run.mjs"], "weight": "heavy", "weightReason": "Write order under the lock decides whether a crash looks like damage.", "deps": [], "acs": ["AC-1", "AC-2", "AC-5", "AC-6"]},
+    {"id": "cmds", "role": "code-agent", "globs": ["scripts/lib/cmd/restore.mjs", "scripts/lib/cmd/start.mjs", "scripts/lib/cmd/status.mjs", "scripts/lib/cmd/abort.mjs", "scripts/lib/cmd/common.mjs", "scripts/swarm.mjs"], "weight": "normal", "weightReason": "One new human command and small checks in existing ones.", "deps": [], "acs": ["AC-3", "AC-4", "AC-5"]}
+  ],
+  "reviews": ["spec", "quality"]
+}

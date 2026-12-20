@@ -1,6 +1,7 @@
 # Plan: v3.0 Plan 05 — Shell Matcher, v2.2 Hook Inputs Removal, Publish Protection, PAUSED Parity
 
-> Status: DRAFT rev 2 (2026-12-20, after the ADR-0017 cutover). Rev 1 was drafted at `fb9c86f` before the P2 code existed. Rev 2 re-pins every P2 citation to the committed code (`0e20435`), applies the cutover decisions (items moved in from P3; `ask` mode dropped; R-022 "while ACTIVE"; `evaluate()` retirement left to P6) and folds in the P2 review/handover findings for P5. Not yet [plan-audit]ed.
+> Status: ABORTED (2026-12-20), replaced by `05-thin-hook` and `05b-state-seal` (ADR-0020). Findings: `FINDINGS.md`; code and corpus: `d7c264e` on `v3-p5`.
+> Old status: DRAFT rev 2 (2026-12-20, after the ADR-0017 cutover). Rev 1 was drafted at `fb9c86f` before the P2 code existed. Rev 2 re-pins every P2 citation to the committed code (`0e20435`), applies the cutover decisions (items moved in from P3; `ask` mode dropped; R-022 "while ACTIVE"; `evaluate()` retirement left to P6) and folds in the P2 review/handover findings for P5. Not yet [plan-audit]ed.
 > Depends on 02 only (spec DAG); group `p3-p5` with 03.
 >
 > Read first:

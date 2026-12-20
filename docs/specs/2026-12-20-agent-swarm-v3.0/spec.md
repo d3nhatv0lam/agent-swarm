@@ -27,8 +27,7 @@ PLAN-DRAFT §8 table, unchanged.
 
 ## Requirements by plan
 
-**Plan DAG:** P1 → P2 → P3 → P4; P2 → P5; P4 + P5 → P6.
-- P3 and P5 share `group: "p3-p5"` in `spec.json`: their globs (source and tests) are disjoint, so they may run in either order.
+**Plan DAG:** P1 → P2 → P3 → P4 → P5 → P5b → P6.
 - **Cutover (done after P2, ADR-0017):** this folder moved to `docs/specs/2026-12-20-agent-swarm-v3.0/`; `spec.json` was written; P1 and P2 live in `plans/<id>/plan.md` + `plans/<id>/handover.md` (first line `Outcome: closed`). Plan status is derived from `spec.json` and the handovers (ADR-0014).
 - **Self-update cadence (ADR-0013 amendment):** after every plan close and the human commit, Claude runs self-update + install (no symlink or dev-link), so each plan runs on the gates of the plans before it.
 - **Closing protocol (every plan, R-009 enforced from P3 on):** the close requires a handover with a non-empty `## Pitfalls & Lessons` section (ADR-0019).
@@ -193,32 +192,30 @@ PLAN-DRAFT §8 table, unchanged.
 - **P4-AC6**
   - `task brief <id>` SHALL render the task's globs, AC texts, contract paths and red test files.
 
-### P5 — Shell matcher (`05-shell-matcher`): 8 ACs
+### P5 — Thin hook (`05-thin-hook`): 8 ACs (ADR-0020; replaces the aborted `05-shell-matcher`)
 
 - **P5-AC1**
-  - One "command as typed" matcher module SHALL serve every shell guard and exemption (fixes F.1–F.4, G.2).
+  - The hook SHALL scan a shell command once, match a table of dangerous commands in their ordinary spelling, and pass what it does not recognise.
 - **P5-AC2**
-  - The matcher SHALL fail closed on unmodeled constructs.
-  - It SHALL stop flagging state-file names in data positions (fixes B.7, B.8, G.9).
-- **P5-AC3**
-  - Reviewers MAY run `grep`, `git grep`, `cat`, `node --test <file>`, `node <current/scratch/K/*.mjs>` and `d3n-swarm status --json` (fixes A.5, F.8, G.3).
-- **P5-AC4**
-  - Publish opt-in SHALL be honored only from the hook's own environment at harness start (fixes F.4).
+  - Every row of `contracts/hook-corpus.json` SHALL give its recorded result, idle and during a run.
+- **P5-AC3** (R-010, R-011, R-021, R-022)
+  - Publish, deploy, history, work-losing git, dependency, state, bundle, hook-config and installer decisions SHALL come from that table; text in heredoc bodies and quoted arguments SHALL never match.
+- **P5-AC4** (R-010, ADR-0018)
+  - WHERE `config.publish.mode` is `pr-only` (the default when the key is absent and the repo has a remote), THE hook SHALL deny an agent `git push` whose target branch matches `config.publish.protectedBranches` (default `main`, `master`, plus `config.defaultBranch`) or cannot be determined, and every `gh pr merge`, even with the publish opt-in.
+  - WHERE the mode is `allow`, THE hook SHALL apply the opt-in rule alone. The opt-in is read only from the hook's own environment.
+  - WHILE a run exists, every agent publish command SHALL stay denied. An invalid config or a failed remote lookup SHALL mean `pr-only`.
 - **P5-AC5**
-  - One outside-repo write policy SHALL apply to file tools and shell alike: deny, except harness memory dirs listed in config (fixes C.7, F.9).
-- **P5-AC6** (plus the items moved from P3-AC5/AC7 at the cutover)
-  - `shell.mjs` SHALL shrink to the new matcher, with a test for every LESSONS `[Plan]` shell case.
-  - Every rule the hook still enforces SHALL be decided by the v3 guard through the matcher; the `roles.json`, `.hook-sessions.json`, `SHARED_MEMORY.md` and `CHECKPOINT.md` code paths, `policy-core.mjs`'s imports of the legacy markdown parsers (`lib/plan.mjs`, `lib/review.mjs`, the `state.mjs` markdown helpers), `scripts/resume.mjs` and `scripts/archive-run.mjs` SHALL be gone. Retiring what is left of the v2.2 `evaluate()` path is P6-AC7.
-- **P5-AC7** (R-010, ADR-0018)
-  - WHERE `config.publish.mode` is `pr-only` (the default when the key is absent and the repo has a remote), THE hook SHALL deny an agent `git push` whose target branch matches `config.publish.protectedBranches` (default `main`, `master`, plus `config.defaultBranch`) or cannot be determined, and every `gh pr merge`, even with the publish opt-in; other publish commands keep the opt-in rule.
-  - WHERE the mode is `allow` (the default without a remote), THE hook SHALL apply the opt-in rule alone.
-  - WHILE a run exists, every agent publish command SHALL stay denied whatever the mode.
-  - IF `config.json` is unreadable or schema-invalid, or the remote lookup fails, THEN the hook SHALL apply `pr-only` with the default branches.
-  - Humans pushing from their own terminal are unaffected.
-- **P5-AC8** (R-020, R-026, ADR-0005; P2 review findings)
-  - WHILE a run is PAUSED, shell writes SHALL follow the same rule as file-tool writes: only the root orchestrator is exempt; any other mapped role is denied `E_OUT_OF_SCOPE` and an unmapped session `E_ROLE_UNKNOWN`.
-  - WHILE PAUSED, the root orchestrator SHALL still not write under `current/` outside `current/orchestrator/` (no review-verdict forgery).
-  - The plan SHALL document the complete hook write table, including the PAUSED rows missing from the P2 AC-1 table.
+  - THE hook SHALL decide only through the v3 guard; `evaluate(loadState())` is no longer called. Deleting the v2.2 modules is P6-AC7.
+- **P5-AC6** (R-021)
+  - WHILE a run is PAUSED, the root orchestrator SHALL NOT write under `current/` outside `current/orchestrator/` with file tools.
+- **P5-AC7**
+  - Agent prompts and `skills/agent-swarm` SHALL name no deleted script, and `npm test` SHALL be fully green on Linux.
+- **P5-AC8**
+  - Hook p95 SHALL stay ≤ 150 ms.
+
+### P5b — Run-state seal (`05b-state-seal`): 7 ACs (ADR-0020)
+
+- **P5b-AC1…AC7** (R-030, R-012): see `plans/05b-state-seal/plan.md`. Outside changes to `run.json` SHALL be detected and stop the run, and only the human SHALL restore it.
 
 ### P6 — Leftovers and release (`06-release`): 10 ACs
 
