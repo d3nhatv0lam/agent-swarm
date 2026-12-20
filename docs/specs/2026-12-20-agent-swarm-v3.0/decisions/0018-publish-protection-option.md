@@ -1,0 +1,18 @@
+# ADR-0018 — Agent publish protection is a per-repo option
+- **Status:** Accepted (user decision, 2026-12-20)
+- **Context:**
+  - v2.2 and P1 hard-code the publish rule: always denied while a run exists; when idle, allowed only with `AGENT_SWARM_ALLOW_PUBLISH=1` in the hook's environment.
+  - With the opt-in set, an idle agent can push straight to `main`. Without it, an agent cannot push even a feature branch for a PR.
+  - Repos differ: PR-only team repos, and solo repos without a remote.
+  - Hooks cannot open a TTY (ADR-0004), so an "ask the human" mode could only deny. It was dropped: a deny with "run it from your own terminal" is what `pr-only` already gives for protected targets.
+- **Decision:**
+  - `.swarm/config.json` gains `publish: {mode: "pr-only" | "allow", protectedBranches: [glob…]}` (`contracts/config.schema.json`). `protectedBranches` defaults to `["main", "master"]` plus `config.defaultBranch`.
+  - **`pr-only`:** the hook denies an agent `git push` whose target branch matches `protectedBranches` or cannot be determined, and denies every `gh pr merge`, even with the opt-in. Other publish commands keep the opt-in rule.
+  - **`allow`:** today's behaviour (the opt-in alone).
+  - **Default when the key is absent:** `pr-only` if `git remote` lists a remote, else `allow`. An unreadable, symlinked, oversized or schema-invalid `config.json`, or a failed `git remote` spawn, → `pr-only`.
+  - While a run exists, every agent publish command stays denied whatever the mode (R-010).
+  - Enforced only in the hook's publish rule (R-010, P5-AC7), so it binds agent tool calls. A human pushing from their own terminal is unaffected.
+  - Agents cannot write `config.json` (R-021). The human sets the key by hand or with the human-run config writer (P6-AC8); `brainstorm` tells the user the exact JSON when the key is absent.
+- **Trade-off:**
+  - Target detection is a static parse of the push argv. Aliases, `remote.*.push` mappings and `push.default=upstream` to a differently named branch are not modeled; unknown targets count as protected, so it fails closed.
+  - Reading `config.json` at hook time is an INV-02 exception; it is safe because the file is agent-unwritable.

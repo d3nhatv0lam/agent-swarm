@@ -1,3 +1,6 @@
+Outcome: closed
+Closed-Under: v2.2 tooling (pre-cutover, ADR-0017); plan.md is the v2.2-format plan.
+
 # Handover: 2026-12-20-agent-swarm-v3.0 / 01-core-state (close)
 
 ## Summary

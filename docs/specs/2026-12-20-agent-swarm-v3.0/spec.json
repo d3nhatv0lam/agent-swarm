@@ -1,0 +1,13 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-20-agent-swarm-v3.0",
+  "title": "agent-swarm v3.0 — d3n-swarm redesign",
+  "plans": [
+    { "id": "01-core-state" },
+    { "id": "02-permissions-tasks", "deps": ["01-core-state"] },
+    { "id": "03-plan-schema", "deps": ["02-permissions-tasks"], "group": "p3-p5" },
+    { "id": "04-test-first", "deps": ["03-plan-schema"] },
+    { "id": "05-shell-matcher", "deps": ["02-permissions-tasks"], "group": "p3-p5" },
+    { "id": "06-release", "deps": ["04-test-first", "05-shell-matcher"] }
+  ]
+}

@@ -79,7 +79,7 @@ describe("AC-4 / TC-11: v3 seams, source scans, git hardening, and schema valida
   });
 
   test("AC-4 / C-01: shipped schemas and constitution under scripts/schemas/ match frozen contracts byte-for-byte", () => {
-    const contractDir = path.join(REPO_ROOT, "docs", "tasks", "2026-12-20-agent-swarm-v3.0", "contracts");
+    const contractDir = path.join(REPO_ROOT, "docs", "specs", "2026-12-20-agent-swarm-v3.0", "contracts");
     const shippedDir = path.join(REPO_ROOT, "scripts", "schemas");
     const files = [
       "run.schema.json",

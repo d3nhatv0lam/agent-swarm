@@ -3,7 +3,7 @@
 > Status: APPROVED rev 2 (2026-12-20; Carbon review applied, see `review-carbon.md`). Produced by `brainstorm` (step D, 2026-12-20).
 > Companion files:
 > - `spec.md`: goals and EARS ACs per plan.
-> - `decisions/`: ADR-0001…0017.
+> - `decisions/`: ADR-0001…0019.
 > - `contracts/`: JSON Schemas, `cli.md`, `constitution.json`.
 > - `rule-sweep.md`: the agy audit of v2.2 prose rules.
 > - `PLAN-DRAFT.md`: the agreed input. This design supersedes it where they differ.
@@ -26,7 +26,7 @@ See `spec.md` §Goals and §Non-Goals. In short:
 - directory = write permission, plus a post-hoc diff gate;
 - plan-bound reviews and CLI-run test evidence;
 - cheap builders against red-first tests;
-- about 24 coded rules.
+- 30 coded rules (`contracts/constitution.json`).
 
 Not in scope: parallel plans (seams only), journal, lease, auto-fallback, migration.
 
@@ -59,11 +59,12 @@ Not in scope: parallel plans (seams only), journal, lease, auto-fallback, migrat
   reviews/<kind>.md        matching reviewer only
   scratch/<kind>/          matching reviewer only (repro scripts, P5-AC3)
 .swarm/archive/<spec>/<runId>/   renamed current/ + outcome
+.swarm/cmd/<name>.sh             orchestrator-written one-line human command scripts (P6-AC2)
 ```
 
 ### Committed spec layout
 
-The spec layout follows ADR-0002. P1 and P2 use v2.2's `docs/tasks/` format, and P6 moves this spec to `docs/specs/`.
+The spec layout follows ADR-0002. P1 and P2 used v2.2's `docs/tasks/` format; the ADR-0017 cutover after P2 moved this spec to `docs/specs/` and wrote `spec.json` and the P1/P2 `plans/<id>/handover.md` files. P6 moves only the legacy `docs/plans/` and `pilot-task/` folders.
 
 ### Run state machine
 
@@ -99,7 +100,7 @@ task: pending --start--> running --done--> done
 - `archive/**`;
 - the bundle, host hook configs, self-update/install scripts.
 
-`git diff` cannot see gitignored `.swarm/**` or outside-repo paths, so these are hook-only rules. `verify` reads its command from `run.verifyCmd` (snapshotted), never from `config.json`, so tampering with config mid-run has no effect.
+`git diff` cannot see gitignored `.swarm/**` or outside-repo paths, so these are hook-only rules. `verify` reads its test command from `run.verifyCmd` (snapshotted), never from `config.json`. Only `config.verify.testFile`, `config.verify.timeoutSec` and `config.testGlobs` are read at command time (contracts.md INV-02 exceptions); `config.json` is agent-unwritable (R-021).
 
 **Enforcement:**
 - The hook gives fast denies.
@@ -108,7 +109,7 @@ task: pending --start--> running --done--> done
 ### Invariants (frozen for P1–P6)
 
 - **INV-01:** No `.swarm/` literal outside `lib/run.mjs`. A test greps for it.
-- **INV-02:** `run.json` is self-contained per run. Hooks need nothing else to decide.
+- **INV-02:** `run.json` is self-contained per run. Hooks need nothing else to decide, except the agent-unwritable inputs listed in contracts.md INV-02.
 - **INV-03:** Every git spawn goes through `lib/git.mjs` with:
   - `-c core.fsmonitor=false`
   - `-c core.hooksPath=<os null device>`
@@ -119,11 +120,11 @@ task: pending --start--> running --done--> done
   Fixes G.1.
 - **INV-04:** Error codes are frozen; messages are free text.
 - **INV-05:** Concrete model names appear only in `models.json` (old INV-08). Exempt: this spec's design records (`contracts/*.schema.json` examples, ADRs, `rule-sweep.md`).
-- **INV-06:** Every file read has a size cap of 1 MB (B.9). Glob matching is linear: no backtracking regex built from globs.
+- **INV-06:** Every file read has a size cap of 1 MB (B.9). Glob matching must be linear: no backtracking regex built from globs. Not yet true: `scripts/lib/glob.mjs` compiles globs to a regex that can backtrack; fixed by P6 (B.9, P6-AC4).
 
 ### Constitution (ADR-0011)
 
-`contracts/constitution.json` holds 29 rules: FG 8, IRR 4, PRIV 7, CORR 7, STUCK 3. Each has a unique code and an owning plan.
+`contracts/constitution.json` holds 30 rules: FG 9, IRR 4, PRIV 7, CORR 7, STUCK 3 (R-009 added by ADR-0019). Each has a unique code and an owning plan.
 
 Reconciliation with the 36 sweep rows:
 
@@ -185,7 +186,7 @@ See above. Paths are not paginated. `status --json` lists all tasks (≤ 20).
 - Seams: `resolveRun`, `git()`, `perm`, `gate`.
 - The v2.2 shell guards are carried unchanged through P1–P2 (ADR-0013), and P5 replaces them.
 - Parallel-later needs no interface change (PLAN-DRAFT §9).
-- Plan order is P1 → P2 → (self-update) → P3 → P4, with P5 after P2, then P6.
+- Plan order is P1 → P2 → P3 → P4, with P5 after P2, then P6. Self-update and install run after every plan close and commit (ADR-0013 amendment).
 
 ### Security
 **Trust boundaries:**
@@ -211,8 +212,8 @@ N/A for a GUI. CLI UX:
 
 ### Verification Layer
 - Each AC has an integration test that spawns the real binary against a temp repo.
-- Failure scenarios (P1-AC10, P2-AC9) are written red-first.
-- The parity suite (P2-AC8) runs before the self-update.
+- Failure scenarios (P1-AC9, P2-AC10) are written red-first.
+- The parity suite (P2-AC9) runs before the first self-update.
 - No mocked git.
 
 ## ADRs
@@ -231,11 +232,13 @@ N/A for a GUI. CLI UX:
 | 0010 | Plan amend split by risk |
 | 0011 | Constitution = coded rules only |
 | 0012 | Weights + model lists; reactive quota; `agy usage` advisory |
-| 0013 | Enforcement parity before the P2 self-update |
+| 0013 | Enforcement parity before the P2 self-update; amended: self-update + install after every plan close |
 | 0014 | Plan status derived from the committed handover |
 | 0015 | No commits during a run |
 | 0016 | Neon first (orchestrator + builders); Carbon only for heavy retry/fallback; Claude does reviews |
 | 0017 | Cutover after P2: self-update, move to `docs/specs/`, write spec.json + P1/P2 handover stubs |
+| 0018 | Agent publish protection is a per-repo option: `config.publish` `pr-only` / `allow` |
+| 0019 | Lessons at close are a coded rule (R-009, `E_NO_LESSONS`), draft-handover-first |
 
 ## Out of Scope
 

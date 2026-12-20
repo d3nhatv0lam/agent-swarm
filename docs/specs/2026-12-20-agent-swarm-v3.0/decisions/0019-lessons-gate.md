@@ -1,0 +1,15 @@
+# ADR-0019 — Lessons recorded at close are a coded rule
+- **Status:** Accepted (user decision, 2026-12-20)
+- **Context:**
+  - Lessons were a prompt guideline, so they were skipped when a session ran short. The plan-boundary handover is the only durable memory between plans.
+  - ADR-0011 allows only machine-checkable rules in the constitution.
+  - P1/P2 `close` refuse any pre-existing `handover.md` and write it only after archiving, so nothing can hold lessons before a gate could check them.
+- **Decision:**
+  - R-009 (FG; the next free FG id — the R-04x block is STUCK), code `E_NO_LESSONS`, enforced by `close` as its last failure.
+  - **Draft-handover-first flow:** before `close`, the orchestrator writes a draft `plans/<id>/handover.md` (any first line other than `Outcome: closed`) with a non-empty `## Pitfalls & Lessons` section. `close` passes R-009 only if that section is non-empty and either `docs/LESSONS.md` is in the `changedPaths(base)` that `close` already computes, or the handover holds a line `Lessons: none — <reason>`.
+  - On success, `close` archives, then prepends `Outcome: closed`, `Run:` and `Base:` to the draft (tmp + rename). Only a handover whose first line is already `Outcome: closed` still refuses (`E_ARCHIVE_FAILED`). ADR-0014 holds: a draft never counts as CLOSED.
+  - `docs/LESSONS.md` is orchestrator-owned (never a stray, never in a task's `files`) and excluded from `contentFp`, so adding lessons after the reviews is neither out of scope nor stale.
+  - Every plan's Contracts carries the closing-protocol line: the close requires a handover with Pitfalls & Lessons.
+- **Trade-off:**
+  - The check proves presence, not quality. A one-line excuse passes; quality stays with the quality-reviewer.
+  - Runs whose installed bundle predates P3 are not gated until the post-close self-update (ADR-0013 amendment); the protocol line makes the orchestrator follow it by hand meanwhile.

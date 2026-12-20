@@ -64,6 +64,27 @@
         "type": "string"
       },
       "description": "Outside-repo harness memory dirs agents may write (P5-AC5)."
+    },
+    "publish": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "pr-only",
+            "allow"
+          ]
+        },
+        "protectedBranches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only when the repo has a remote, else allow; protectedBranches default [\"main\",\"master\"] plus defaultBranch. Read by the hook only; humans are unaffected."
     }
   },
   "$defs": {

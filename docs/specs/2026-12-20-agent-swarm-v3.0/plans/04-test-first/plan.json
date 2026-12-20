@@ -1,0 +1,32 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "04-test-first",
+  "title": "v3.0 Plan 04 — Test-first: verify, red-first evidence, AC-to-test mapping, generated task briefs",
+  "acs": [
+    {"id": "AC-1", "ears": "WHEN verify --token <t> runs, THE SYSTEM SHALL spawn run.verifyCmd without a shell, under a single-flight verify lock, killed after config.verify.timeoutSec, and SHALL record exactly one green entry {at, mode, exit, ok, timedOut, contentFp} in run.verify, with ok=false when the exit is non-zero, the run timed out, or the contentFp changed during the run.", "rules": ["R-001", "R-032", "R-035"]},
+    {"id": "AC-2", "ears": "WHEN verify --red --token <t> runs, THE SYSTEM SHALL run alone, via config.verify.testFile, each runnable test file added or modified since base that references a plan AC id, inside a temporary git worktree at base that also holds every changed test-glob file; IF any such file exits 0 there THEN it SHALL record ok=false and exit 2 with E_VACUOUS_TEST listing every such file.", "rules": ["R-002", "R-032", "R-035"]},
+    {"id": "AC-3", "ears": "IF a plan AC id has no word-bounded reference (\\bAC-n\\b) inside a runnable test file added or modified since base, THEN verify --red and close SHALL exit 2 with E_AC_UNTESTED listing every unreferenced id.", "rules": ["R-003"]},
+    {"id": "AC-4", "ears": "WHEN task done runs for a builder task with globs, or close runs, THE SYSTEM SHALL refuse with E_NO_EVIDENCE unless the latest green run.verify entry has ok=true and a contentFp equal to the current contentFp.", "rules": ["R-001"]},
+    {"id": "AC-5", "ears": "WHEN task start runs for a builder task with globs, THE SYSTEM SHALL refuse with E_RED_REQUIRED unless the latest red run.verify entry has ok=true, its files equal the red-checked test files changed since base right now, and no test-agent task is running.", "rules": ["R-007"]},
+    {"id": "AC-6", "ears": "WHEN task brief <id> runs, THE SYSTEM SHALL, without a token and without any write, render from the run's plan snapshot the task's role, weight, deps, globs, AC ids with EARS text, contract paths, red test files, exit-record path and worker rule ids."},
+    {"id": "AC-7", "ears": "THE SYSTEM SHALL pass the P4 failure-scenario and NFR suites on Linux, SHALL keep task done and close at 5 git spawns or fewer, and the full test suite SHALL pass with no existing-test edit beyond plan.md Contracts section 6."}
+  ],
+  "invariants": [
+    {"id": "INV-01", "text": "No .swarm literal outside scripts/lib/run.mjs; verify.lock and verify logs are joined from resolveRun paths."},
+    {"id": "INV-02", "text": "run.json is self-contained; verify reads config.verify.testFile, config.verify.timeoutSec and config.testGlobs at command time (contracts.md INV-02 exception list)."},
+    {"id": "INV-03", "text": "Every git spawn, including worktree add/remove, goes through scripts/lib/git.mjs; non-git spawns go only through scripts/lib/proc.mjs, which refuses argv[0] git."},
+    {"id": "INV-04", "text": "Error codes are frozen; tests assert codes, exit codes and JSON keys only."},
+    {"id": "INV-05", "text": "No concrete model names outside models.json."},
+    {"id": "INV-06", "text": "Test files scanned for AC ids are read with the 1 MB cap; larger files count as unreadable."},
+    {"id": "INV-07", "text": "Zero new dependencies; Node 22 or later; the full test suite stays green on Linux; existing tests append-only except Contracts section 6."}
+  ],
+  "contracts": ["contracts/cli.md", "contracts/run.schema.json", "contracts/config.schema.json", "contracts/plan.schema.json", "contracts/constitution.json"],
+  "tasks": [
+    {"id": "t-tests", "role": "test-agent", "globs": ["tests/v3/**"], "weight": "heavy", "weightReason": "Red-first tests and contract pins decide whether cheap builders succeed.", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7"]},
+    {"id": "t-core", "role": "code-agent", "globs": ["scripts/lib/proc.mjs", "scripts/lib/evidence.mjs", "scripts/lib/lock.mjs", "scripts/lib/cmd/common.mjs", "scripts/swarm.mjs"], "weight": "normal", "weightReason": "Small pure helpers, an async lock wrapper and dispatch wiring with fixed signatures.", "deps": ["t-tests"], "acs": ["AC-1", "AC-3", "AC-5", "AC-6"]},
+    {"id": "t-verify", "role": "code-agent", "globs": ["scripts/lib/cmd/verify.mjs"], "weight": "heavy", "weightReason": "Process-group timeout, temp worktree lifecycle and CAS retry are easy to get subtly wrong.", "deps": ["t-core"], "acs": ["AC-1", "AC-2", "AC-3"]},
+    {"id": "t-gates", "role": "code-agent", "globs": ["scripts/lib/cmd/task.mjs", "scripts/lib/cmd/close.mjs"], "weight": "normal", "weightReason": "Three appended checks in existing ordered check lists plus one close fix.", "deps": ["t-core"], "acs": ["AC-3", "AC-4", "AC-5"]},
+    {"id": "t-brief", "role": "code-agent", "globs": ["scripts/lib/cmd/brief.mjs"], "weight": "light", "weightReason": "Read-only rendering of snapshot fields.", "deps": ["t-core"], "acs": ["AC-6"]}
+  ],
+  "reviews": ["spec", "quality", "security"]
+}

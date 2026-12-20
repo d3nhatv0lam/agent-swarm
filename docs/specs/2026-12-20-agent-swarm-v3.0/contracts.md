@@ -1,18 +1,18 @@
 # Frozen Contracts & Invariant Registry — agent-swarm v3.0
 
-> The machine contracts live in `contracts/` and are frozen by this registry. A plan may change an entry only through the Decision-Change (`[pivot]`) protocol: impact brief → conflict check → `Supersedes:` note → re-run `check-plan.mjs`. Design rationale: `design.md`, `decisions/`.
+> The machine contracts live in `contracts/` and are frozen by this registry. A plan may change an entry only through the Decision-Change (`[pivot]`) protocol: impact brief → conflict check → `Supersedes:` note → re-run the plan check (`check-plan.mjs` until P3 deletes it, then `d3n-swarm plan check`). Design rationale: `design.md`, `decisions/`.
 
 ## Invariants
 
 - **INV-01** — v3 modules (`scripts/swarm.mjs`, `scripts/lib/cmd/**`, `scripts/lib/{run,lock,git,schema,human,guard-v3}.mjs`) contain no `.swarm` path literal outside `scripts/lib/run.mjs`; runtime paths come from `resolveRun(cwd)`.
-- **INV-02** — `run.json` is self-contained: the v3 hook guard and every CLI command decide from `run.json` (+ hook-managed `sessions.json`), never from `plan.json` or `config.json` at decision time. Exceptions read at command or hook-decision time: the bundle `models.json`, the bundle `agents/*.md` (role names), and `config.uiGlobs`. Agents cannot write any of them (R-021/R-022).
+- **INV-02** — `run.json` is self-contained: the v3 hook guard and every CLI command decide from `run.json` (+ hook-managed `sessions.json`), never from `plan.json` or `config.json` at decision time. Exceptions read at command or hook-decision time: the bundle `models.json`, the bundle `agents/*.md` (role names), and these `config.json` keys: `uiGlobs` (P2, `close`), `testGlobs` (P3, `plan check`/`spec check`/`start`/`task done`/`close`; P4 `verify`), `verify.testFile` and `verify.timeoutSec` (P4 `verify`), `publish` and `memoryDirs` (P5, hook). Agents cannot write any of them (R-021/R-022).
 - **INV-03** — v3 modules spawn git only through `scripts/lib/git.mjs`.
   - Every spawn gets `-c core.fsmonitor=false`, `-c core.hooksPath=<null device>` and env `GIT_CONFIG_NOSYSTEM=1`.
   - `diff`/`log`/`show` spawns also get `--no-textconv --no-ext-diff`.
   - No `git add`, `checkout` or `stash` on the user's worktree.
 - **INV-04** — Error codes in `contracts/constitution.json` and `contracts/cli.md` are frozen; human messages are free text; tests assert codes, exit codes and JSON keys only.
 - **INV-05** — Concrete model names appear only in `models.json` (exempt: this task folder's design records).
-- **INV-06** — Every file the v3 modules read is capped at 1 MB (`E_STATE_CORRUPT` / `E_PLAN_INVALID` beyond). Glob matching uses the existing linear `scripts/lib/glob.mjs`.
+- **INV-06** — Every file the v3 modules read is capped at 1 MB (`E_STATE_CORRUPT` / `E_PLAN_INVALID` beyond). Glob matching uses `scripts/lib/glob.mjs`. Its "linear" claim is not yet true (it compiles a regex that can backtrack); P6 replaces it with a linear matcher (B.9, P6-AC4).
 - **INV-07** — Zero new dependencies; Node ≥ 22; `npm test` stays green on Linux after every plan; existing tests are append-only unless a plan lists an allowed edit.
 
 ## Contracts
@@ -46,6 +46,7 @@
 - `lockFile`: `<currentDir>/run.lock`.
 - `configFile`: `<swarmDir>/config.json`.
 - `archiveDir`: `<swarmDir>/archive`.
+- `cmdDir`: `<swarmDir>/cmd` (added by P6-AC2; orchestrator-written human command scripts).
 
 **Created by `start` inside `currentDir`:**
 - `run.json`
@@ -60,7 +61,7 @@
 
 **`withRunLock(paths, fn)`:**
 - On busy it fails with `E_LOCK_BUSY` and exit `73`.
-- It reclaims the lock **only** when `host` equals the current host and `pid` is not alive (reuse `isPidAlive` from `scripts/run-locked.mjs`).
+- It reclaims the lock **only** when `host` equals the current host and `pid` is not alive (reuse `isPidAlive`, from `scripts/run-locked.mjs` until P6 moves it into `scripts/lib/lock.mjs`).
 - It releases only if the token in the file still matches.
 
 **`writeRun(paths, next, expectedRev)`:**

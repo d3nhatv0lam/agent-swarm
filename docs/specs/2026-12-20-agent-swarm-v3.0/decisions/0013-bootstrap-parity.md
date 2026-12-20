@@ -10,3 +10,6 @@
     - a new history guard (v2.2 had no worker-commit guard), plus the v2.2 shell guards (publish block, mutating package installs, state/bundle writes via shell, reviewer `commandAllowlist`), wired unchanged into the new hook until P5 replaces the matcher.
   - P2 includes a parity test suite ported from the v2.2 policy tests.
 - **Trade-off:** P1/P2 carry the old `shell.mjs` a while longer; P5 deletes it.
+- **Amendment (user decision, 2026-12-20, after P2):** self-update is no longer once-only. After **every** plan close and the human commit, Claude runs self-update and install itself (no symlink or dev-link), so each later plan runs on the gates of every earlier plan. Consequences:
+  - R-022 blocks installer/self-update execution only while a run is ACTIVE (not at all times), so the post-close update can run.
+  - P6-AC9/AC10 make the update production-safe: it keeps the previous bundle with `--rollback`, and refuses when an existing `.swarm/current` run is schema-incompatible with the new bundle.

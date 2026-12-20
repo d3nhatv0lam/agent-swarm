@@ -50,7 +50,7 @@
         "cli:start"
       ],
       "plan": "P3",
-      "rule": "Test files are owned only by test tasks; builder task globs never match a test path."
+      "rule": "Test files are owned only by test tasks: a builder (non-test-agent) task glob must not itself be test-shaped (match config.testGlobs when read as a path), and at done/close a changed path matching config.testGlobs is attributed only to test-agent tasks (otherwise it is an E_OUT_OF_SCOPE stray, R-020)."
     },
     {
       "id": "R-005",
@@ -93,6 +93,16 @@
       "rule": "Close requires every task of the plan to be done."
     },
     {
+      "id": "R-009",
+      "class": "FG",
+      "code": "E_NO_LESSONS",
+      "enforce": [
+        "cli:close"
+      ],
+      "plan": "P3",
+      "rule": "Close requires a draft plans/<id>/handover.md with a non-empty `## Pitfalls & Lessons` section, and either docs/LESSONS.md changed since base or a `Lessons: none — <reason>` line; close then prepends `Outcome: closed`. Machine check only; lesson quality is reviewer judgment."
+    },
+    {
       "id": "R-010",
       "class": "IRR",
       "code": "E_PUBLISH_BLOCKED",
@@ -100,7 +110,7 @@
         "hook:shell"
       ],
       "plan": "P1",
-      "rule": "No push, merge, release, publish, deploy or mutating package install while a run exists; idle-only opt-in `AGENT_SWARM_ALLOW_PUBLISH=1` (v2.2 guard carried until P5 replaces the matcher)."
+      "rule": "No push, merge, release, publish, deploy or mutating package install while a run exists. When idle, an agent publish command also needs `AGENT_SWARM_ALLOW_PUBLISH=1` in the hook's own environment, further limited by `config.publish` (ADR-0018): `pr-only` (default when the repo has a remote) denies pushes to `protectedBranches` or to an undeterminable target and every `gh pr merge`; `allow` (default without a remote) applies the opt-in alone. Binds agent tool calls only; a human terminal is unaffected."
     },
     {
       "id": "R-011",
@@ -170,7 +180,7 @@
         "cli:start"
       ],
       "plan": "P1",
-      "rule": "The installed bundle, host hook configs and self-update/install scripts are off-limits to agents at all times, and the bundle must live outside the repo."
+      "rule": "Agents never write the installed bundle or host hook configs (file tools or shell, idle, ACTIVE or PAUSED), never execute the installer or self-update while a run is ACTIVE, and the bundle must live outside the repo."
     },
     {
       "id": "R-023",
