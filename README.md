@@ -18,7 +18,7 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
      node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md               # Human stdout (`STRUCTURAL_GATE_PASSED` on multi-agent plans)
      node <bundle>/scripts/check-plan.mjs --plan docs/plans/<task>.md --fingerprint # LF-normalized `sha256:<64-hex>` (mutually exclusive with --json)
      ```
-     Exit `2` (`PLAN_NOT_READY`) refuses to start (`PreToolUse` hooks also deny `Status: ACTIVE` when `Source Plan` fails `check-plan`, has bidirectional glob/lane overlaps, or escapes the repo). If `SUGGEST_SINGLE_AGENT` prints (`<= 2` scope files and `<= 3` acceptance criteria by default), confirm with the user whether to run a single agent or proceed with a swarm.
+     Exit `2` (`PLAN_NOT_READY`) refuses to start (`PreToolUse` hooks also deny `Status: ACTIVE` when `Source Plan` fails `check-plan`, has bidirectional glob/lane overlaps, or escapes the repo). Optional `## Plan Metadata` (`Task-Folder`, `Depends-On`, `Parallel-Group`, `Inherited-Invariants`) is validated by `check-plan.mjs` with errors reported inside `missing[]` as `plan metadata: ...` (exact 7 JSON keys unchanged). If `SUGGEST_SINGLE_AGENT` prints (`<= 2` scope files and `<= 3` acceptance criteria by default), confirm with the user whether to run a single agent or proceed with a swarm.
    - **Stage 2 — Semantic Phase-0 `[plan-audit]` (`spec-reviewer`, Default for Multi-Agent Plans):** For multi-agent plans (`!suggestSingleAgent`), dispatch `spec-reviewer` (`TIER_2_REVIEWER`, read-only on repo) before `Status: ACTIVE` to verify cited paths, contracts, and lane boundaries against actual repo files (returning `[plan-audit] PLAN: <path> | VERDICT: PASS | NEEDS_REVISION`; **never** writes `.swarm/reviews/spec.md` in Phase 0).
    - **Optional Mechanical Hook Gate (`plan.requireAudit: true`):** Set `"plan": { "requireAudit": true }` in `.swarm/swarm.config.json` to make `PreToolUse` deny `Status: ACTIVE` (`[PLAN_AUDIT_REQUIRED]`) on multi-agent plans until `spec-reviewer` writes `.swarm/reviews/plan.md` with `Verdict: PASS` and `Reviewed-Plan: sha256:<hex>` matching `check-plan.mjs --fingerprint` (`suggestSingleAgent` plans stay exempt; `.swarm/reviews/plan.md` is locked exclusively to `spec-reviewer` 24/7).
 2. **Phase 0–2 Execution (`Status: ACTIVE` + `Base Commit` → Spine-First / Worktree Lanes → `docs-agent`):**
@@ -31,15 +31,17 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
      ```bash
      node <bundle>/scripts/check-close.mjs --repo . --fingerprint
      ```
-     and writes `.swarm/reviews/spec.md` with `Verdict: PASS | FAIL` and `Reviewed-Diff: sha256:<hex>`.
-   - **Stage 2 — `quality-reviewer` (`TIER_2_REVIEWER`, runs after `spec = PASS`):** Measures non-test/non-doc changes since `Base Commit` against `review.qualityMinLines` (`30`) and `review.qualityMinFiles` (`2`). Below both thresholds, records `Verdict: SKIPPED` with `Reason:` and `Reviewed-Diff: sha256:<hex>`; otherwise audits code/test quality and writes `PASS | FAIL` to `.swarm/reviews/quality.md`.
-   - Only `Critical` and `Important` findings fail and route back to Phase 3 (`N = 2` retry cap). Both verdict files are lane-locked to their matching reviewer role (Orchestrator and other workers cannot forge them).
+     and writes `.swarm/reviews/spec.md` with `Verdict: PASS | FAIL | INCONCLUSIVE` (`Evidence:` required for `PASS`) and `Reviewed-Diff: sha256:<hex>`.
+   - **Stage 2 — `quality-reviewer` (`TIER_2_REVIEWER`, runs after `spec = PASS`):** Measures non-test/non-doc changes since `Base Commit` against `review.qualityMinLines` (`30`) and `review.qualityMinFiles` (`2`). Below both thresholds, records `Verdict: SKIPPED` with `Reason:` and `Reviewed-Diff: sha256:<hex>`; otherwise audits code/test quality and writes `PASS | FAIL | INCONCLUSIVE` (`Evidence:` required for `PASS`) to `.swarm/reviews/quality.md`.
+   - **UI Review (`ui-agent`, when `uiRequired`):** When changed non-`.swarm` paths match `uiGlobs` (and `review.requireUiReview !== false`), `ui-agent` writes `.swarm/reviews/ui.md` (`# Review: ui`, `Evidence:` required for `PASS`, `Reviewed-Diff: sha256:<hex>`) via native file tools only.
+   - Only `Critical` and `Important` findings fail (and `INCONCLUSIVE` blocks close like `FAIL`) and route back to Phase 3 (`N = 2` retry cap). All verdict files are lane-locked to their matching owner role (Orchestrator and other workers cannot forge them).
 4. **Phase 4 Close Gate (`check-close.mjs` → `Status: CLOSED`):**
    - Orchestrator audits `git diff <baseCommit>`, re-runs proof tests via `run-locked.mjs`, and verifies the close gate:
      ```bash
      node <bundle>/scripts/check-close.mjs --repo . --json
      ```
-   - `PreToolUse` hooks deny writing `Status: CLOSED` until `checkClose` exits `0` (`CLOSE_OK`: `Source Plan` is `READY`, `spec = PASS`, `quality` is `PASS` or valid `SKIPPED`, and both `Reviewed-Diff` hashes match the current workspace fingerprint). Flipping `Status: CLOSED` returns the repo to normal single-agent mode while keeping `Deployment: LOCKED — PENDING_USER_APPROVAL` (**Law #5**).
+     Human output reports `CLOSE_OK (spec: S, quality: Q, qualityRequired: B, ui: U, uiRequired: R)` or `CLOSE_BLOCKED (...)` (`ui` prints as `NOT_REQUIRED` when not required and absent).
+   - `PreToolUse` hooks deny writing `Status: CLOSED` until `checkClose` exits `0` (`CLOSE_OK`: `Source Plan` is `READY`, `spec = PASS`, `quality` is `PASS` or valid `SKIPPED`, `ui`/`uiRequired` pass the Hard UI Gate, every `PASS` has `Evidence:`, no verdict is `INCONCLUSIVE`, and all present `Reviewed-Diff` hashes match the current workspace fingerprint). Flipping `Status: CLOSED` returns the repo to normal single-agent mode while keeping `Deployment: LOCKED — PENDING_USER_APPROVAL` (**Law #5**).
 
 ### Task-Folder Workflow, Composable Skills, Handover & `docs/LESSONS.md`
 
@@ -52,6 +54,11 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
     plans/NN-<slug>.md # >= 1; NN = 2 digits; plan id = file name without ".md"
     handovers/         # boundary handovers (git-tracked)
   ```
+  Validate a task folder and compute runnable plans (`nextRunnable`) with read-only `scripts/check-task.mjs`:
+  ```bash
+  node <bundle>/scripts/check-task.mjs --task docs/tasks/<id> --json
+  ```
+  Returns `{ task, lifecycle, ready, missing, plans, nextRunnable }` with exit codes `0` (OK), `2` (`TASK_NOT_READY`), and `1` (usage error, escaping `--task` path, or nonexistent folder).
 - **5 Composable Core Skills (`skills/*/SKILL.md`):**
   1. `brainstorm` — One-question-at-a-time decision-tree interview with recommended answers, 2–3 option trade-offs, 6 review dimensions, and short ADRs → `design.md` + `TASK.md` (`Lifecycle: DRAFT`; skipped for small bugfixes).
   2. `plan-intake` — Turns `design.md` (or a clear request) into `contracts.md` + `plans/NN-*.md` with mandatory `Expected Data Scale` / `Performance Budget` questions on UI/data-list work and a **Plan Size Guard** splitting oversized scope into sequential or disjoint parallel plans.
@@ -269,6 +276,7 @@ Tune models, dependency installs, plan audits, and review thresholds per reposit
   }
 }
 ```
+- **UI Review Gate (`review.requireUiReview`):** Default is `auto` (when omitted or not strictly `false`) — UI review (`.swarm/reviews/ui.md`) is required whenever changed non-`.swarm` paths match `uiGlobs`. Set `"requireUiReview": false` under `review` in `.swarm/swarm.config.json` to opt out. Fails closed to required when `git diff` is unavailable and `uiGlobs` is non-empty.
 - **Dependency & Lockfile Protection (`#6`):** While `Status: ACTIVE`, mutating package commands (`npm install/add`, `pnpm/yarn/bun/cargo/dotnet/pip/uv/poetry/go` mutating installs) are denied with `[Law #1]` by default. Frozen/non-mutating installs (`npm ci`, `--frozen-lockfile`, `--immutable`, `--dry-run`, `dotnet restore --locked-mode`, `cargo fetch`/`--locked`, `uv sync --frozen`, `poetry install --no-update`) always pass; unlock mutating installs for non-`readOnly` roles via `"dependencies": { "allowInstall": true }` or by granting explicit non-catch-all manifest + lockfile globs in `roleEntry.owns`.
 - **Quote-Aware Shell Guards:** `hasShellWrite` strips single- and double-quoted string interiors (while preserving double-quoted `$(...)`/backticks and dual-lexing POSIX + PowerShell/cmd quotes) and token-anchored `SAFE_DEVNULL` / `SAFE_FD_DUP` (`2>&1`), decodes `pwsh -EncodedCommand`/`-ec`/`-en` payloads, and still catches inline code file-write APIs (`writeFileSync`, `WriteAllText`, Python `open(..., 'w')`, etc.).
 
@@ -335,6 +343,7 @@ The following third-party skills complement `agent-swarm` at specific phases and
 npm test                                                       # node --test (Node >= 22, zero runtime dependencies)
 node scripts/check-plan.mjs --plan <plan.md> --json            # Verify plan readiness (0 READY / 2 NOT_READY)
 node scripts/check-plan.mjs --plan <plan.md> --fingerprint     # Compute LF-normalized plan sha256 fingerprint
+node scripts/check-task.mjs --task docs/tasks/<id> --json      # Validate task folder & DAG (0 OK / 2 TASK_NOT_READY / 1 usage)
 node scripts/worktree.mjs list --json                          # List active optional .swarm/worktrees/<lane> worktrees
 node scripts/check-close.mjs --repo . --json                   # Verify Phase 4 review & fingerprint close gate
 node scripts/self-update.mjs --dry-run --json                  # Verify bundle manifest, symlink & isolation gates (idle only, no writes)

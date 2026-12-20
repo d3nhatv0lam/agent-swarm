@@ -33,14 +33,17 @@ Write your full verdict exclusively to `.swarm/reviews/spec.md` (full overwrite 
 
 ```text
 # Review: spec
-Verdict: PASS | FAIL
-Reason: <one line; required for FAIL>
+Verdict: PASS | FAIL | INCONCLUSIVE
+Reason: <one line; required for FAIL, INCONCLUSIVE>
 Findings:
 - [Critical|Important|Minor] <path:line> — <fact>
+Evidence:
+- <`cmd` -> exit N | artifact .swarm/artifacts/<file> | path:line>
 Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 ```
 
-- `spec-reviewer` is **never** `SKIPPED` — only `PASS` or `FAIL`.
+- `spec-reviewer` is **never** `SKIPPED` — only `PASS`, `FAIL`, or `INCONCLUSIVE`.
+- `Evidence:` requires ≥ 1 non-placeholder item when `Verdict: PASS`. Use `Verdict: INCONCLUSIVE` with `Reason:` when required evidence cannot be produced (blocks close like `FAIL`).
 - Only `Critical` or `Important` findings cause `Verdict: FAIL` (routed back to Phase 3, counting toward `N = 2`). Record `Minor` findings without failing `PASS`.
 
 ## 3. Phase-0 `[plan-audit]` (Default for Multi-Agent Plans; Optional `.swarm/reviews/plan.md` Gate)

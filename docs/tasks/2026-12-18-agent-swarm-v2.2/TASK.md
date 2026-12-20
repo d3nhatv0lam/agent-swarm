@@ -4,13 +4,14 @@
 - **Lifecycle:** `IN_PROGRESS`
 - **Design:** `design.md`
 - **Contracts:** `contracts.md`
+- **Refactor Notes:** `REFACTOR-NOTES.md` (friction log; one refactor after v2.2 completes)
 
 ## Plans
 
 | Plan | Status | Base Commit | Closed Commit |
 | :--- | :--- | :--- | :--- |
 | `plans/01-prompts-docs-skills.md` | `CLOSED` | `9796134` | `4c6dd95` |
-| `plans/02-code-gates.md` | `READY` | `-` | `-` |
+| `plans/02-code-gates.md` | `CLOSED` | `8bdbe8e` | `585512c` |
 | `plans/04-guardrail-ergonomics.md` | `READY` | `-` | `-` |
 | `plans/03-runtime-continuity.md` | `READY` | `-` | `-` |
 
@@ -22,13 +23,13 @@
 - [x] Plan 01 — skills: brainstorm, nfr-audit, ui-audit (new) + plan-intake, agent-swarm (upgraded)
 - [x] Plan 01 — generic skill export (sync-adapters + install) + README companion table
 - [x] Plan 01 — CLOSED → handover `handovers/01-prompts-docs-skills-close.md`
-- [ ] Plan 01 — self-update (user approval)
+- [x] Plan 01 — self-update (user approval)
 - [x] CR-01 (guardrail ergonomics) — ADR-14 + new `plans/04-guardrail-ergonomics.md` + Plan 03 paused-run AC (applied at the Plan 01 boundary)
-- [ ] Merge PR #3 (`test/claude-live-fixture`) into `main`, then `main` into this branch (before Plan 02 Phase 0)
-- [ ] Plan 02 — verdict parser: ui kind, INCONCLUSIVE, Evidence
-- [ ] Plan 02 — ui.md ownership (lanes/policy-core/ui-agent) + Hard UI Gate in check-close
-- [ ] Plan 02 — Plan Metadata validation + check-task.mjs + runtime file protection
-- [ ] Plan 02 — CLOSED → handover → self-update (user approval)
+- [x] Merge PR #3 (`test/claude-live-fixture`) into `main`, then `main` into this branch (before Plan 02 Phase 0)
+- [x] Plan 02 — verdict parser: ui kind, INCONCLUSIVE, Evidence
+- [x] Plan 02 — ui.md ownership (lanes/policy-core/ui-agent) + Hard UI Gate in check-close
+- [x] Plan 02 — Plan Metadata validation + check-task.mjs + runtime file protection
+- [x] Plan 02 — CLOSED → handover `handovers/02-code-gates-close.md` (self-update pending user approval)
 - [ ] Plan 04 — executed-text guards + Law #5 idle opt-in + cross-platform normalize
 - [ ] Plan 04 — export path rewrites, generic block, clean-loose ownership, test hardening
 - [ ] Plan 04 — CLOSED → handover → self-update (user approval)
@@ -39,3 +40,4 @@
 ## Handovers
 
 - `handovers/01-prompts-docs-skills-close.md` — Plan 01 close (2026-12-19)
+- `handovers/02-code-gates-close.md` — Plan 02 close (2026-12-19)

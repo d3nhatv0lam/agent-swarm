@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { exportAdapters } from "../scripts/sync-adapters.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -146,10 +148,9 @@ test("TC-02: spec/PLAN.template.md includes Plan Metadata (C-03), NFR & Performa
   }
 });
 
-test("TC-03: spec/SWARM_SPEC.md section 3 defines Handover Brief, Exit Record, Decision-Change Entry, Checkpoint/Pause/Lessons, unchanged Verdict block, and zero Plan-02 tokens", () => {
+test("TC-03: spec/SWARM_SPEC.md section 3 defines Handover Brief, Exit Record, Decision-Change Entry, Checkpoint/Pause/Lessons, and C-08 Verdict block", () => {
   const full = path.join(repoRoot, "spec", "SWARM_SPEC.md");
   const raw = fs.readFileSync(full, "utf8").replace(/\r\n/g, "\n");
-  assertNoForbiddenPlan02Tokens(raw, "spec/SWARM_SPEC.md");
 
   assert.match(raw, /^### Input Handover Brief\b/m);
   assert.match(raw, /^### Output Exit Record\b/m);
@@ -168,14 +169,15 @@ test("TC-03: spec/SWARM_SPEC.md section 3 defines Handover Brief, Exit Record, D
     assert.ok(raw.includes(label), `spec/SWARM_SPEC.md must contain "${label}"`);
   }
 
-  // Unchanged v2.1 Verdict File block
+  // C-08 Verdict File block
   assert.match(raw, /^### Verdict File\b/m);
-  assert.ok(raw.includes("# Review: spec | quality"), "spec/SWARM_SPEC.md must keep v2.1 Verdict File header");
-  assert.ok(raw.includes("Verdict: PASS | FAIL | SKIPPED"), "spec/SWARM_SPEC.md must keep v2.1 Verdict values");
+  assert.ok(raw.includes("# Review: spec | quality"), "spec/SWARM_SPEC.md must keep Verdict File header");
+  assert.ok(raw.includes("Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED"), "spec/SWARM_SPEC.md must list C-08 Verdict values");
+  assert.ok(raw.includes("Evidence:"), "spec/SWARM_SPEC.md must include Evidence: block");
   assert.ok(raw.includes("Reviewed-Diff: sha256:"), "spec/SWARM_SPEC.md must keep Reviewed-Diff sha256 line");
 });
 
-test("TC-04: every agents/*.md is <= 90 lines, includes C-06 LESSONS:/DOWNSTREAM:, role-specific anchors, and zero Plan-02 tokens", () => {
+test("TC-04: every agents/*.md is <= 90 lines, includes C-06 LESSONS:/DOWNSTREAM:, role-specific anchors, and C-08 review tokens", () => {
   const agentsDir = path.join(repoRoot, "agents");
   const files = fs.readdirSync(agentsDir).filter((f) => f.endsWith(".md")).sort();
   assert.deepEqual(files, [
@@ -197,8 +199,13 @@ test("TC-04: every agents/*.md is <= 90 lines, includes C-06 LESSONS:/DOWNSTREAM
     assert.ok(lines <= 90, `agents/${file} has ${lines} lines (budget <= 90)`);
     assert.ok(raw.includes("LESSONS:"), `agents/${file} must include "LESSONS:"`);
     assert.ok(raw.includes("DOWNSTREAM:"), `agents/${file} must include "DOWNSTREAM:"`);
-    assertNoForbiddenPlan02Tokens(raw, `agents/${file}`);
     contents.set(file, raw);
+  }
+
+  for (const reviewerFile of ["spec-reviewer.md", "quality-reviewer.md", "ui-agent.md"]) {
+    const raw = contents.get(reviewerFile);
+    assert.ok(raw.includes("Evidence:"), `agents/${reviewerFile} must include "Evidence:"`);
+    assert.ok(raw.includes("INCONCLUSIVE"), `agents/${reviewerFile} must include "INCONCLUSIVE"`);
   }
 
   const codeAgent = contents.get("code-agent.md");
@@ -253,9 +260,59 @@ test("TC-05: all 5 skills/*/SKILL.md have valid frontmatter, line budgets, zero 
       INV08_MODEL_NAME_RE,
       `skills/${name}/SKILL.md must contain zero model names (INV-08)`
     );
-    assertNoForbiddenPlan02Tokens(raw, `skills/${name}/SKILL.md`);
+    if (name === "ui-audit" || name === "nfr-audit") {
+      assert.ok(raw.includes("Evidence:"), `skills/${name}/SKILL.md must include "Evidence:"`);
+      assert.ok(raw.includes("INCONCLUSIVE"), `skills/${name}/SKILL.md must include "INCONCLUSIVE"`);
+    }
   }
 
   const planIntake = fs.readFileSync(path.join(repoRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
   assert.doesNotMatch(planIntake, /\/grill-me/, "skills/plan-intake/SKILL.md must not delegate to /grill-me");
+});
+
+test("TC-15: prompt/doc anchors preserve C-08 Verdict fence, ui-agent frontmatter, generic AGENTS.md ui-agent line, and rules/AGENTS.md ui.md mention", (t) => {
+  const expectedC08Fence = [
+    "# Review: spec | quality | ui",
+    "Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED",
+    "Reason: <one line; required for FAIL, INCONCLUSIVE, SKIPPED>",
+    "Findings:",
+    "- [Critical|Important|Minor] <path:line> — <fact>",
+    "Evidence:",
+    "- <`cmd` -> exit N | artifact .swarm/artifacts/<file> | path:line>",
+    "Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>"
+  ].join("\n");
+
+  const specRaw = fs.readFileSync(path.join(repoRoot, "spec", "SWARM_SPEC.md"), "utf8").replace(/\r\n/g, "\n");
+  const verdictBlock = specRaw.match(/^### Verdict File[^\n]*\n[\s\S]*?```[^\n]*\n([\s\S]*?)\n```/m);
+  assert.ok(verdictBlock, "spec/SWARM_SPEC.md must contain a fenced block under ### Verdict File");
+  assert.equal(verdictBlock[1].trim(), expectedC08Fence);
+
+  for (const rel of [
+    "agents/spec-reviewer.md",
+    "agents/quality-reviewer.md",
+    "agents/ui-agent.md",
+    "skills/ui-audit/SKILL.md",
+    "skills/nfr-audit/SKILL.md"
+  ]) {
+    const raw = fs.readFileSync(path.join(repoRoot, rel), "utf8");
+    assert.ok(raw.includes("Evidence:"), `${rel} must contain "Evidence:"`);
+    assert.ok(raw.includes("INCONCLUSIVE"), `${rel} must contain "INCONCLUSIVE"`);
+  }
+
+  const uiAgent = fs.readFileSync(path.join(repoRoot, "agents", "ui-agent.md"), "utf8").replace(/\r\n/g, "\n");
+  const uiFm = uiAgent.match(/^---\n([\s\S]+?)\n---\n/);
+  assert.ok(uiFm, "agents/ui-agent.md must have YAML frontmatter");
+  assert.match(uiFm[1], /write_file/, "agents/ui-agent.md frontmatter must grant write_file");
+  assert.match(uiFm[1], /\.swarm\/reviews\/ui\.md/, "agents/ui-agent.md frontmatter must own .swarm/reviews/ui.md");
+  assert.ok(uiAgent.includes("BLOCKER"), "agents/ui-agent.md must keep BLOCKER");
+
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-tc15-"));
+  t.after(() => fs.rmSync(outDir, { recursive: true, force: true }));
+  const genericRes = exportAdapters({ target: "generic", outDir, bundleRoot: repoRoot });
+  const genericAgents = fs.readFileSync(genericRes.agentsMd, "utf8");
+  assert.ok(genericAgents.includes("`ui-agent`"), "generic AGENTS.md block must contain `ui-agent`");
+  assert.ok(genericAgents.includes(".swarm/reviews/ui.md"), "generic AGENTS.md block must contain .swarm/reviews/ui.md");
+
+  const rulesRaw = fs.readFileSync(path.join(repoRoot, "rules", "AGENTS.md"), "utf8");
+  assert.ok(rulesRaw.includes("ui.md"), "rules/AGENTS.md must mention ui.md");
 });

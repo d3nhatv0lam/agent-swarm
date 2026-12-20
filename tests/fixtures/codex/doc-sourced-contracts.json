@@ -118,7 +118,7 @@
         "hook_event_name": "PreToolUse",
         "tool_name": "apply_patch",
         "tool_input": {
-          "input": "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n*** End Patch"
+          "input": "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n+Evidence:\n+- npm test -> exit 0\n*** End Patch"
         }
       },
       "expectNormalize": {
@@ -142,7 +142,7 @@
         "tool_input": {
           "command": [
             "apply_patch",
-            "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n*** End Patch"
+            "*** Begin Patch\n*** Add File: .swarm/reviews/spec.md\n+# Review: spec\n+Verdict: PASS\n+Evidence:\n+- npm test -> exit 0\n*** End Patch"
           ]
         }
       },

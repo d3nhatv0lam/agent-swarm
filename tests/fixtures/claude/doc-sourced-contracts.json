@@ -108,7 +108,7 @@
         "tool_name": "Write",
         "tool_input": {
           "file_path": ".swarm/reviews/spec.md",
-          "content": "# Review: spec\nVerdict: PASS\nFindings:\nReviewed-Diff: sha256:0000\n"
+          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\nReviewed-Diff: sha256:0000\n"
         }
       },
       "expectNormalize": {
@@ -132,7 +132,7 @@
         "tool_name": "Write",
         "tool_input": {
           "file_path": ".swarm/reviews/spec.md",
-          "content": "# Review: spec\nVerdict: PASS\nFindings:\nReviewed-Diff: sha256:0000\n"
+          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\nReviewed-Diff: sha256:0000\n"
         }
       },
       "expectNormalize": {
@@ -274,7 +274,7 @@
         "tool_name": "Write",
         "tool_input": {
           "file_path": ".swarm/reviews/spec.md",
-          "content": "# Review: spec\nVerdict: PASS\nFindings:\nReviewed-Diff: sha256:0000\n"
+          "content": "# Review: spec\nVerdict: PASS\nFindings:\nEvidence:\n- npm test -> exit 0\nReviewed-Diff: sha256:0000\n"
         }
       },
       "expectNormalize": {

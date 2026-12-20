@@ -17,7 +17,7 @@ export const CLOSED_LINE = /^[ \t*-]*\**Status\**\s*:\**\s*`?CLOSED`?(?:\s|$)/m;
 export const SOURCE_PLAN_LINE = /^[ \t*-]*\**Source\s+Plan\**\s*:\**\s*(.*?)\s*$/im;
 export const BASE_COMMIT_LINE = /^[ \t*-]*\**Base\s+Commit\**\s*:\**\s*(.*?)\s*$/im;
 
-const LOCKED_REVIEWER_ROLES = new Set(["spec-reviewer", "quality-reviewer"]);
+const LOCKED_REVIEWER_ROLES = new Set(["spec-reviewer", "quality-reviewer", "ui-agent"]);
 const SWARM_STATE_MARKERS = ["SHARED_MEMORY.md", "roles.json", "swarm.config.json", ".hook-sessions.json"];
 
 function hasSwarmMarker(dir) {

@@ -643,8 +643,10 @@ test("activation gate (1.2) review regressions: startLine/endLine bounds, simult
 });
 
 const SAMPLE_FP = `sha256:${"0123456789abcdef".repeat(4)}`;
-const specPassVerdict = (fp = SAMPLE_FP) => `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${fp}\n`;
-const qualityPassVerdict = (fp = SAMPLE_FP) => `# Review: quality\nVerdict: PASS\nFindings:\n- None.\nReviewed-Diff: ${fp}\n`;
+const specPassVerdict = (fp = SAMPLE_FP) =>
+  `# Review: spec\nVerdict: PASS\nFindings:\n- None.\nEvidence:\n- \`npm test\` -> exit 0\nReviewed-Diff: ${fp}\n`;
+const qualityPassVerdict = (fp = SAMPLE_FP) =>
+  `# Review: quality\nVerdict: PASS\nFindings:\n- None.\nEvidence:\n- \`git diff --stat\` -> exit 0\nReviewed-Diff: ${fp}\n`;
 const qualitySkippedVerdict = (fp = SAMPLE_FP) =>
   `# Review: quality\nVerdict: SKIPPED\nReason: 4 changed lines in 1 file (< 30 lines and <= 2 files)\nFindings:\n- None.\nReviewed-Diff: ${fp}\n`;
 const SPEC_PASS_VERDICT = specPassVerdict();

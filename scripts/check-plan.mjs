@@ -101,9 +101,11 @@ export function runCli(argv = process.argv.slice(2), { stdout = process.stdout, 
     stdout.write(`${computePlanFingerprint(text)}\n`);
     return 0;
   }
+  const planId = path.basename(resolvedPlan, ".md");
   const result = analyzePlan(text, {
     singleAgent: loadSingleAgent(repoRoot),
-    roles: loadAgents(DEFAULT_AGENTS_DIR)
+    roles: loadAgents(DEFAULT_AGENTS_DIR),
+    planId
   });
   if (json) {
     stdout.write(`${JSON.stringify({ plan: planArg, ...result }, null, 2)}\n`);
