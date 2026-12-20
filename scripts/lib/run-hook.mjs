@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { normalize, normalizeRoleName } from "./normalize.mjs";
 import { loadRoleDefaults, loadState, resolveSwarmDir } from "./state.mjs";
 import { evaluate, PASS } from "./policy-core.mjs";
+import { guardV3 } from "./guard-v3.mjs";
+import { resolveRun } from "./run.mjs";
 
 export const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const MIN_NODE_MAJOR = 22;
@@ -188,7 +190,7 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
   }
 }
 
-export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_ROOT } = {}) {
+export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_ROOT, guard = guardV3 } = {}) {
   let payload;
   try {
     payload = JSON.parse(raw);
@@ -203,6 +205,24 @@ export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_RO
     }
     if (ctx.event !== "PreToolUse") {
       return PASS;
+    }
+    let paths = null;
+    try {
+      paths = resolveRun(ctx.repoRoot);
+    } catch {
+      paths = null;
+    }
+    let guardResult = PASS;
+    try {
+      guardResult = guard(ctx, { paths, bundleRoot, env });
+    } catch {
+      guardResult =
+        paths && fs.existsSync(paths.currentDir)
+          ? { verdict: "deny", reason: "[E_STATE_CORRUPT] guard error" }
+          : PASS;
+    }
+    if (guardResult && guardResult.verdict === "deny") {
+      return guardResult;
     }
     return evaluate(ctx, loadState(ctx.repoRoot, { env, bundleRoot }));
   } catch {

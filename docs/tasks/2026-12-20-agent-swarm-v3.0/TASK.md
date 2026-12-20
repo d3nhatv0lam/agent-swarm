@@ -10,13 +10,13 @@
 
 | Plan | Status | Base Commit | Closed Commit |
 | :--- | :--- | :--- | :--- |
-| `plans/01-core-state.md` | `READY` | `-` | `-` |
+| `plans/01-core-state.md` | `CLOSED` | `1f85e6c` | `pending (human commit)` |
 
 ## Checklist
 
 - [x] D — design: spec.md, design.md, 17 ADRs, JSON Schemas, CLI contract, constitution (29 rules), agy rule sweep
 - [x] D — user approval of design.md / spec.md (rev 2, 2026-12-20)
-- [ ] P1 — core state (`01-core-state`) via plan-intake (v2.2 format) — routing ADR-0016
+- [x] P1 — core state (`01-core-state`) via plan-intake (v2.2 format) — routing ADR-0016
 - [ ] P2 — permissions, tasks, models, parity suite (`02-permissions-tasks`) → self-update once
 - [ ] P3 — plan schema, generated roles, derived status (v3 core)
 - [ ] P4 — test-first: verify / --red / AC mapping / brief
@@ -25,4 +25,4 @@
 
 ## Handovers
 
-- None yet.
+- [handovers/01-core-state-close.md](handovers/01-core-state-close.md) — Plan 01 (`01-core-state`) close handover (spec PASS, quality PASS, 317/317 tests)

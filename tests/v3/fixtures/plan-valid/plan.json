@@ -1,0 +1,38 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "plan-valid",
+  "title": "Valid fixture plan",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN a run starts THE SYSTEM SHALL initialize run.json atomically.",
+      "rules": [
+        "R-031"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "INV-01",
+      "text": "Runtime paths come from resolveRun(cwd)."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "t-1",
+      "role": "code-agent",
+      "globs": [
+        "src/**"
+      ],
+      "weight": "normal",
+      "deps": [],
+      "acs": [
+        "AC-1"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

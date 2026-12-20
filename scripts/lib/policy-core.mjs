@@ -1008,7 +1008,7 @@ function checkDependencyMutation(commands, state, roleEntry) {
   return `[Law #1] Dependency/lockfile mutation (${hit.ecosystem}: "${hit.segment}") is blocked while ACTIVE; use frozen install commands (e.g. npm ci / --frozen-lockfile) or grant explicit manifest+lockfile owns / config.dependencies.allowInstall.`;
 }
 
-function firstRuleHit(commands, rules) {
+export function firstRuleHit(commands, rules) {
   for (const cmd of commands) {
     for (const [pattern, reason] of rules) {
       if (pattern.test(cmd)) {
@@ -1525,7 +1525,7 @@ function checkRolesGate(ctx, state, roleEntry) {
   return null;
 }
 
-function commandEntriesFor(ctx, state) {
+export function commandEntriesFor(ctx, state) {
   if (Array.isArray(ctx.commandEntries) && ctx.commandEntries.length === ctx.commands.length) {
     return ctx.commandEntries;
   }
