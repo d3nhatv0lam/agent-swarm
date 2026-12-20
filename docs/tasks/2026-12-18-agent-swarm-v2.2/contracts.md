@@ -167,11 +167,11 @@ Reviewed-Diff: sha256:<hex from `check-close.mjs --fingerprint`>
 | Script | Plan | Usage | Exit codes |
 | :--- | :--- | :--- | :--- |
 | `scripts/check-task.mjs` | 02 | `--task <repo-rel task folder> [--repo <dir>] [--json]` | `0` OK · `2` TASK_NOT_READY · `1` usage/unreadable |
-| `scripts/archive-run.mjs` | 03 | `[--repo <dir>] [--json] [--dry-run]` | `0` archived · `2` refused (ACTIVE/missing/symlink) · `1` usage |
+| `scripts/archive-run.mjs` | 03 | `[--repo <dir>] [--json] [--dry-run]` | `0` archived · `2` refused (ACTIVE/missing/symlink) · `1` usage or rename failure (rolled back) |
 | `scripts/resume.mjs` | 03 | `[--repo <dir>] [--json]` | `0` resumable/brief printed · `2` nothing to resume · `1` usage |
 
 - `check-task --json` keys (exact): `task`, `lifecycle`, `ready`, `missing`, `plans`, `nextRunnable`. `plans[]` items: `{ id, path, status, dependsOn, parallelGroup, ready }`.
-- `resume --json` keys (exact): `active`, `runState`, `phase`, `taskId`, `planId`, `sourcePlan`, `baseCommit`, `reviews`, `driftWarnings`, `nextAction`. `reviews` = `{ spec, quality, ui }` each `FRESH | STALE | MISSING | INVALID`.
+- `resume --json` keys (exact; `paused` added by Plan 03 Phase-0 [pivot] 2026-12-20): `active`, `paused`, `runState`, `phase`, `taskId`, `planId`, `sourcePlan`, `baseCommit`, `reviews`, `driftWarnings`, `nextAction`. `reviews` = `{ spec, quality, ui }` each `FRESH | STALE | MISSING | INVALID`.
 
 ## C-12 — `docs/LESSONS.md` Format (target repo)
 
