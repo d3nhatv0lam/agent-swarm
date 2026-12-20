@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "models.schema.json",
+  "title": "models.json — the ONLY place concrete model names appear",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema",
+    "weights",
+    "reviewer",
+    "orchestrator"
+  ],
+  "properties": {
+    "schema": {
+      "const": "d3n-swarm/models@1"
+    },
+    "weights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "light",
+        "normal",
+        "heavy"
+      ],
+      "properties": {
+        "light": {
+          "$ref": "#/$defs/list"
+        },
+        "normal": {
+          "$ref": "#/$defs/list"
+        },
+        "heavy": {
+          "$ref": "#/$defs/list"
+        }
+      }
+    },
+    "reviewer": {
+      "$ref": "#/$defs/list"
+    },
+    "orchestrator": {
+      "$ref": "#/$defs/list"
+    }
+  },
+  "$defs": {
+    "list": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/entry"
+      },
+      "description": "Ordered preference; the orchestrator moves to the next entry on quota/model-unavailable."
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "pattern": "^(claude|agy|codex|generic):[A-Za-z0-9._/-]+$",
+          "description": "Prefer harness aliases (claude:opus) over pinned ids."
+        },
+        "effort": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "Abstract; each adapter maps it (claude --effort, agy --effort / -<effort> suffix, codex effort)."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema": "d3n-swarm/models@1",
+      "weights": {
+        "heavy": [
+          {
+            "model": "agy:gemini-4-neon",
+            "effort": "high"
+          },
+          {
+            "model": "agy:gemini-4-carbon",
+            "effort": "high"
+          },
+          {
+            "model": "claude:opus",
+            "effort": "high"
+          }
+        ],
+        "normal": [
+          {
+            "model": "agy:gemini-4-neon",
+            "effort": "medium"
+          },
+          {
+            "model": "agy:gemini-4-hydrogen",
+            "effort": "high"
+          },
+          {
+            "model": "claude:sonnet",
+            "effort": "medium"
+          }
+        ],
+        "light": [
+          {
+            "model": "agy:gemini-4-hydrogen",
+            "effort": "low"
+          },
+          {
+            "model": "agy:gemini-4-neon",
+            "effort": "low"
+          },
+          {
+            "model": "claude:sonnet",
+            "effort": "low"
+          }
+        ]
+      },
+      "reviewer": [
+        {
+          "model": "claude:opus",
+          "effort": "high"
+        },
+        {
+          "model": "claude:sonnet",
+          "effort": "high"
+        },
+        {
+          "model": "agy:gemini-4-carbon",
+          "effort": "high"
+        }
+      ],
+      "orchestrator": [
+        {
+          "model": "agy:gemini-pro-orchestrator-neon"
+        },
+        {
+          "model": "claude:opus"
+        }
+      ]
+    }
+  ],
+  "description": "Validation covers the v3 keys only. Legacy `tiers`/`roleOverrides` may coexist until P6 (P6-AC6) removes them."
+}

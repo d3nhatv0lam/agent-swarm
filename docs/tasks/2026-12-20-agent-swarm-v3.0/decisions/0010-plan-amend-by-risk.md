@@ -1,0 +1,11 @@
+# ADR-0010 — Plan amendments split by risk
+- **Status:** Accepted (user choice)
+- **Context:**
+  - A plan is frozen at start (planFp + snapshot).
+  - v2.2 pivots needed a human `!` edit (A.1, F.11).
+  - Silently weakening an AC is a false-green path.
+- **Decision:**
+  - `plan amend --reason` re-snapshots the plan, re-copies task globs into `run.json`, logs `{oldFp, newFp, reason, human}` and clears all reviews.
+  - The orchestrator alone may change task layout: globs, deps, weights, new tasks.
+  - If `acs`, `contracts` or `invariants` differ from the snapshot, the TTY human confirmation is also required (`E_AMEND_NEEDS_HUMAN`).
+- **Trade-off:** The orchestrator owns the spec folder (relaxed Law #1), so it can edit `plan.md`/`plan.json` freely; nothing takes effect until `amend`, and `E_PLAN_CHANGED` blocks every mutating command meanwhile.

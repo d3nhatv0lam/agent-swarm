@@ -1,0 +1,12 @@
+# ADR-0013 — Enforcement parity before self-update
+- **Status:** Accepted
+- **Context:** After P2 the repo self-updates and P3+ run on the v3 core. If the v3 core enforces less than v2.2, P3–P6 run with a weaker referee.
+- **Decision:**
+  - Before the P2 self-update, the v3 core must carry:
+    - the review gate (ADR-0007);
+    - role-dir and post-hoc glob permissions;
+    - the no-commit check;
+    - bundle and state write protection;
+    - a new history guard (v2.2 had no worker-commit guard), plus the v2.2 shell guards (publish block, mutating package installs, state/bundle writes via shell, reviewer `commandAllowlist`), wired unchanged into the new hook until P5 replaces the matcher.
+  - P2 includes a parity test suite ported from the v2.2 policy tests.
+- **Trade-off:** P1/P2 carry the old `shell.mjs` a while longer; P5 deletes it.

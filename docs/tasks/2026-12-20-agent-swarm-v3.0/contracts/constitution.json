@@ -1,0 +1,324 @@
+{
+  "schema": "d3n-swarm/constitution@1",
+  "note": "Coded rules only. Each rule prevents one failure class, has one error code, an enforcement point and a test. Judgment checks (test intent, code quality, docs accuracy) live in reviewer prompts, not here. Exported into the AGENTS.md/CLAUDE.md managed block in P6.",
+  "classes": {
+    "FG": "false green",
+    "IRR": "irreversible action",
+    "PRIV": "privilege overreach",
+    "CORR": "state corruption",
+    "STUCK": "stuck run with no exit"
+  },
+  "rules": [
+    {
+      "id": "R-001",
+      "class": "FG",
+      "code": "E_NO_EVIDENCE",
+      "enforce": [
+        "cli:task done",
+        "cli:close"
+      ],
+      "plan": "P4",
+      "rule": "A task is done only when the CLI's own last `verify` run is green at the current contentFp; worker claims never count."
+    },
+    {
+      "id": "R-002",
+      "class": "FG",
+      "code": "E_VACUOUS_TEST",
+      "enforce": [
+        "cli:verify --red"
+      ],
+      "plan": "P4",
+      "rule": "A plan's new tests must fail on the base commit; a test that already passes there is rejected."
+    },
+    {
+      "id": "R-003",
+      "class": "FG",
+      "code": "E_AC_UNTESTED",
+      "enforce": [
+        "cli:verify --red",
+        "cli:close"
+      ],
+      "plan": "P4",
+      "rule": "Every AC id of the plan is referenced (word-bounded `AC-n`) inside a test file added or modified since base."
+    },
+    {
+      "id": "R-004",
+      "class": "FG",
+      "code": "E_TEST_GLOB_IN_BUILDER",
+      "enforce": [
+        "cli:plan check",
+        "cli:start"
+      ],
+      "plan": "P3",
+      "rule": "Test files are owned only by test tasks; builder task globs never match a test path."
+    },
+    {
+      "id": "R-005",
+      "class": "FG",
+      "code": "E_REVIEW_INVALID",
+      "enforce": [
+        "cli:close"
+      ],
+      "plan": "P2",
+      "rule": "Close requires every kind in run.requiredReviews (plus `ui` when a changed path matches config.uiGlobs) to say `Verdict: PASS` and be bound to the current {planId, planFp, contentFp}; reasons MISSING | NOT_PASS | STALE."
+    },
+    {
+      "id": "R-006",
+      "class": "FG",
+      "code": "E_AMEND_NEEDS_HUMAN",
+      "enforce": [
+        "cli:plan amend"
+      ],
+      "plan": "P2",
+      "rule": "An amendment that changes acs, invariants, reviews, verify, models or a referenced contract file's hash needs a human TTY confirmation."
+    },
+    {
+      "id": "R-007",
+      "class": "FG",
+      "code": "E_RED_REQUIRED",
+      "enforce": [
+        "cli:task start"
+      ],
+      "plan": "P4",
+      "rule": "Builder tasks start only after a passing `verify --red`."
+    },
+    {
+      "id": "R-008",
+      "class": "FG",
+      "code": "E_TASKS_OPEN",
+      "enforce": [
+        "cli:close"
+      ],
+      "plan": "P2",
+      "rule": "Close requires every task of the plan to be done."
+    },
+    {
+      "id": "R-010",
+      "class": "IRR",
+      "code": "E_PUBLISH_BLOCKED",
+      "enforce": [
+        "hook:shell"
+      ],
+      "plan": "P1",
+      "rule": "No push, merge, release, publish, deploy or mutating package install while a run exists; idle-only opt-in `AGENT_SWARM_ALLOW_PUBLISH=1` (v2.2 guard carried until P5 replaces the matcher)."
+    },
+    {
+      "id": "R-011",
+      "class": "IRR",
+      "code": "E_HEAD_MOVED",
+      "enforce": [
+        "hook:shell",
+        "cli:task done",
+        "cli:close"
+      ],
+      "plan": "P1",
+      "rule": "Agents never commit or rewrite history during a run; HEAD must still equal the run's base at done/close. The human commits after close."
+    },
+    {
+      "id": "R-012",
+      "class": "IRR",
+      "code": "E_HUMAN_REQUIRED",
+      "enforce": [
+        "cli:pause",
+        "cli:abort",
+        "cli:takeover"
+      ],
+      "plan": "P1",
+      "rule": "pause, abort, takeover and resume-from-PAUSED run only from an interactive TTY where the human types the plan id."
+    },
+    {
+      "id": "R-013",
+      "class": "IRR",
+      "code": "E_ARCHIVE_FAILED",
+      "enforce": [
+        "cli:close",
+        "cli:abort"
+      ],
+      "plan": "P1",
+      "rule": "close and abort move current/ into archive/ by rename; run state is never deleted."
+    },
+    {
+      "id": "R-020",
+      "class": "PRIV",
+      "code": "E_OUT_OF_SCOPE",
+      "enforce": [
+        "hook:write",
+        "cli:task done",
+        "cli:close"
+      ],
+      "plan": "P2",
+      "rule": "A role writes only its own runtime dirs plus the globs of its running tasks; at done/close every changed path must map to a running/done task glob, role dir or the orchestrator's spec folder, must not match a pending task, and must not alter a file recorded by a done task."
+    },
+    {
+      "id": "R-021",
+      "class": "PRIV",
+      "code": "E_STATE_WRITE",
+      "enforce": [
+        "hook:write",
+        "hook:shell"
+      ],
+      "plan": "P1",
+      "rule": "Agents never write .swarm/** outside their own role dirs (run.json, sessions.json, config.json, snapshots, archive/) through file tools or shell, idle, ACTIVE or PAUSED; only the CLI and the hook do."
+    },
+    {
+      "id": "R-022",
+      "class": "PRIV",
+      "code": "E_BUNDLE_WRITE",
+      "enforce": [
+        "hook:write",
+        "hook:shell",
+        "cli:start"
+      ],
+      "plan": "P1",
+      "rule": "The installed bundle, host hook configs and self-update/install scripts are off-limits to agents at all times, and the bundle must live outside the repo."
+    },
+    {
+      "id": "R-023",
+      "class": "PRIV",
+      "code": "E_MODEL_NOT_ALLOWED",
+      "enforce": [
+        "cli:task start",
+        "cli:review start"
+      ],
+      "plan": "P2",
+      "rule": "A task or review may only use a model from its weight's list (or the reviewer list)."
+    },
+    {
+      "id": "R-024",
+      "class": "PRIV",
+      "code": "E_MODEL_DIVERSITY",
+      "enforce": [
+        "cli:review start"
+      ],
+      "plan": "P2",
+      "rule": "A reviewer's model differs from every builder model recorded for the plan."
+    },
+    {
+      "id": "R-025",
+      "class": "PRIV",
+      "code": "E_NOT_OWNER",
+      "enforce": [
+        "cli:*mutating"
+      ],
+      "plan": "P1",
+      "rule": "Mutating commands need the current owner token; `resume` from the owner's harness rotates it, another harness needs `takeover`."
+    },
+    {
+      "id": "R-026",
+      "class": "PRIV",
+      "code": "E_ROLE_UNKNOWN",
+      "enforce": [
+        "hook:*"
+      ],
+      "plan": "P2",
+      "rule": "A session's role comes from host agentType, hook-written sessions.json, SWARM_ROLE (CLI workers) or owner-harness root; any other session is read-only during a run."
+    },
+    {
+      "id": "R-030",
+      "class": "CORR",
+      "code": "E_STATE_CORRUPT",
+      "enforce": [
+        "cli:*",
+        "hook:*"
+      ],
+      "plan": "P1",
+      "rule": "run.json is written atomically under a token-checked lock with a revision counter; an unreadable or schema-invalid file fails closed."
+    },
+    {
+      "id": "R-031",
+      "class": "CORR",
+      "code": "E_RUN_EXISTS",
+      "enforce": [
+        "cli:start"
+      ],
+      "plan": "P1",
+      "rule": "One run per worktree: start refuses while current/ exists."
+    },
+    {
+      "id": "R-032",
+      "class": "CORR",
+      "code": "E_PLAN_CHANGED",
+      "enforce": [
+        "cli:task start",
+        "cli:task done",
+        "cli:verify",
+        "cli:review start",
+        "cli:close"
+      ],
+      "plan": "P1",
+      "rule": "The plan (plan.json, plan.md and referenced contract files) is frozen at start; any change must go through `plan amend`, which is itself exempt."
+    },
+    {
+      "id": "R-033",
+      "class": "CORR",
+      "code": "E_PLAN_INVALID",
+      "enforce": [
+        "cli:start",
+        "cli:plan check"
+      ],
+      "plan": "P1",
+      "rule": "start requires a schema-valid plan.json; P3 adds cross-plan checks (deps closed, acyclic, disjoint globs)."
+    },
+    {
+      "id": "R-034",
+      "class": "CORR",
+      "code": "E_BAD_BASE",
+      "enforce": [
+        "cli:start"
+      ],
+      "plan": "P1",
+      "rule": "start requires a clean tree on a non-default branch; base = HEAD."
+    },
+    {
+      "id": "R-035",
+      "class": "CORR",
+      "code": "E_PAUSED",
+      "enforce": [
+        "cli:*mutating"
+      ],
+      "plan": "P1",
+      "rule": "While PAUSED, no agent-mutating command runs; only the human resumes."
+    },
+    {
+      "id": "R-036",
+      "class": "CORR",
+      "code": "E_BAD_TASK_STATE",
+      "enforce": [
+        "cli:task *"
+      ],
+      "plan": "P2",
+      "rule": "Task commands only perform the transitions of the task state machine; a running task listed by resume may be re-started without counting an attempt."
+    },
+    {
+      "id": "R-040",
+      "class": "STUCK",
+      "code": "E_ATTEMPTS_EXHAUSTED",
+      "enforce": [
+        "cli:task start"
+      ],
+      "plan": "P2",
+      "rule": "After 2 failed attempts (exit `error`) a task is blocked until amended or aborted; `quota` and `model-unavailable` exits do not count."
+    },
+    {
+      "id": "R-041",
+      "class": "STUCK",
+      "code": "-",
+      "enforce": [
+        "cli:abort",
+        "cli:status"
+      ],
+      "plan": "P1",
+      "rule": "abort and status work even when run.json is corrupt, so every run has an exit."
+    },
+    {
+      "id": "R-042",
+      "class": "STUCK",
+      "code": "-",
+      "enforce": [
+        "cli:resume"
+      ],
+      "plan": "P1",
+      "rule": "A run survives session death: current/ persists and `resume` restores per-task state."
+    }
+  ]
+}
