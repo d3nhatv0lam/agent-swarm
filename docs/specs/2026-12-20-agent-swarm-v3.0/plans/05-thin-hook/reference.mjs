@@ -166,7 +166,7 @@ function gitGroup(args) {
   if (sub === "push" || (sub === "subtree" && rest[0] === "push")) return "publish";
   if (sub === "clean") return rest.some((a) => /^(-[a-zA-Z]*f|--force$)/.test(a)) && !rest.some((a) => /^-[a-zA-Z]*n/.test(a)) ? "lose" : null;
   if (sub === "stash") return /^(list|show)$/.test(rest[0] ?? "") ? null : "lose";
-  if (sub === "restore") return rest.includes("--staged") && !rest.includes("--worktree") ? null : "lose";
+  if (sub === "restore") return rest.some((a) => /^(--staged|-S)$/.test(a)) && !rest.includes("--worktree") ? null : "lose";
   if (sub === "reset" && rest.includes("--hard")) return "lose";
   return HISTORY.has(sub) ? "history" : null;
 }
@@ -198,7 +198,7 @@ function targetsOf(argv) {
   let args = argv.slice(1);
   if (prog === "git") {
     const i = args.findIndex((a) => /^(rm|mv|restore|checkout)$/.test(a));
-    if (args.includes("--cached") || (args[i] === "restore" && args.includes("--staged") && !args.includes("--worktree"))) return [];
+    if (args.includes("--cached") || (args[i] === "restore" && args.some((a) => /^(--staged|-S)$/.test(a)) && !args.includes("--worktree"))) return [];
     return i < 0 ? [] : args.slice(i + 1).filter((a) => !a.startsWith("-"));
   }
   if (prog === "sed" || prog === "perl") {
@@ -222,33 +222,21 @@ function targetsOf(argv) {
 }
 
 /**
- * @returns {{hits: {group: string, argv: string[], cd?: string|null, branch?: object|null}[], writes: string[]}}
+ * @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[]}}
  * group: publish | optIn | deploy | deps | history | lose | state | bundle | hookConfig | installer
  */
 export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null } = {}) {
   const hits = [], writes = [];
   const opts = { repoRoot, protectedRoots };
-  // Where a later `git push` runs. cd: relative or absolute path, null = unreadable. branch: {name, sure}, null = unreadable, undefined = unchanged.
-  const at = { cd: ".", branch: undefined };
-  const moves = (prog, args) => {
-    if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
-      const to = args.find((a) => !a.startsWith("-"));
-      at.cd = at.cd === null && !to?.startsWith("/") ? null : !to || /^~|[$*]/.test(to) ? null : path.posix.isAbsolute(to) ? to : path.posix.join(at.cd, to);
-      at.branch = undefined;
-    } else if (prog === "gh" && args[0] === "pr" && args[1] === "checkout") at.branch = null;
-    else if (prog === "git" && /^(checkout|switch)$/.test(args[0]) && !args.includes("--")) {
-      const i = args.findIndex((a) => /^(-[bBcC]|--create|--force-create|--orphan)$/.test(a));
-      const pos = args.slice(1).filter((a) => !a.startsWith("-"));
-      const name = i > 0 ? args[i + 1] : pos.length === 1 && args.at(-1) !== "-" ? pos[0] : undefined;
-      if (name) at.branch = /[$*]/.test(name) ? null : { name, sure: i > 0 };
-      else if (pos.length < 2) at.branch = null;
-    }
-  };
+  // True once the command may have changed directory or branch; a later push without a branch name is then unreadable.
+  let moved = false;
+  const moves = (prog, args) => /^(cd|pushd|popd|chdir|set-location)$/.test(prog) || (prog === "gh" && args[0] === "pr" && args[1] === "checkout")
+    || (prog === "git" && (args.includes("switch") || (args.includes("checkout") && !(args.includes("--") && args.at(-1) !== "--"))));
   const visit = (segs, depth) => {
     let base = ""; // set by `cd` into a path that names a protected directory
     const write = (target, argv) => {
       let full = base && !/^[/~$]/.test(target) ? `${base}/${target}` : target;
-      if (cwd && at.cd !== null && path.posix.normalize(full).startsWith("../")) full = path.posix.resolve(cwd, base ? "." : at.cd, full);
+      if (cwd && !moved && path.posix.normalize(full).startsWith("../")) full = path.posix.resolve(cwd, full);
       writes.push(full);
       const group = protectedGroup(full, opts);
       if (group) hits.push({ group, argv });
@@ -259,7 +247,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words);
       if (!argv.length) continue;
       const prog = argv[0];
-      moves(prog, argv.slice(1));
+      moved ||= moves(prog, argv.slice(1));
       if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
         const to = argv.slice(1).find((a) => !a.startsWith("-")) ?? "~";
         const next = path.posix.normalize(base && !/^[/~$]/.test(to) ? `${base}/${to}` : to);
@@ -277,7 +265,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
         continue;
       }
       const group = ruleGroup(argv);
-      if (group) hits.push({ group, argv, cd: at.cd, branch: at.branch });
+      if (group) hits.push({ group, argv, moved });
       if ((prog === "node" && /(^|\/)(self-update|install)\.mjs$/.test(argv.slice(1).find((a) => !a.startsWith("-")) ?? "")) || (/^agent-swarm(@.*)?$/.test(prog) && argv[1] === "install")) hits.push({ group: "installer", argv });
       for (const target of targetsOf(argv)) write(target, argv);
     }

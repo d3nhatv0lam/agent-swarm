@@ -1,6 +1,6 @@
 # Plan: v3.0 Plan 05 — Thin hook
 
-> Status: DRAFT rev 4 (2026-12-20). Rev 1 failed its [plan-audit] (2 Critical, 8 Important); rev 2 answers every finding, see "Audit answers". Rev 3 added the `ask` verdict (ADR-0018 rev 2, user decision) and failed its audit with 5 Important findings; rev 4 answers them. Replaces `05-shell-matcher` (aborted).
+> Status: DRAFT rev 5 (2026-12-20). Rev 1 failed its [plan-audit] (2 Critical, 8 Important); rev 2 answers every finding, see "Audit answers". Rev 3 added the `ask` verdict (ADR-0018 rev 2, user decision) and failed its audit with 5 Important findings. Rev 4 answered them with branch tracking, which failed with 2 Critical findings of its own; rev 5 removes the tracking. Replaces `05-shell-matcher` (aborted).
 > Code citations are pinned to `c847a7a` (P4 commit on `v3`).
 >
 > Read first: `../../decisions/0020-thin-hook-outcome-checks.md`, `../../decisions/0018-publish-protection-option.md`, `../../contracts/hook-corpus.json`, `reference.mjs`, `reference-publish.mjs`, `../05-shell-matcher/FINDINGS.md` sections 2, 4 and 5.
@@ -21,15 +21,15 @@ User-visible outcome:
 - repos without `.swarm/` are no longer restricted.
 
 ## Evidence behind this plan
-`reference.mjs` (287 lines) and `reference-publish.mjs` (80 lines) in this folder are working versions of `hook-rules.mjs` and `publish.mjs`. In a scratch clone they were wired into `guardV3` with `evaluate()` disconnected:
+`reference.mjs` (275 lines) and `reference-publish.mjs` (77 lines) in this folder are working versions of `hook-rules.mjs` and `publish.mjs`. In a scratch clone they were wired into `guardV3` with `evaluate()` disconnected:
 
 | Check through `decide()` | Reference | Hook on `v3` today |
 |---|---|---|
-| `rows`, idle | 528/528 | not comparable (no `ask`) |
-| `rows`, ACTIVE | 528/528 | 455/528 |
+| `rows`, idle | 544/544 | not comparable (no `ask`) |
+| `rows`, ACTIVE | 544/544 | 462/544 |
 | `codexRows`, idle / ACTIVE | 8/8, 8/8 | not comparable, 7/8 |
 | publish matrix (3 tools, 5 repo kinds, modes, roles) | 98/98 | — |
-| pushes after a branch or directory change, two checkouts | 22/22 | — |
+| pushes after a branch or directory change, several checkouts | 33/33 | — |
 
 - 96 of the everyday commands were written after the reference was finished. All passed without a change to it.
 - With the `v3-p5` versions of the files named in section 5, 8 tests fail: the two pinned edits in `guard.test.mjs`, `models.test.mjs`, which waits for the prompt edit, and five publish tests whose temp directory is not a git repo with `.swarm/`. With the edits of section 5 applied to those five, they pass.
@@ -38,7 +38,7 @@ User-visible outcome:
 - Not tried: Windows, live Codex, the prompt on screen in an interactive session.
 
 ## Acceptance Criteria
-- [ ] AC-1 — `scripts/lib/hook-rules.mjs` exports `inspect(command, {repoRoot, protectedRoots, cwd})` → `{hits: [{group, argv, cd, branch}], writes: string[]}` (Contracts section 2). At most 300 lines. It never throws, and input it does not understand adds no group.
+- [ ] AC-1 — `scripts/lib/hook-rules.mjs` exports `inspect(command, {repoRoot, protectedRoots, cwd})` → `{hits: [{group, argv, moved}], writes: string[]}` (Contracts section 2). At most 300 lines. It never throws, and input it does not understand adds no group.
 - [ ] AC-2 — Every entry of `rows` (claude) and `codexRows` (codex, argv arrays) in `contracts/hook-corpus.json` gives its `idle` and `active` result through `decide()`. `knownLimits` entries are not asserted.
 - [ ] AC-3 — `guardV3` takes every publish, deploy, history, work-losing git, dependency, state, bundle, hook-config and installer decision on shell commands from `inspect` (Contracts section 3). Text in heredoc bodies and quoted arguments never triggers a group.
 - [ ] AC-4 — Publish rule (ADR-0018 rev 2): the idle table, denied while a run exists, `ask` only for a root session in a tool and mode that can ask, otherwise `deny` with the command for the human. An agent that sets the opt-in variable in a command is denied in every state. `render()` writes `ask` as `permissionDecision: "ask"` (claude) and `decision: "force_ask"` (agy); for codex it writes a deny.
@@ -64,9 +64,9 @@ ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Import
    - **Scan:** one pass that knows quotes, backslash, comments, heredocs (body dropped), `<<<` (not a heredoc) and backslash-newline (dropped, also inside double quotes). `$( )` and backticks, also inside double quotes, are scanned as commands of their own, to 20 levels. `>&word` is a file target unless `word` is digits or `-`.
    - **Nested shells:** `sh -c "script"` is scanned. When the words after `-c` are already split, as in a joined Codex argv array, they are read as one command and not scanned again.
    - **Verbs** match at the first positional words, after the listed value options. Exceptions: `yarn workspace X` and `yarn npm` are skipped, `gcloud alpha|beta` is skipped, `mvn` and `gradle` match any goal. Triggers by option: `docker … --push`, `vercel --prod`, `gh api … /merge` with method PUT. `--dry-run` and `--help` never hit.
-   - **Protected paths** are judged by text. Paths under `~`, and absolute or `../` paths that resolve outside the repo never hit, except inside `protectedRoots`. Under `.swarm/` only the directory itself, `current`, `archive` and `config.json` are protected. `.claude` and `.codex` are protected as a whole only against removal and renaming; copies into them are judged by file name.
+   - **Protected paths** are judged by text. Paths under `~`, and absolute or `../` paths that resolve outside the repo never hit (a `../` path after a `cd` is judged by its text), except inside `protectedRoots`. Under `.swarm/` only the directory itself, `current`, `archive` and `config.json` are protected. `.claude` and `.codex` are protected as a whole only against removal and renaming; copies into them are judged by file name.
    - **Write targets:** `cp`, `copy`, `install` and `rsync` write their last argument or `-t DIR`; `dd` writes `of=`; the script argument of `sed -i` and `perl -i` is not a target.
-   - **Where a push runs:** `cd`, `git checkout|switch` and `gh pr checkout` earlier in the same command set `cd` and `branch` on later publish hits; `null` means unreadable. A name after plain `checkout` counts as a branch only if that local branch exists.
+   - **Moved:** once `cd`, `pushd`, `popd`, `git checkout|switch` or `gh pr checkout` appears in a command, every later hit carries `moved: true`, and a push without a branch name has an unknown target, so it asks. Nothing tracks which directory or branch. `git checkout … -- <file>` does not count.
    - **Index-only git:** `git rm --cached` and `git restore --staged` write no file.
    - For protected paths, **`cd`** is followed only into a path that names `.swarm`, `.claude`, `.codex` or `.agents`.
    - **Forms denied today and dropped on purpose:** test-skipping flags, `dotnet restore`, dependency commands with `--dry-run`, and publish commands with `--dry-run`.
@@ -75,7 +75,7 @@ ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Import
    - `repoRoot` and `cwd` (the payload's) are real paths; `protectedRoots` holds the bundle root as given and its real path.
    - Deleted: `readShellWord`, `extractShellTargetTokens`, `collectShellWriteTargets`, and the uses of `executedText`, `firstRuleHit`, `ALWAYS_RULES`, `SWARM_RULES`, `findDependencyMutation`. `V3_HISTORY_RE` stays exported (a test pins it).
    - Every message holds the matched command, cut to 120 characters, and what to do instead. Publish messages contain `[Law #5]`, which existing tests require.
-4. **`publish.mjs`.** `reference-publish.mjs` is the normative text: `publishDecision({group, argv, cd, branch}, {paths, cwd, env, bundleRoot, runExists, canAsk})` → `null` or `{verdict: "ask" | "deny", reason}`, `pushTargets(argv, {branch})` → a set of branch names that may hold `UNKNOWN`, `readPublishConfig(paths, bundleRoot)`. Nothing is taken from the `v3-p5` module.
+4. **`publish.mjs`.** `reference-publish.mjs` is the normative text: `publishDecision({group, argv, moved}, {paths, cwd, env, bundleRoot, runExists, canAsk})` → `null` or `{verdict: "ask" | "deny", reason}`, `pushTargets(argv, {branch})` → a set of branch names that may hold `UNKNOWN`, `readPublishConfig(paths, bundleRoot)`. Nothing is taken from the `v3-p5` module.
    - Order: `optIn` → deny; run exists → deny; no `.swarm/` → pass; opt-in or mode `allow` → pass; a push whose targets are all known and unprotected → pass; otherwise ask, or deny when `canAsk` is false.
 5. **Allowed existing-test edits** (a test author tries them first and lists any exception before `review start`)
    - `tests/v3/guard.test.mjs`: the v2.2 block at `:232-249` is re-expressed on a v3 ACTIVE run; TC-10 (`:395`) leaves out `bash-law5-deny`, asserted separately with `[E_PUBLISH_BLOCKED]`. The other subtests pass unedited with the reference.
@@ -88,7 +88,7 @@ ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Import
 ## Test Matrix
 - **TC-01 (null/empty):** empty string, spaces, `;;`, an unterminated quote, a heredoc without an end → no group, no throw.
 - **TC-02 (corpus):** every `rows` and `codexRows` entry × idle and ACTIVE, one assertion per entry with the command in the message.
-- **TC-03 (publish matrix, claude and codex payloads):** repo {no `.swarm/`, no config, `allow`, own `protectedBranches`, broken, oversized, symlinked config} × opt-in {on, off} × {idle, run} × {push main, push feature, bare push, `$B`, `gh pr merge`, `npm publish`, `terraform apply`}; the agy payload too; root, subagent and `SWARM_ROLE`; each claude `permission_mode`, an unknown one and none. Assert the rendered output, not only the verdict. Branchless pushes on `main` and on a feature branch: from a subfolder, after `cd` into another checkout, after `checkout`, `switch` and `checkout -b`, and after `checkout <file>`.
+- **TC-03 (publish matrix, claude and codex payloads):** repo {no `.swarm/`, no config, `allow`, own `protectedBranches`, broken, oversized, symlinked config} × opt-in {on, off} × {idle, run} × {push main, push feature, bare push, `$B`, `gh pr merge`, `npm publish`, `terraform apply`}; the agy payload too; root, subagent and `SWARM_ROLE`; each claude `permission_mode`, an unknown one and none. Assert the rendered output, not only the verdict. Branchless pushes on `main` and on a feature branch: from a subfolder → by the current branch; after `cd`, `pushd`, `popd`, `checkout`, `switch` or `gh pr checkout` anywhere earlier in the command, also inside `( )`, `$( )` or `bash -c` → ask.
 - **TC-04 (scale):** a 100 KB heredoc, 200 segments, and 100 KB of repeated `(`, `$(`, backticks, quotes, `/`, or zeros after `perl -`: ≤ 100 ms each, no throw.
 - **TC-05 (data positions):** table rows inside commit messages, heredocs, `grep` patterns and `echo` strings → pass.
 - **TC-06 (recovery):** corrupt `run.json` denies `echo bad > src/app.js` and passes `git status` and `cp /tmp/a /tmp/b`; a guard exception denies while a run exists and passes when idle.
@@ -98,7 +98,7 @@ ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Import
 
 ## NFR & Performance Budget
 - Expected Data Scale: commands up to 100 KB.
-- Performance Budget: AC-8; at most one extra git spawn (current branch), only for a push without a branch name, run in the directory where the push would run.
+- Performance Budget: AC-8; at most one extra git spawn (current branch), only for a push without a branch name, run in the payload's `cwd`.
 - Verification Layer: integration through `decide()`, plus spawned `hook-claude.mjs` for timing.
 
 ## Out of Scope
@@ -127,11 +127,20 @@ ADR-0020 point 5 applies to all reviews of this plan. A finding counts as Import
 | Finding | Answer |
 |---|---|
 | Line continuation hides a command | section 2 "Scan"; rows added |
-| Push after a branch or directory change | section 2 "Where a push runs"; TC-03; rows added |
+| Push after a branch or directory change | replaced in rev 5 |
 | `v1` and `tag v1` pushes pass | `reference-publish.mjs`; rows added |
 | Allowed test edits not sufficient | section 5, tried in a scratch clone |
 | `git rm --cached .claude` denied | section 2 "Index-only git"; rows added |
 | Minor: `../` paths, `git push -n`, opt-in missing in the spec | section 2; rows added; spec P5-AC4 |
+
+## Audit answers (rev 4 → rev 5)
+| Finding | Answer |
+|---|---|
+| C1 `cd` forgets a branch change; C2 `cd` leaks out of a subshell; I2 `checkout <file>` | tracking removed; section 2 "Moved"; rows added |
+| I1 two `cd` steps into a protected directory pass | section 2 "Protected paths"; rows added |
+| Minor: `restore -S`, `git -C . checkout`, 1.7 s on repeated `cd` | fixed in `reference.mjs`; rows added; 27 ms |
+
+Further findings on the rules become corpus rows during the run. The plan itself is audited again only after a Critical finding.
 
 ## Open Questions
 None.

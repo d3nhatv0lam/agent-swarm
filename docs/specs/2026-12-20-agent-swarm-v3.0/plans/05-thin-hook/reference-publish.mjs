@@ -53,7 +53,7 @@ export function pushTargets(argv, { branch }) {
  * @param {{paths: object|null, cwd: string|null, env: object, bundleRoot: string|null, runExists: boolean, canAsk: boolean}} ctx
  * @returns {{verdict: "ask"|"deny", reason: string}|null}
  */
-export function publishDecision({ group, argv, cd = ".", branch: moved }, { paths, cwd, env, bundleRoot, runExists, canAsk }) {
+export function publishDecision({ group, argv, moved = false }, { paths, cwd, env, bundleRoot, runExists, canAsk }) {
   const said = argv.join(" ").slice(0, 120);
   const deny = (why) => ({ verdict: "deny", reason: `[E_PUBLISH_BLOCKED] [Law #5] ${why}: ${said}` });
   if (group === "optIn") return deny("Agents may not set AGENT_SWARM_ALLOW_PUBLISH");
@@ -65,11 +65,8 @@ export function publishDecision({ group, argv, cd = ".", branch: moved }, { path
   if (group === "publish" && argv[0] === "git") {
     const guarded = [...(config?.publish?.protectedBranches ?? ["main", "master"]), config?.defaultBranch].filter(Boolean);
     const branch = () => {
-      if (cd === null || moved === null) return null;
-      if (moved?.sure) return moved.name;
-      const dir = path.resolve(cwd ?? paths.repoRoot, cd);
-      if (moved) return git(dir, ["show-ref", "--verify", "--quiet", "refs/heads/" + moved.name], { env }).status === 0 ? moved.name : null; // else a file or a new branch
-      const r = git(dir, ["symbolic-ref", "--short", "-q", "HEAD"], { env });
+      if (moved) return null;
+      const r = git(cwd ?? paths.repoRoot, ["symbolic-ref", "--short", "-q", "HEAD"], { env });
       return r.status === 0 ? String(r.stdout).trim() : null;
     };
     const targets = [...pushTargets(argv, { branch })];
