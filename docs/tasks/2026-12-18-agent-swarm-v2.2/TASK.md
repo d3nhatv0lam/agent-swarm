@@ -1,7 +1,7 @@
 # Task: agent-swarm v2.2 — Multi-Plan Continuity, Handover & NFR/UI Gates
 
 - **Task-Id:** `2026-12-18-agent-swarm-v2.2`
-- **Lifecycle:** `IN_PROGRESS`
+- **Lifecycle:** `COMPLETED`
 - **Design:** `design.md`
 - **Contracts:** `contracts.md`
 - **Refactor Notes:** `REFACTOR-NOTES.md` (friction log; one refactor after v2.2 completes)
@@ -13,7 +13,7 @@
 | `plans/01-prompts-docs-skills.md` | `CLOSED` | `9796134` | `4c6dd95` |
 | `plans/02-code-gates.md` | `CLOSED` | `8bdbe8e` | `585512c` |
 | `plans/04-guardrail-ergonomics.md` | `CLOSED` | `8bc3197` | `1554f7f` |
-| `plans/03-runtime-continuity.md` | `READY` | `-` | `-` |
+| `plans/03-runtime-continuity.md` | `CLOSED` | `4a622e5` | `cce7b06` |
 
 ## Checklist
 
@@ -33,12 +33,13 @@
 - [x] Plan 04 — executed-text guards + Law #5 idle opt-in + cross-platform normalize
 - [x] Plan 04 — export path rewrites, generic block, clean-loose ownership, test hardening
 - [x] Plan 04 — CLOSED → handover `handovers/04-guardrail-ergonomics-close.md` (self-update pending user approval)
-- [ ] Plan 03 — archive-run.mjs + resume.mjs + policy guard + paused-run unlock
-- [ ] Plan 03 — v2.2.0 version bump + CHANGELOG release + old plan marked SUPERSEDED verified
-- [ ] Plan 03 — CLOSED → handover → self-update (user approval) → Lifecycle COMPLETED
+- [x] Plan 03 — archive-run.mjs + resume.mjs + policy guard + paused-run unlock
+- [x] Plan 03 — v2.2.0 version bump + CHANGELOG release + old plan marked SUPERSEDED verified
+- [x] Plan 03 — CLOSED → handover `handovers/03-runtime-continuity-close.md` → Lifecycle COMPLETED (self-update pending user approval)
 
 ## Handovers
 
 - `handovers/01-prompts-docs-skills-close.md` — Plan 01 close (2026-12-19)
 - `handovers/02-code-gates-close.md` — Plan 02 close (2026-12-19)
 - `handovers/04-guardrail-ergonomics-close.md` — Plan 04 close (2026-12-20)
+- `handovers/03-runtime-continuity-close.md` — Plan 03 close (2026-12-20)

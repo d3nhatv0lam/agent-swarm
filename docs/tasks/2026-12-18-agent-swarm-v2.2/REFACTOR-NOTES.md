@@ -74,6 +74,36 @@
 11. **Contract 2 was superseded by a security [pivot]** (widened `PUBLISH_OPT_IN_SET_RE`, `/\$?['"\\]/g` normalization). The plan file keeps the old text; the handover records the supersession. Consider a plan "Amendments" section the gates understand.
 12. **`spec/TOOL_POLICY.md` §4** does not yet describe the strict heredoc delimiter rule (`'WORD'`/`"WORD"` + boundary, else raw).
 
+## G. Plan 03 findings (2026-12-20)
+
+1. **`review.mjs` git spawns are not hardened against repository config.**
+   - `runGit` and the diff spawns pass only `core.quotepath`/`color.ui`/`--no-ext-diff`. `core.fsmonitor`, `core.hooksPath`, `diff.<drv>.textconv` and `include.path` from the target repo still apply, so `check-close.mjs`/`resume.mjs` on an untrusted repo can execute code.
+   - Plan 03 closed the agent path by pinning resume's `--repo` to the repo root. In the refactor: add `-c core.fsmonitor=false -c core.hooksPath=/dev/null --no-textconv` and `GIT_CONFIG_NOSYSTEM=1` to every spawn.
+2. **The resume exemption is the third place that matches commands with regexes on shell text** (after Law #5 `executedText` and `commandAllowlist`). The first version reused `expandShellSegments` and lost the env prefix on `sh -c` wrappers (spec FAIL #1). → One "command as typed" matcher shared by all exemptions.
+3. **Security agent and reviewers still cannot run `node`** (see F.8). T-SEC this run was static-only; the Orchestrator reproduced all 3 findings and the spec-review finding (`.swarm/artifacts/{sec,spec}-repro.mjs`).
+4. **`archive-run.mjs`:**
+   - `fs` errors (EACCES/ENOTDIR/ELOOP on mkdir/readdir, non-EEXIST leaf mkdir) escape as stack traces, so `--json` prints nothing.
+   - An incomplete rollback reports `destination: null`, hiding where stranded entries are.
+   - Empty `runs/<task-id>/` parents stay behind after refusal or rollback.
+   - The dry-run branch duplicates `planArchive`; the 6-field refusal object is repeated 6×; the exit code is derived from the reason text prefix.
+   - The archive gate's runner-before-basename rule denies `grep node scripts/archive-run.mjs` (fail-closed, documented).
+5. **`resume.mjs`:**
+   - About 16 git spawns for an ACTIVE Phase-4 run (base resolved 4×, `ls-files` 3×). Pass `fp.base` through to `listChangedPaths`/`measureReviewDiff`.
+   - `runCli` re-reads SHARED_MEMORY; `resumeExitCode` ignores its result argument.
+   - Lane drift ignores session `owns` overrides (Contract 3 as written).
+6. **Duplication across `lanes.mjs`/`policy-core.mjs`:**
+   - `checkLaneEdits` re-tests the state-file condition after `checkOrchestratorStateEdits`.
+   - `checkPausedOutsideRepoEdits` copies the outside-repo block.
+   - `pausedLaneHit` re-runs `checkHookManagedEdits`.
+7. **Test gaps:**
+   - The `Plan-Id: ../x` isPaused case fails before reaching `PLAN_ID_RE` (no `handovers/` dir).
+   - The TC-11c fsmonitor marker assertion is vacuous (evaluate never spawns git).
+   - TC-10's orchestrator case does not assert `pass`.
+8. **Plan text vs reality:**
+   - TC-15 says "4 legacy READY plans"; only 3 exist (the test discovers them dynamically).
+   - CHANGELOG had `[2.1.1]` while `package.json` said `2.1.0`.
+9. **Shell writes to `.swarm/SHARED_MEMORY.md` are blocked even when the text only mentions the name in a scratch script** (`PLAN_NOT_READY` on a heredoc creating a probe). Workaround: write probe files with the editor tool. Same family as F.10.
+
 ## E. Run-state layout & multi-orchestrator parallelism (design limit)
 
 1. **One active run per repo.** INV-04 pins the active run to the `.swarm/` root: one `SHARED_MEMORY.md` (one `Status`, `Source Plan`, `Base Commit`), one `roles.json`, one `inbox.md`, one `reviews/{spec,quality,ui}.md` and one `.hook-sessions.json`. Two orchestrators (e.g. Antigravity + Claude Code) running two sub-plans at once would overwrite each other's state, reviews and session bindings.
