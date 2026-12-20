@@ -13,11 +13,12 @@ Entry: `scripts/swarm.mjs`. The installer writes a shim `d3n-swarm` → `node <b
   | Exit | Meaning |
   |---|---|
   | `0` | ok |
+  | `1` | internal error (unexpected exception; `E_INTERNAL`) |
   | `2` | refused by a rule |
   | `64` | usage error |
   | `73` | lock busy (`LOCK_BUSY_EXIT`) |
 
-- Codes not tied to a rule (`rule: null`): `E_USAGE` (exit 64), `E_LOCK_BUSY` (exit 73), `E_STALE_REV` (exit 2, re-read and retry), `E_NO_RUN` (exit 2, the command needs a current run), `E_NO_REPO` (exit 2, cwd is not inside a git repo), `E_MODELS_INVALID` (exit 2, bundle `models.json` fails its schema), `E_SHIM_FOREIGN` (exit 2, a `d3n-swarm` the installer did not write already exists).
+- Codes not tied to a rule (`rule: null`): `E_USAGE` (exit 64), `E_LOCK_BUSY` (exit 73), `E_STALE_REV` (exit 2, re-read and retry), `E_NO_RUN` (exit 2, the command needs a current run), `E_NO_REPO` (exit 2, cwd is not inside a git repo), `E_MODELS_INVALID` (exit 2, bundle `models.json` fails its schema), `E_SHIM_FOREIGN` (exit 2, a `d3n-swarm` the installer did not write already exists), `E_INTERNAL` (exit 1, a non-`SwarmError` exception; printed under `--json`, otherwise the stack goes to stderr).
 - Mutating agent commands require `--token <t>` (R-025).
   - Missing or wrong token → `E_NOT_OWNER`.
   - The token is printed once by `start`, `resume` and `takeover`. Only its sha256 is stored.

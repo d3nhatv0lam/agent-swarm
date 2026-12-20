@@ -5,7 +5,7 @@
 ## Invariants
 
 - **INV-01** — v3 modules (`scripts/swarm.mjs`, `scripts/lib/cmd/**`, `scripts/lib/{run,lock,git,schema,human,guard-v3}.mjs`) contain no `.swarm` path literal outside `scripts/lib/run.mjs`; runtime paths come from `resolveRun(cwd)`.
-- **INV-02** — `run.json` is self-contained: the v3 hook guard and every CLI command decide from `run.json` (+ hook-managed `sessions.json`), never from `plan.json` or `config.json` at decision time. Exceptions read at command time: the bundle `models.json` and `config.uiGlobs` (agents cannot write either, R-021/R-022).
+- **INV-02** — `run.json` is self-contained: the v3 hook guard and every CLI command decide from `run.json` (+ hook-managed `sessions.json`), never from `plan.json` or `config.json` at decision time. Exceptions read at command or hook-decision time: the bundle `models.json`, the bundle `agents/*.md` (role names), and `config.uiGlobs`. Agents cannot write any of them (R-021/R-022).
 - **INV-03** — v3 modules spawn git only through `scripts/lib/git.mjs`.
   - Every spawn gets `-c core.fsmonitor=false`, `-c core.hooksPath=<null device>` and env `GIT_CONFIG_NOSYSTEM=1`.
   - `diff`/`log`/`show` spawns also get `--no-textconv --no-ext-diff`.
