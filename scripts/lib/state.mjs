@@ -1,6 +1,7 @@
 /**
  * Loads per-repo swarm runtime state from `<repoRoot>/.swarm/`:
  *   SHARED_MEMORY.md  -> active flag (a line containing "Status" and the word ACTIVE)
+ *   CHECKPOINT.md     -> paused flag (PAUSED_HANDOFF with valid pause handover)
  *   roles.json        -> { sessions: { <sessionId>: {role, owns, mustNotTouch} }, roles: { <role>: {...} } }
  *   swarm.config.json -> presets / overrides (P2)
  * plus SWARM_ROLE from the hook environment (cross-harness workers, Mode B).
@@ -11,11 +12,17 @@ import path from "node:path";
 import { EMPTY_PRESET_CONFIG, resolvePresetConfig } from "../detect-presets.mjs";
 import { loadAgents } from "./agents.mjs";
 import { relativeTo } from "./glob.mjs";
+import { PLAN_ID_RE } from "./plan.mjs";
 
 export const ACTIVE_LINE = /^[ \t*-]*\**Status\**\s*:\**\s*`?ACTIVE`?(?:\s|$)/m;
 export const CLOSED_LINE = /^[ \t*-]*\**Status\**\s*:\**\s*`?CLOSED`?(?:\s|$)/m;
 export const SOURCE_PLAN_LINE = /^[ \t*-]*\**Source\s+Plan\**\s*:\**\s*(.*?)\s*$/im;
 export const BASE_COMMIT_LINE = /^[ \t*-]*\**Base\s+Commit\**\s*:\**\s*(.*?)\s*$/im;
+
+const CHECKPOINT_RUN_STATE_LINE = /^[ \t*-]*\**Run-State\**\s*:\**\s*(.*?)\s*$/im;
+const CHECKPOINT_PHASE_LINE = /^[ \t*-]*\**Current\s+Phase\**\s*:\**\s*(.*?)\s*$/im;
+const CHECKPOINT_TASK_ID_LINE = /^[ \t*-]*\**Task-Id\**\s*:\**\s*(.*?)\s*$/im;
+const CHECKPOINT_PLAN_ID_LINE = /^[ \t*-]*\**Plan-Id\**\s*:\**\s*(.*?)\s*$/im;
 
 const LOCKED_REVIEWER_ROLES = new Set(["spec-reviewer", "quality-reviewer", "ui-agent"]);
 const SWARM_STATE_MARKERS = ["SHARED_MEMORY.md", "roles.json", "swarm.config.json", ".hook-sessions.json"];
@@ -107,6 +114,63 @@ export function extractBaseCommit(text) {
   return extractHeaderField(text, BASE_COMMIT_LINE);
 }
 
+export function parseCheckpoint(text) {
+  if (typeof text !== "string") {
+    return { runState: null, phase: null, taskId: null, planId: null, nextAction: null };
+  }
+  let nextAction = null;
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const headingIdx = lines.findIndex((line) => /^##\s+Next Exact Action\s*$/i.test(line));
+  if (headingIdx !== -1) {
+    for (let i = headingIdx + 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^##\s+/.test(line)) break;
+      const trimmed = line.trim();
+      if (trimmed) {
+        nextAction = trimmed;
+        break;
+      }
+    }
+  }
+  return {
+    runState: extractHeaderField(text, CHECKPOINT_RUN_STATE_LINE),
+    phase: extractHeaderField(text, CHECKPOINT_PHASE_LINE),
+    taskId: extractHeaderField(text, CHECKPOINT_TASK_ID_LINE),
+    planId: extractHeaderField(text, CHECKPOINT_PLAN_ID_LINE),
+    nextAction
+  };
+}
+
+function isPlainFileInside(file, realSwarm) {
+  const lst = fs.lstatSync(file);
+  if (lst.isSymbolicLink() || !lst.isFile()) return false;
+  if (typeof lst.nlink === "number" && lst.nlink !== 1) return false;
+  const realFile = fs.realpathSync.native(file);
+  const rel = relativeTo(realFile, realSwarm);
+  return rel !== null && rel !== "";
+}
+
+export function isPaused(swarmDir, memoryText) {
+  try {
+    if (typeof memoryText !== "string" || !ACTIVE_LINE.test(memoryText)) return false;
+    const dst = fs.lstatSync(swarmDir);
+    if (dst.isSymbolicLink() || !dst.isDirectory()) return false;
+    const realSwarm = fs.realpathSync.native(swarmDir);
+    const cp = path.join(swarmDir, "CHECKPOINT.md");
+    if (!isPlainFileInside(cp, realSwarm)) return false;
+    const parsed = parseCheckpoint(readText(cp));
+    if (parsed.runState !== "PAUSED_HANDOFF") return false;
+    if (typeof parsed.planId !== "string" || !PLAN_ID_RE.test(parsed.planId)) return false;
+    const handoversDir = path.join(swarmDir, "handovers");
+    const hst = fs.lstatSync(handoversDir);
+    if (hst.isSymbolicLink() || !hst.isDirectory()) return false;
+    const pauseFile = path.join(handoversDir, `${parsed.planId}-pause.md`);
+    return isPlainFileInside(pauseFile, realSwarm);
+  } catch {
+    return false;
+  }
+}
+
 function readText(file) {
   try {
     return fs.readFileSync(file, "utf8");
@@ -176,6 +240,7 @@ export function loadState(repoRoot, { env = process.env, bundleRoot = null } = {
     swarmDir,
     bundleRoot,
     active,
+    paused: active ? isPaused(swarmDir, memory) : false,
     memory,
     roles: readJson(path.join(swarmDir, "roles.json")) ?? {},
     hookSessions,

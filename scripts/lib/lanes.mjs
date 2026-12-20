@@ -345,6 +345,24 @@ export function shellWritesStateFiles(command, roleEntry, opts) {
   return hits.stateFiles || hits.swarmDir;
 }
 
+export function checkOrchestratorStateEdits(editPaths, state, roleEntry) {
+  if (!Array.isArray(editPaths) || editPaths.length === 0) return null;
+  if (!roleEntry) return null;
+  for (const absPath of editPaths) {
+    const { rels } = effectiveRepoRels(absPath, state.repoRoot);
+    for (const rel of rels) {
+      if (isReviewPath(rel)) continue;
+      const lowerRel = rel.toLowerCase();
+      if (ORCHESTRATOR_STATE_FILES.includes(lowerRel) || isOrchestratorStateDirPath(lowerRel)) {
+        if (roleEntry.role !== "orchestrator") {
+          return `[Law #2] Swarm state file "${rel}" is writable only by Orchestrator.`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function checkLaneEdits(editPaths, state, roleEntry) {
   const hookManagedHit = checkHookManagedEdits(editPaths, state);
   if (hookManagedHit) return hookManagedHit;
@@ -357,15 +375,14 @@ export function checkLaneEdits(editPaths, state, roleEntry) {
     if (escapes || rels.length === 0 || rels.some((r) => r === "")) {
       return `[Law #1] Role "${roleEntry.role}" cannot edit paths outside the repository (${absPath}).`;
     }
+    const stateHit = checkOrchestratorStateEdits([absPath], state, roleEntry);
+    if (stateHit) return stateHit;
     for (const rel of rels) {
       if (isReviewPath(rel)) {
         continue;
       }
       const lowerRel = rel.toLowerCase();
       if (ORCHESTRATOR_STATE_FILES.includes(lowerRel) || isOrchestratorStateDirPath(lowerRel)) {
-        if (roleEntry.role !== "orchestrator") {
-          return `[Law #2] Swarm state file "${rel}" is writable only by Orchestrator.`;
-        }
         continue;
       }
       if (matchesAny(rel, SHARED_SWARM_WRITABLE)) {

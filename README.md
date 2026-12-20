@@ -70,9 +70,12 @@ Language-agnostic, zero-dependency multi-agent orchestration bundle for **Google
   - Workers report back using a structured **Output `Exit Record`** (`[done]` + `CHANGES/FINDINGS`, `PROOF`, `GAPS`, `LESSONS`, `DOWNSTREAM`).
   - At the **4 pivot points** (Phase 3 `N = 2` escalation, Phase 1B `NEED_SPINE_EDIT`, mid-run user change request, `Phase N -> Phase N+1` contract/invariant change), Orchestrator records a `[pivot]` Decision-Change entry and verifies zero conflicts against `design.md`, `contracts.md`, and active plans (**No Blind Pivot**).
 - **Checkpoint, Mid-Run Pause, Resume & `docs/LESSONS.md`:**
-  - While `Status: ACTIVE`, Orchestrator updates `.swarm/CHECKPOINT.md` at every phase transition. Before `/compact` or around ~150k tokens, Orchestrator writes `.swarm/handovers/<plan-id>-pause.md` and sets `Run-State: PAUSED_HANDOFF`; a fresh session resumes by reading `.swarm/CHECKPOINT.md` + the latest handover and continuing from `Next Exact Action`.
-  - After `Status: CLOSED`, Orchestrator updates `docs/tasks/<task-id>/TASK.md` (at plan boundaries only), writes `docs/tasks/<task-id>/handovers/<plan-id>-close.md`, distils reusable rules from `.swarm/lessons.draft.md` into `docs/LESSONS.md` (`[UI]`, `[NFR]`, `[Infra]`, `[Test]`, `[Plan]`; ≤ 80 lines, ≤ 8 bullets per tag), and creates a **Boundary Commit** before starting the next plan.
+  - While `Status: ACTIVE`, Orchestrator updates `.swarm/CHECKPOINT.md` at every phase transition. Before `/compact` or around ~150k tokens, Orchestrator writes `.swarm/handovers/<plan-id>-pause.md` and sets `Run-State: PAUSED_HANDOFF`; a fresh session resumes with `node <bundle>/scripts/resume.mjs --repo . --json`, sets `Run-State: RUNNING`, and continues from `Next Exact Action`.
+  - After `Status: CLOSED`, Orchestrator updates `docs/tasks/<task-id>/TASK.md` (at plan boundaries only), writes `docs/tasks/<task-id>/handovers/<plan-id>-close.md`, distils reusable rules from `.swarm/lessons.draft.md` into `docs/LESSONS.md` (`[UI]`, `[NFR]`, `[Infra]`, `[Test]`, `[Plan]`; ≤ 80 lines, ≤ 8 bullets per tag), creates a **Boundary Commit**, and archives the run with `node <bundle>/scripts/archive-run.mjs --repo .` before starting the next plan.
   - Future Phase 0 runs and Input Handover Briefs read `docs/LESSONS.md` and inject relevant rules under `PITFALLS:`.
+- **Multi-window flow:**
+  - **Mid-run:** pause (write `.swarm/handovers/<plan-id>-pause.md`, set `Run-State: PAUSED_HANDOFF`) → new session → `node <bundle>/scripts/resume.mjs --repo . --json` → set `Run-State: RUNNING` and continue from `Next Exact Action`.
+  - **Between plans:** close (`Status: CLOSED`) → handover (`handovers/<plan-id>-close.md` + `TASK.md` + `docs/LESSONS.md`) → boundary commit → `node <bundle>/scripts/archive-run.mjs --repo .` → `node <bundle>/scripts/check-task.mjs --task docs/tasks/<id>` → next plan.
 
 ---
 

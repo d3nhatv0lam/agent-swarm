@@ -10,8 +10,10 @@ import {
   CLOSED_LINE,
   extractBaseCommit,
   extractSourcePlan,
+  isPaused,
   loadRoleDefaults,
   loadState,
+  parseCheckpoint,
   resolveRole,
   resolveSwarmDir
 } from "../scripts/lib/state.mjs";
@@ -331,4 +333,219 @@ test("Security regressions C5 & I3: resolveRole locks #role:<type> to agentType,
     const symSt = loadState(symRoot, { env: {}, bundleRoot: realBundle });
     assert.equal(symSt.hookSessions?.["forged-sub"], undefined, "loadState must ignore symlinked .hook-sessions.json");
   }
+});
+
+test("TC-12: parseCheckpoint and isPaused / loadState().paused", async (t) => {
+  const sample = [
+    "# Checkpoint",
+    "- **Run-State:** `PAUSED_HANDOFF`",
+    "- **Current Phase:** `1B`",
+    "- **Task-Id:** `2026-12-18-agent-swarm-v2.2`",
+    "- **Plan-Id:** `03-x`",
+    "## Completed Lanes",
+    "- state — abc1234",
+    "## Pending Lanes",
+    "- policy — pending",
+    "## Blockers / Decisions",
+    "- None",
+    "## Next Exact Action",
+    "",
+    "Resume Phase 1B policy lane.",
+    "Extra ignored line."
+  ].join("\n");
+
+  assert.deepEqual(parseCheckpoint(sample), {
+    runState: "PAUSED_HANDOFF",
+    phase: "1B",
+    taskId: "2026-12-18-agent-swarm-v2.2",
+    planId: "03-x",
+    nextAction: "Resume Phase 1B policy lane."
+  });
+
+  const noneSample = [
+    "# Checkpoint",
+    "- **Run-State:** `RUNNING`",
+    "- **Current Phase:** `0`",
+    "- **Task-Id:** None",
+    "- **Plan-Id:** `None`",
+    "## Next Exact Action"
+  ].join("\n");
+
+  assert.deepEqual(parseCheckpoint(noneSample), {
+    runState: "RUNNING",
+    phase: "0",
+    taskId: null,
+    planId: null,
+    nextAction: null
+  });
+
+  for (const bad of [null, undefined, 42, {}, []]) {
+    assert.deepEqual(parseCheckpoint(bad), {
+      runState: null,
+      phase: null,
+      taskId: null,
+      planId: null,
+      nextAction: null
+    });
+  }
+
+  const activeMem = "- **Status:** `ACTIVE`\n";
+  const makeCheckpoint = (runState, planId) =>
+    [
+      "# Checkpoint",
+      `- **Run-State:** \`${runState}\``,
+      "- **Current Phase:** `1B`",
+      "- **Task-Id:** `2026-12-18-x`",
+      `- **Plan-Id:** \`${planId}\``,
+      "## Next Exact Action",
+      "Continue."
+    ].join("\n");
+
+  // Valid paused state
+  const validRoot = repoWith({
+    ".swarm/SHARED_MEMORY.md": activeMem,
+    ".swarm/CHECKPOINT.md": makeCheckpoint("PAUSED_HANDOFF", "03-x"),
+    ".swarm/handovers/03-x-pause.md": "# Pause\n"
+  });
+  t.after(() => fs.rmSync(validRoot, { recursive: true, force: true }));
+  assert.equal(isPaused(path.join(validRoot, ".swarm"), activeMem), true);
+  assert.equal(loadState(validRoot, { env: {} }).paused, true);
+
+  // False cases (plain files / status)
+  const plainFalseCases = [
+    [
+      "Plan-Id: None",
+      activeMem,
+      {
+        ".swarm/SHARED_MEMORY.md": activeMem,
+        ".swarm/CHECKPOINT.md": makeCheckpoint("PAUSED_HANDOFF", "None"),
+        ".swarm/handovers/None-pause.md": "# Pause\n"
+      }
+    ],
+    [
+      "Plan-Id: ../x",
+      activeMem,
+      {
+        ".swarm/SHARED_MEMORY.md": activeMem,
+        ".swarm/CHECKPOINT.md": makeCheckpoint("PAUSED_HANDOFF", "../x"),
+        ".swarm/x-pause.md": "# Pause\n"
+      }
+    ],
+    [
+      "Run-State: RUNNING",
+      activeMem,
+      {
+        ".swarm/SHARED_MEMORY.md": activeMem,
+        ".swarm/CHECKPOINT.md": makeCheckpoint("RUNNING", "03-x"),
+        ".swarm/handovers/03-x-pause.md": "# Pause\n"
+      }
+    ],
+    [
+      "Status CLOSED",
+      "- **Status:** `CLOSED`\n",
+      {
+        ".swarm/SHARED_MEMORY.md": "- **Status:** `CLOSED`\n",
+        ".swarm/CHECKPOINT.md": makeCheckpoint("PAUSED_HANDOFF", "03-x"),
+        ".swarm/handovers/03-x-pause.md": "# Pause\n"
+      }
+    ]
+  ];
+  for (const [label, mem, files] of plainFalseCases) {
+    const r = repoWith(files);
+    t.after(() => fs.rmSync(r, { recursive: true, force: true }));
+    assert.equal(isPaused(path.join(r, ".swarm"), mem), false, `isPaused false: ${label}`);
+    assert.equal(loadState(r, { env: {} }).paused, false, `loadState.paused false: ${label}`);
+  }
+
+  await t.test("pause file is a symlink -> false", (st) => {
+    const r = repoWith({
+      ".swarm/SHARED_MEMORY.md": activeMem,
+      ".swarm/CHECKPOINT.md": makeCheckpoint("PAUSED_HANDOFF", "03-x"),
+      "outside-pause.md": "# Pause\n"
+    });
+    st.after(() => fs.rmSync(r, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(r, ".swarm", "handovers"), { recursive: true });
+    try {
+      fs.symlinkSync(path.join(r, "outside-pause.md"), path.join(r, ".swarm", "handovers", "03-x-pause.md"));
+    } catch (err) {
+      if (err && (err.code === "EPERM" || err.code === "EACCES")) {
+        st.skip(`symlink not permitted: ${err.code}`);
+        return;
+      }
+      throw err;
+    }
+    assert.equal(isPaused(path.join(r, ".swarm"), activeMem), false);
+    assert.equal(loadState(r, { env: {} }).paused, false);
+  });
+
+  await t.test("pause file is hardlinked (nlink 2) -> false", (st) => {
+    const r = repoWith({
+      ".swarm/SHARED_MEMORY.md": activeMem,
+      ".swarm/CHECKPOINT.md": makeCheckpoint("PAUSED_HANDOFF", "03-x"),
+      "real-pause.md": "# Pause\n"
+    });
+    st.after(() => fs.rmSync(r, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(r, ".swarm", "handovers"), { recursive: true });
+    try {
+      fs.linkSync(path.join(r, "real-pause.md"), path.join(r, ".swarm", "handovers", "03-x-pause.md"));
+    } catch (err) {
+      if (err && (err.code === "EPERM" || err.code === "EACCES")) {
+        st.skip(`hardlink not permitted: ${err.code}`);
+        return;
+      }
+      throw err;
+    }
+    assert.equal(fs.lstatSync(path.join(r, ".swarm", "handovers", "03-x-pause.md")).nlink, 2);
+    assert.equal(isPaused(path.join(r, ".swarm"), activeMem), false);
+    assert.equal(loadState(r, { env: {} }).paused, false);
+  });
+
+  await t.test("CHECKPOINT is a symlink -> false", (st) => {
+    const r = repoWith({
+      ".swarm/SHARED_MEMORY.md": activeMem,
+      "outside-cp.md": makeCheckpoint("PAUSED_HANDOFF", "03-x"),
+      ".swarm/handovers/03-x-pause.md": "# Pause\n"
+    });
+    st.after(() => fs.rmSync(r, { recursive: true, force: true }));
+    try {
+      fs.symlinkSync(path.join(r, "outside-cp.md"), path.join(r, ".swarm", "CHECKPOINT.md"));
+    } catch (err) {
+      if (err && (err.code === "EPERM" || err.code === "EACCES")) {
+        st.skip(`symlink not permitted: ${err.code}`);
+        return;
+      }
+      throw err;
+    }
+    assert.equal(isPaused(path.join(r, ".swarm"), activeMem), false);
+    assert.equal(loadState(r, { env: {} }).paused, false);
+  });
+});
+
+test("TC-12b: isPaused rejects a symlinked handovers directory", (t) => {
+  const activeMem = "- **Status:** `ACTIVE`\n";
+  const r = repoWith({
+    ".swarm/SHARED_MEMORY.md": activeMem,
+    ".swarm/CHECKPOINT.md": [
+      "# Checkpoint",
+      "- **Run-State:** `PAUSED_HANDOFF`",
+      "- **Current Phase:** `1B`",
+      "- **Task-Id:** `2026-12-18-x`",
+      "- **Plan-Id:** `03-x`",
+      "## Next Exact Action",
+      "Continue."
+    ].join("\n"),
+    ".swarm/artifacts/03-x-pause.md": "# Pause\n"
+  });
+  t.after(() => fs.rmSync(r, { recursive: true, force: true }));
+  try {
+    fs.symlinkSync(path.join(r, ".swarm", "artifacts"), path.join(r, ".swarm", "handovers"), "dir");
+  } catch (err) {
+    if (err && (err.code === "EPERM" || err.code === "EACCES")) {
+      t.skip(`directory symlink not permitted: ${err.code}`);
+      return;
+    }
+    throw err;
+  }
+  assert.equal(isPaused(path.join(r, ".swarm"), activeMem), false);
+  assert.equal(loadState(r, { env: {} }).paused, false);
 });

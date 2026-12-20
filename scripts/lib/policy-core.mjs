@@ -17,6 +17,7 @@ import {
   REVIEW_ROLE_OWNERS,
   checkHookManagedEdits,
   checkLaneEdits,
+  checkOrchestratorStateEdits,
   checkReviewEdits,
   effectiveRepoRels,
   effectiveSwarmRels,
@@ -1031,8 +1032,62 @@ function findUnwrappedHeavy(commands, state) {
   return null;
 }
 
-function checkRoleCommands(commands, roleEntry) {
+export const RESUME_CMD_RE = /^node(?:\.exe)?\s+([^\s<>|;&$\x60'"]*resume\.mjs)(?:\s+(?:--json|--repo\s+[^\s<>|;&$\x60'"]+))*\s*$/;
+
+const ARCHIVE_RUN_RUNNERS = new Set(["node", "node.exe", "nodejs", "bun", "bun.exe", "deno", "deno.exe"]);
+
+function isBundleResumeSegment(seg, state) {
+  const trimmed = seg.trim();
+  const m = trimmed.match(RESUME_CMD_RE);
+  if (!m || !state?.bundleRoot || !state?.repoRoot || hasCommandSubstitution(seg) || hasShellWrite(seg)) {
+    return false;
+  }
+  // Reject foreign --repo targets: resume.mjs runs git there, which executes core.fsmonitor hooks.
+  const repoReal = resolveRealPath(state.repoRoot);
+  const tokens = trimmed.split(/\s+/);
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] !== "--repo") continue;
+    const v = tokens[i + 1];
+    if (!v || relativeTo(resolveRealPath(path.resolve(state.repoRoot, v)), repoReal) !== "") {
+      return false;
+    }
+    i++;
+  }
+  return (
+    relativeTo(
+      resolveRealPath(path.resolve(state.repoRoot, m[1])),
+      resolveRealPath(path.join(state.bundleRoot, "scripts", "resume.mjs"))
+    ) === ""
+  );
+}
+
+function isResumeOnlyCommandSet(commands, state) {
+  if (commands.length === 0) return false;
+  // AC-5: match the RAW whole command (no launcher unwrapping, no segment split) so env
+  // prefixes on wrappers (NODE_OPTIONS=… sh -c "…"), pipes and lists are never exempt.
+  return commands.every((cmd) => typeof cmd === "string" && !/[\r\n]/.test(cmd) && isBundleResumeSegment(cmd, state));
+}
+
+function runsArchiveRun(command) {
+  for (const seg of expandShellSegments(command)) {
+    const tokens = tokenizeCommand(stripLeadingEnv(seg));
+    let seenRunner = false;
+    for (let i = 0; i < tokens.length; i++) {
+      const base = baseNameLower(unquoteShellToken(tokens[i]));
+      if (base === "archive-run.mjs" && (i === 0 || seenRunner)) {
+        return true;
+      }
+      if (ARCHIVE_RUN_RUNNERS.has(base)) {
+        seenRunner = true;
+      }
+    }
+  }
+  return false;
+}
+
+function checkRoleCommands(commands, roleEntry, state) {
   if (!roleEntry || commands.length === 0) return null;
+  if (isResumeOnlyCommandSet(commands, state)) return null;
   const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;
   if (list && list.length === 0) {
     return `[Law #2] Role "${roleEntry.role}" is not permitted to run shell commands.`;
@@ -1577,6 +1632,26 @@ function checkSharedMemoryGate(ctx, state) {
   return null;
 }
 
+function checkPausedOutsideRepoEdits(editPaths, state, roleEntry) {
+  if (!roleEntry || !Array.isArray(editPaths) || editPaths.length === 0) return null;
+  for (const absPath of editPaths) {
+    const { escapes, rels } = effectiveRepoRels(absPath, state.repoRoot);
+    if (escapes || rels.length === 0 || rels.some((r) => r === "")) {
+      return `[Law #1] Role "${roleEntry.role}" cannot edit paths outside the repository (${absPath}).`;
+    }
+  }
+  return null;
+}
+
+function pausedLaneHit(ctx, state, roleEntry) {
+  return (
+    checkHookManagedEdits(ctx.editPaths, state) ??
+    checkReviewEdits(ctx.editPaths, state, roleEntry) ??
+    checkOrchestratorStateEdits(ctx.editPaths, state, roleEntry) ??
+    checkPausedOutsideRepoEdits(ctx.editPaths, state, roleEntry)
+  );
+}
+
 export function evaluate(ctx, state) {
   const inspectedCommands = ctx.commands.map((command) => {
     const { text, parsed } = executedText(command);
@@ -1621,6 +1696,12 @@ export function evaluate(ctx, state) {
   if (swarmHit) {
     return deny(swarmHit);
   }
+  if (
+    roleEntry?.role !== "orchestrator" &&
+    (ctx.commands.some(runsArchiveRun) || inspectedCommands.some(runsArchiveRun))
+  ) {
+    return deny("[Law #2] archive-run.mjs is Orchestrator-only while a swarm run is ACTIVE.");
+  }
   if (inspectedCommands.some((c) => shellRunsSelfUpdate(c))) {
     return deny("[Law #2] Bundle self-update is blocked while a swarm run is ACTIVE.");
   }
@@ -1635,24 +1716,34 @@ export function evaluate(ctx, state) {
   if (protectedShell) {
     return deny("[Law #2] Shell command appears to modify governance files (bundle or hook config).");
   }
-  const depHit = checkDependencyMutation(ctx.commands, state, roleEntry);
-  if (depHit) {
-    return deny(depHit);
-  }
-  const heavySeg = findUnwrappedHeavy(ctx.commands, state);
-  if (heavySeg) {
-    return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
+  // AC-7 / ADR-14: when paused, relax lane/allowlist/dep/run-locked checks only
+  // for the root Orchestrator session (no SWARM_ROLE env, not a subagent).
+  // Residual risk: the Orchestrator can pause itself to waive these checks.
+  const relaxPaused = state.paused === true && !ctx.isSubagent && state.envRole === null && roleEntry?.role === "orchestrator";
+  if (!relaxPaused) {
+    const depHit = checkDependencyMutation(ctx.commands, state, roleEntry);
+    if (depHit) {
+      return deny(depHit);
+    }
+    const heavySeg = findUnwrappedHeavy(ctx.commands, state);
+    if (heavySeg) {
+      return deny(`[Law #4] Heavy build/test command must run via \`node <bundle>/scripts/run-locked.mjs -- <cmd>\` (${heavySeg}).`);
+    }
   }
   if (cmdEntries.some((e) => shellWritesStateFiles(e.command, roleEntry, { cwd: e.cwd, repoRoot: state.repoRoot, swarmDir: state.swarmDir }))) {
     return deny("[Law #2] Shell command appears to modify Orchestrator-only swarm state files.");
   }
-  const laneHit = checkLaneEdits(ctx.editPaths, state, roleEntry);
+  const laneHit = relaxPaused
+    ? pausedLaneHit(ctx, state, roleEntry)
+    : checkLaneEdits(ctx.editPaths, state, roleEntry);
   if (laneHit) {
     return deny(laneHit);
   }
-  const roleCmdHit = checkRoleCommands(ctx.commands, roleEntry);
-  if (roleCmdHit) {
-    return deny(roleCmdHit);
+  if (!relaxPaused) {
+    const roleCmdHit = checkRoleCommands(ctx.commands, roleEntry, state);
+    if (roleCmdHit) {
+      return deny(roleCmdHit);
+    }
   }
   const rolesHit = checkRolesGate(ctx, state, roleEntry);
   if (rolesHit) {

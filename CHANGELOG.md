@@ -4,7 +4,21 @@ All notable changes to `agent-swarm` are documented in this file.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-20
+
 ### Added
+- **Run Archiver (`scripts/archive-run.mjs`):**
+  - Added `node <bundle>/scripts/archive-run.mjs [--repo <dir>] [--json] [--dry-run]` (`0` archived/dry-run, `2` refused, `1` usage/rename failure with rollback) moving present `ARCHIVE_ENTRIES` (`SHARED_MEMORY.md`, `roles.json`, `inbox.md`, `CHECKPOINT.md`, `lessons.draft.md`, `.hook-sessions.json`, `reviews`, `artifacts`, `handovers`) from a `CLOSED` run into `.swarm/runs/<task-id>/<plan-id>-<YYYYMMDD-HHmm>/` (or `.swarm/runs/_adhoc/<slug>-<YYYYMMDD-HHmm>/` / `run-<YYYYMMDD-HHmm>/`), preserving `swarm.config.json`, `runs/`, `worktrees/`, `.runner.lock`, and `briefs/`.
+  - Enforces full `lstatSync` symlink/junction pre-scan, `.swarm/runs/` realpath containment, non-recursive leaf claim with `-2`/`-3` collision suffixes, and reverse-order rollback on partial rename failure.
+- **Read-Only Resume Reconciler (`scripts/resume.mjs`):**
+  - Added read-only `node <bundle>/scripts/resume.mjs [--repo <dir>] [--json]` (`0` brief printed, `2` missing `.swarm/SHARED_MEMORY.md`, `1` usage error) emitting the 11-key JSON contract (`active`, `paused`, `runState`, `phase`, `taskId`, `planId`, `sourcePlan`, `baseCommit`, `reviews`, `driftWarnings`, `nextAction`), `FRESH | STALE | MISSING | INVALID` review statuses, ordered drift warnings, and deterministic `nextAction` precedence.
+- **Checkpoint & Paused-Run Helpers (`scripts/lib/{state,lanes}.mjs`):**
+  - Added `parseCheckpoint(text)`, `isPaused(swarmDir, memoryText)`, and `loadState().paused` (verifying `ACTIVE`, `PAUSED_HANDOFF`, valid `PLAN_ID_RE`, and regular non-symlink `nlink === 1` files inside `swarmDir` for both `.swarm/CHECKPOINT.md` and `.swarm/handovers/<plan-id>-pause.md`).
+  - Exported `checkOrchestratorStateEdits(editPaths, state, roleEntry)` from `scripts/lib/lanes.mjs` (reused by `checkLaneEdits` and the paused relaxation path).
+- **Runtime Continuity Policy Gates (`scripts/lib/policy-core.mjs`, `spec/{SWARM_SPEC,TOOL_POLICY}.md`, `README.md`):**
+  - Added the `ACTIVE`-only `archive-run.mjs` gate denying non-`orchestrator` roles (including `null`/unresolved) across `expandShellSegments` with `[Law #2] archive-run.mjs is Orchestrator-only while a swarm run is ACTIVE.` (script also refuses non-`CLOSED` runs; `node -e "import(...)"` gap documented).
+  - Added the bundle-only `resume.mjs` allowlist exemption (`RESUME_CMD_RE`) evaluated before `commandAllowlist: []` on raw trimmed segments with realpath check against `<bundleRoot>/scripts/resume.mjs` (no env prefix, redirects, pipes, substitutions, or quoted bundle paths).
+  - Added paused-run relaxation scoped strictly to the Orchestrator root session (`state.paused && !ctx.isSubagent && state.envRole === null && roleEntry?.role === "orchestrator"`), skipping only dependency-mutation, `run-locked` heavy checks, role command allowlist, and lane checks while keeping Law #5, review, hook-session registry, governance/bundle, state-file shell writes, roles/`SHARED_MEMORY` gates, and self-update/installer blocks active (ADR-14 residual risk documented).
 - **Human `AGENT_SWARM_ALLOW_PUBLISH=1` Opt-In & Agent Set-Variable Deny (`scripts/lib/{state,policy-core}.mjs`, `spec/TOOL_POLICY.md`, `README.md`):**
   - `loadState` adds `publishOptIn: env.AGENT_SWARM_ALLOW_PUBLISH === "1"`; outside `Status: ACTIVE` runs (never while `ACTIVE`, including paused runs) Law #5 denials are skipped when set by the human at harness launch. Every Law #5 deny message appends ` (human: launch the harness with AGENT_SWARM_ALLOW_PUBLISH=1 outside an ACTIVE run to allow)`.
   - Added `PUBLISH_OPT_IN_ENV` / `PUBLISH_OPT_IN_SET_RE` best-effort deny blocking agents from setting `AGENT_SWARM_ALLOW_PUBLISH` regardless of state or opt-in (known gaps and residual risks documented in `spec/TOOL_POLICY.md`).

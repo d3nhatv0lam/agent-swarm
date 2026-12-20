@@ -7,11 +7,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalize } from "../scripts/lib/normalize.mjs";
 import { computePlanFingerprint } from "../scripts/lib/plan.mjs";
-import { evaluate, findDependencyMutation, shellWritesProtected, splitShellSegments } from "../scripts/lib/policy-core.mjs";
+import { RESUME_CMD_RE, evaluate, findDependencyMutation, shellWritesProtected, splitShellSegments } from "../scripts/lib/policy-core.mjs";
 import { computeReviewFingerprint } from "../scripts/lib/review.mjs";
 import { hasShellWrite, stripQuotedStrings } from "../scripts/lib/shell.mjs";
 import { loadRoleDefaults, loadState } from "../scripts/lib/state.mjs";
 import { resolvePresetConfig } from "../scripts/detect-presets.mjs";
+import { buildResume } from "../scripts/resume.mjs";
 
 const realDefaults = loadRoleDefaults(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -2523,6 +2524,383 @@ test("Quality regression Q1: nested env/pwsh/cmd shell wrappers targeting .swarm
     );
     for (const actor of ["code", "sec", "exec", null]) {
       assert.equal(runAs(actor, cmd).verdict, "deny", `Q1 (${actor ?? "unregistered"}) should deny: ${cmd}`);
+    }
+  }
+});
+
+test("TC-10: archive-run.mjs is Orchestrator-only while ACTIVE", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const expectedMsg = "[Law #2] archive-run.mjs is Orchestrator-only while a swarm run is ACTIVE.";
+  const cmds = [
+    "node scripts/archive-run.mjs",
+    "node scripts/run-locked.mjs -- node scripts/archive-run.mjs",
+    'sh -c "node scripts/archive-run.mjs"'
+  ];
+
+  for (const role of ["code-agent", "test-agent", "spec-reviewer"]) {
+    const root = tempRepo(t, {
+      ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+      ".swarm/roles.json": JSON.stringify({ sessions: { s1: { role } } })
+    });
+    const st = loadState(root, { env: {}, bundleRoot: realBundleDir });
+    for (const cmd of cmds) {
+      const res = evaluate({ sessionId: "s1", commands: [cmd], editPaths: [] }, st);
+      assert.equal(res.verdict, "deny", `${role}: ${cmd}`);
+      assert.equal(res.reason, expectedMsg, `${role}: ${cmd}`);
+    }
+  }
+
+  // Unresolved subagent session (no roles entry, isSubagent: true)
+  const unresRoot = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({ sessions: {} })
+  });
+  const unresSt = loadState(unresRoot, { env: {}, bundleRoot: realBundleDir });
+  for (const cmd of cmds) {
+    const res = evaluate({ sessionId: "unknown-sub", isSubagent: true, commands: [cmd], editPaths: [] }, unresSt);
+    assert.equal(res.verdict, "deny", `unresolved: ${cmd}`);
+    assert.equal(res.reason, expectedMsg, `unresolved: ${cmd}`);
+  }
+
+  // Orchestrator allowed (reason must not mention archive-run)
+  const orchRoot = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({ sessions: { s1: { role: "orchestrator" } } })
+  });
+  const orchSt = loadState(orchRoot, { env: {}, bundleRoot: realBundleDir });
+  for (const cmd of cmds) {
+    const res = evaluate({ sessionId: "s1", commands: [cmd], editPaths: [] }, orchSt);
+    assert.doesNotMatch(res.reason, /archive-run/i, `orchestrator: ${cmd}`);
+  }
+});
+
+test("TC-11: resume.mjs allowlist exemption is bundle-only and rejects env/redirects/pipes", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  assert.match("node /b/scripts/resume.mjs --repo . --json", RESUME_CMD_RE);
+  assert.doesNotMatch("NODE_OPTIONS=x node /b/scripts/resume.mjs", RESUME_CMD_RE);
+
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        specRev: { role: "spec-reviewer" },
+        docs: { role: "docs-agent" }
+      }
+    }),
+    "tests/resume.mjs": "console.log('fake');\n"
+  });
+  const st = loadState(root, { env: {}, bundleRoot: realBundleDir });
+  const bundleResume = path.join(realBundleDir, "scripts", "resume.mjs");
+  const denyRe = /commandAllowlist|not permitted to run shell commands|Command substitution|cannot run mutating|modify governance files/;
+
+  for (const sid of ["specRev", "docs"]) {
+    const okRes = evaluate({ sessionId: sid, commands: [`node ${bundleResume} --json`], editPaths: [] }, st);
+    assert.equal(okRes.verdict, "pass", `${sid} bundle resume.mjs --json`);
+
+    for (const badCmd of [
+      "node tests/resume.mjs --json",
+      `node ${bundleResume} > out.txt`,
+      `node ${bundleResume} | sh`,
+      `NODE_OPTIONS=--require ./x.js node ${bundleResume} --json`,
+      `node ${bundleResume} --repo x>out`
+    ]) {
+      const badRes = evaluate({ sessionId: sid, commands: [badCmd], editPaths: [] }, st);
+      assert.equal(badRes.verdict, "deny", `${sid}: ${badCmd}`);
+      assert.match(badRes.reason, denyRe, `${sid}: ${badCmd}`);
+    }
+  }
+});
+
+test("TC-13: paused relaxation applies only to unmapped root orchestrator session without SWARM_ROLE", () => {
+  const pausedRootOrch = {
+    ...active,
+    paused: true,
+    envRole: null,
+    roles: {
+      defaultMainRole: "orchestrator",
+      roles: {
+        orchestrator: { owns: [".swarm/**"], commandAllowlist: ["^git status$"] },
+        "code-agent": { owns: ["src/**"] }
+      }
+    },
+    presets: { serialize: true, heavyPatterns: ["^npm test"] }
+  };
+  const docsEdit = path.resolve(repoRoot, "docs/x.md");
+
+  assert.equal(evaluate({ sessionId: "root", isSubagent: false, commands: [], editPaths: [docsEdit] }, pausedRootOrch).verdict, "pass");
+  assert.equal(evaluate({ sessionId: "root", isSubagent: false, commands: ["echo unallowlisted"], editPaths: [] }, pausedRootOrch).verdict, "pass");
+  assert.equal(evaluate({ sessionId: "root", isSubagent: false, commands: ["npm test"], editPaths: [] }, pausedRootOrch).verdict, "pass");
+
+  // envRole set -> not relaxed
+  const withEnvRole = { ...pausedRootOrch, envRole: "code-agent" };
+  assert.equal(evaluate({ sessionId: "root", isSubagent: false, commands: [], editPaths: [docsEdit] }, withEnvRole).verdict, "deny");
+
+  // Root mapped to code-agent in roles.json sessions -> not relaxed
+  const mappedRoot = {
+    ...pausedRootOrch,
+    roles: {
+      ...pausedRootOrch.roles,
+      sessions: { root: { role: "code-agent", owns: ["src/**"] } }
+    }
+  };
+  assert.equal(evaluate({ sessionId: "root", isSubagent: false, commands: [], editPaths: [docsEdit] }, mappedRoot).verdict, "deny");
+
+  // Subagent code-agent -> not relaxed
+  assert.equal(
+    evaluate({ sessionId: "sub1", isSubagent: true, agentType: "code-agent", commands: [], editPaths: [docsEdit] }, pausedRootOrch).verdict,
+    "deny"
+  );
+
+  // Control: paused: false root orchestrator still requires run-locked for heavy commands
+  const runningRootOrch = { ...pausedRootOrch, paused: false };
+  const ctrlRes = evaluate({ sessionId: "root", isSubagent: false, commands: ["npm test"], editPaths: [] }, runningRootOrch);
+  assert.equal(ctrlRes.verdict, "deny");
+  assert.match(ctrlRes.reason, /\[Law #4\]/);
+});
+
+test("TC-14: paused root orchestrator retains hard gates and buildResume reports paused: true", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const pausedRootOrch = {
+    ...active,
+    paused: true,
+    envRole: null,
+    publishOptIn: true,
+    roles: {
+      defaultMainRole: "orchestrator",
+      roles: { "code-agent": { owns: ["src/**"] } }
+    },
+    presets: { serialize: true, heavyPatterns: ["^npm test"] }
+  };
+
+  assert.equal(evaluate({ sessionId: "root", isSubagent: false, commands: ["git push"], editPaths: [] }, pausedRootOrch).verdict, "deny");
+  assert.equal(
+    evaluate({ sessionId: "root", isSubagent: false, commands: [], editPaths: [path.resolve(repoRoot, ".swarm/reviews/spec.md")] }, pausedRootOrch).verdict,
+    "deny"
+  );
+  assert.equal(
+    evaluate({ sessionId: "root", isSubagent: false, commands: ["node scripts/self-update.mjs"], editPaths: [] }, pausedRootOrch).verdict,
+    "deny"
+  );
+  assert.equal(
+    evaluate({ sessionId: "root", isSubagent: false, commands: [], editPaths: [path.resolve(repoRoot, ".claude/settings.json")] }, pausedRootOrch).verdict,
+    "deny"
+  );
+  assert.equal(
+    evaluate({ sessionId: "root", isSubagent: false, commands: ["git commit --no-verify"], editPaths: [] }, pausedRootOrch).verdict,
+    "deny"
+  );
+
+  const subCheckpoint = evaluate(
+    {
+      sessionId: "sub1",
+      isSubagent: true,
+      agentType: "code-agent",
+      commands: [],
+      editPaths: [path.resolve(repoRoot, ".swarm/CHECKPOINT.md")]
+    },
+    pausedRootOrch
+  );
+  assert.equal(subCheckpoint.verdict, "deny");
+  assert.match(subCheckpoint.reason, /writable only by Orchestrator/);
+
+  // Temp-repo case: Status: CLOSED without fresh verdicts denied while paused; buildResume reports paused: true
+  const tpl = fs.readFileSync(path.join(realBundleDir, "spec", "SHARED_MEMORY.template.md"), "utf8");
+  const { root, baseSha } = gitTempRepo(t, {
+    "src/app.mjs": "export const v = 1;\n",
+    "docs/plans/ready.md": READY_PLAN_FIXTURE
+  });
+  const activeMemory = tpl
+    .replace("- **Source Plan:** `<e.g. docs/plans/YYYY-MM-DD-task.md>`", "- **Source Plan:** `docs/plans/ready.md`")
+    .replace("- **Base Commit:** `<git rev-parse HEAD sha>`", `- **Base Commit:** \`${baseSha}\``);
+  fs.mkdirSync(path.join(root, ".swarm", "handovers"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".swarm", "SHARED_MEMORY.md"), activeMemory);
+  fs.writeFileSync(
+    path.join(root, ".swarm", "roles.json"),
+    JSON.stringify({ defaultMainRole: "orchestrator" })
+  );
+  fs.writeFileSync(
+    path.join(root, ".swarm", "CHECKPOINT.md"),
+    "# Checkpoint\n- **Run-State:** `PAUSED_HANDOFF`\n- **Current Phase:** `1B`\n- **Task-Id:** `2026-12-18-x`\n- **Plan-Id:** `03-x`\n## Next Exact Action\nResume.\n"
+  );
+  fs.writeFileSync(path.join(root, ".swarm", "handovers", "03-x-pause.md"), "# Pause\n");
+
+  const pausedSt = loadState(root, { env: {}, bundleRoot: realBundleDir });
+  assert.equal(pausedSt.active, true);
+  assert.equal(pausedSt.paused, true);
+
+  const closedFull = activeMemory.replace("- **Status:** `ACTIVE`", "- **Status:** `CLOSED`");
+  const closeRes = evaluate(
+    normalize("agy", {
+      cwd: root,
+      workspacePaths: [root],
+      conversationId: "orch-main",
+      toolCall: { name: "write_file", args: { Path: ".swarm/SHARED_MEMORY.md", Content: closedFull } }
+    }),
+    pausedSt
+  );
+  assert.equal(closeRes.verdict, "deny");
+  assert.match(closeRes.reason, /CLOSE_BLOCKED/);
+
+  assert.equal(buildResume(root).paused, true);
+});
+
+test("TC-13b: paused root orchestrator still cannot edit outside the repository", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({ sessions: { orch: { role: "orchestrator" } } }),
+    ".swarm/CHECKPOINT.md": "# Checkpoint\n- **Run-State:** `PAUSED_HANDOFF`\n- **Plan-Id:** `03-x`\n",
+    ".swarm/handovers/03-x-pause.md": "x\n"
+  });
+  const st = loadState(root, { env: {}, bundleRoot: realBundleDir });
+  assert.equal(st.paused, true);
+
+  const outsidePath = path.join(os.tmpdir(), "outside-x", "f.txt");
+  const outsideRes = evaluate(
+    { sessionId: "orch", isSubagent: false, commands: [], editPaths: [outsidePath] },
+    st
+  );
+  assert.equal(outsideRes.verdict, "deny");
+  assert.match(outsideRes.reason, /cannot edit paths outside the repository/);
+
+  const inRepoRes = evaluate(
+    { sessionId: "orch", isSubagent: false, commands: [], editPaths: [path.resolve(root, "docs/x.md")] },
+    st
+  );
+  assert.equal(inRepoRes.verdict, "pass", inRepoRes.reason);
+});
+
+test("TC-11b: resume exemption pins --repo to the current repository", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        docs: { role: "docs-agent" },
+        rev: { role: "spec-reviewer" }
+      }
+    })
+  });
+  const otherDir = tempRepo(t, {});
+  const st = loadState(root, { env: {}, bundleRoot: realBundleDir });
+  const bundleResume = path.join(realBundleDir, "scripts", "resume.mjs");
+  const denyRe = /commandAllowlist|not permitted to run shell commands|Command substitution|cannot run mutating|modify governance files/;
+
+  for (const sid of ["docs", "rev"]) {
+    for (const okCmd of [
+      `node ${bundleResume} --repo ${root} --json`,
+      `node ${bundleResume} --repo . --json`
+    ]) {
+      const okRes = evaluate({ sessionId: sid, commands: [okCmd], editPaths: [] }, st);
+      assert.equal(okRes.verdict, "pass", `${sid}: ${okCmd} (${okRes.reason})`);
+    }
+    for (const badCmd of [
+      `node ${bundleResume} --repo ${otherDir} --json`,
+      `node ${bundleResume} --repo .. --json`
+    ]) {
+      const badRes = evaluate({ sessionId: sid, commands: [badCmd], editPaths: [] }, st);
+      assert.equal(badRes.verdict, "deny", `${sid}: ${badCmd}`);
+      assert.match(badRes.reason, denyRe, `${sid}: ${badCmd}`);
+    }
+  }
+});
+
+test("TC-11c: resume with a foreign --repo cannot trigger git fsmonitor via the exemption", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const act = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        docs: { role: "docs-agent" }
+      }
+    })
+  });
+  const sa = loadState(act, { env: {}, bundleRoot: realBundleDir });
+
+  const marker = path.join(os.tmpdir(), `fsmon-marker-${process.pid}-${Date.now()}`);
+  t.after(() => fs.rmSync(marker, { force: true }));
+  const { root: plant, baseSha } = gitTempRepo(t, { "a.txt": "a\n" });
+  const cfgRes = spawnSync("git", ["config", "core.fsmonitor", `touch ${marker}; false`], {
+    cwd: plant,
+    encoding: "utf8",
+    windowsHide: true
+  });
+  assert.equal(cfgRes.status, 0, cfgRes.stderr);
+  fs.mkdirSync(path.join(plant, ".swarm"), { recursive: true });
+  fs.writeFileSync(
+    path.join(plant, ".swarm", "SHARED_MEMORY.md"),
+    `- **Status:** \`ACTIVE\`\n- **Base Commit:** \`${baseSha}\`\n`
+  );
+
+  const bundleResume = path.join(realBundleDir, "scripts", "resume.mjs");
+  const cmd = `node ${bundleResume} --repo ${plant} --json`;
+  const res = evaluate({ sessionId: "docs", commands: [cmd], editPaths: [] }, sa);
+  assert.equal(res.verdict, "deny", cmd);
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test("TC-10b: archive-run gate catches wrapper prefixes", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const expectedMsg = "[Law #2] archive-run.mjs is Orchestrator-only while a swarm run is ACTIVE.";
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({ sessions: { code: { role: "code-agent" } } })
+  });
+  const st = loadState(root, { env: {}, bundleRoot: realBundleDir });
+  const bundleArchive = path.join(realBundleDir, "scripts", "archive-run.mjs");
+
+  for (const cmd of [
+    `env node ${bundleArchive}`,
+    `npx node ${bundleArchive}`,
+    `nodejs ${bundleArchive}`,
+    `/usr/bin/env node ${bundleArchive}`,
+    `exec node ${bundleArchive}`,
+    `nice node ${bundleArchive}`
+  ]) {
+    const res = evaluate({ sessionId: "code", commands: [cmd], editPaths: [] }, st);
+    assert.equal(res.verdict, "deny", cmd);
+    assert.equal(res.reason, expectedMsg, cmd);
+  }
+
+  for (const cmd of [
+    "git diff scripts/archive-run.mjs",
+    "cat scripts/archive-run.mjs",
+    "node --test tests/archive-run.test.mjs"
+  ]) {
+    const res = evaluate({ sessionId: "code", commands: [cmd], editPaths: [] }, st);
+    assert.doesNotMatch(res.reason ?? "", /archive-run\.mjs is Orchestrator-only/, cmd);
+  }
+});
+
+test("TC-11d: resume exemption is never granted through env-prefixed shell wrappers, pipes or lists", (t) => {
+  const realBundleDir = fileURLToPath(new URL("..", import.meta.url));
+  const root = tempRepo(t, {
+    ".swarm/SHARED_MEMORY.md": "- **Status:** `ACTIVE`\n",
+    ".swarm/roles.json": JSON.stringify({
+      sessions: {
+        docs: { role: "docs-agent" },
+        rev: { role: "spec-reviewer" }
+      }
+    })
+  });
+  const st = loadState(root, { env: {}, bundleRoot: realBundleDir });
+  const R = path.join(realBundleDir, "scripts", "resume.mjs");
+  const deniedCmds = [
+    `NODE_OPTIONS=--import=data:text/javascript,1 sh -c "node ${R} --json"`,
+    `env NODE_OPTIONS=--require=./x.js sh -c "node ${R} --json"`,
+    `BASH_ENV=./x.sh bash -c "node ${R} --json"`,
+    `sh -c "node ${R} --json"`,
+    `node ${R} --json | node ${R} --json`,
+    `node ${R} --json; node ${R} --json`,
+    `node ${R} --json\nnode ${R} --json`
+  ];
+
+  for (const sid of ["docs", "rev"]) {
+    const okRes = evaluate({ sessionId: sid, commands: [`node ${R} --json`], editPaths: [] }, st);
+    assert.equal(okRes.verdict, "pass", `${sid}: node ${R} --json (${okRes.reason})`);
+    for (const badCmd of deniedCmds) {
+      const badRes = evaluate({ sessionId: sid, commands: [badCmd], editPaths: [] }, st);
+      assert.equal(badRes.verdict, "deny", `${sid}: ${JSON.stringify(badCmd)}`);
     }
   }
 });
