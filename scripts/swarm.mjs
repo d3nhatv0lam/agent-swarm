@@ -13,8 +13,17 @@ import { createDefaultIo } from "./lib/human.mjs";
 const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 function readBundleVersion() {
-  const pkg = JSON.parse(fs.readFileSync(path.join(BUNDLE_ROOT, "package.json"), "utf8"));
-  return typeof pkg.version === "string" ? pkg.version : "0.0.0";
+  for (const manifest of ["plugin.json", "package.json"]) {
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(BUNDLE_ROOT, manifest), "utf8"));
+      if (typeof data?.version === "string" && data.version.trim()) {
+        return data.version.trim();
+      }
+    } catch {
+      // Try next manifest
+    }
+  }
+  return "0.0.0";
 }
 
 function formatCliHelp() {
