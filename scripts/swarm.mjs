@@ -12,6 +12,40 @@ import { createDefaultIo } from "./lib/human.mjs";
 
 const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
+function readBundleVersion() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(BUNDLE_ROOT, "package.json"), "utf8"));
+  return typeof pkg.version === "string" ? pkg.version : "0.0.0";
+}
+
+function formatCliHelp() {
+  return [
+    "Usage: d3n-swarm <command> [options]",
+    "",
+    "Commands:",
+    "  plan check <plan-dir>                                   Validate plan schema, globs, DAG, and open questions",
+    "  plan amend --reason <text> [--reset-task <id>...]       Amend an active plan (TTY required for risky edits)",
+    "  spec check <spec-dir>                                   Validate spec.json and all member plans",
+    "  spec status <spec-dir>                                  Show plan waves and live runs across linked worktrees",
+    "  spec worktree open|list|verify-merge|clean <spec-dir>   Manage parallel worktrees and group merges",
+    "  start <plan-dir> --as <agy|claude|codex|generic>        Start a run and emit a one-time --token",
+    "  status                                                  Show active run state, headMoved, and planChanged",
+    "  task start <id> --model <m> [--effort <lvl>] --token <t> Start a task inside its assigned lane",
+    "  task brief <id>                                         Print task brief with contractNotes and testFiles",
+    "  task done <id> --token <t>                              Mark task done and lock touched files",
+    "  task fail <id> --exit <quota|model-unavailable|error>   Record a task failure",
+    "  task reopen <id> [--reason <text>] --token <t>          Reopen a done task after a failed review",
+    "  verify --token <t>                                      Run configured test suite and record verification",
+    "  review start <spec|quality|security|ui> --model <m>     Start an independent read-only review",
+    "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
+    "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
+    "",
+    "Global options:",
+    "  --json                                                  Emit machine-readable JSON output",
+    "  -h, --help                                              Show this help message",
+    "  -v, --version                                           Print installed version"
+  ].join("\n") + "\n";
+}
+
 async function runTask(rest, ctx) {
   const sub = rest[0];
   if (sub === "brief") {
@@ -332,6 +366,33 @@ async function main(argv = process.argv.slice(2)) {
   const subcmd = argv[0];
   const rest = argv.slice(1);
   const wantsJson = argv.includes("--json");
+
+  if (subcmd === "-h" || subcmd === "--help" || subcmd === "help") {
+    if (wantsJson) {
+      process.stdout.write(
+        `${JSON.stringify({
+          ok: true,
+          usage: "d3n-swarm <command> [options]",
+          commands: Object.keys(COMMANDS)
+        })}\n`
+      );
+    } else {
+      process.stdout.write(formatCliHelp());
+    }
+    process.exitCode = 0;
+    return;
+  }
+
+  if (subcmd === "-v" || subcmd === "--version") {
+    const version = readBundleVersion();
+    if (wantsJson) {
+      process.stdout.write(`${JSON.stringify({ ok: true, name: "agent-swarm", version })}\n`);
+    } else {
+      process.stdout.write(`${version}\n`);
+    }
+    process.exitCode = 0;
+    return;
+  }
 
   if (!subcmd || !Object.hasOwn(COMMANDS, subcmd)) {
     const err = new SwarmError(
