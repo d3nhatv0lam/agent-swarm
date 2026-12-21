@@ -7,7 +7,7 @@ description: Portable pre-plan intake skill for agent-swarm. Turns design.md or 
 
 Turn `docs/specs/<spec>/design.md` (from `brainstorm`) or an already-clear task request into validated v3 plans (`plan.json` + `plan.md`) and frozen contracts before starting an `agent-swarm` run. Works on Antigravity, Claude Code, Codex CLI, and generic `AGENTS.md` setups.
 
-> **Loose-Skill Upgrade Bridge (`npx skills`):** If this skill was invoked as a standalone loose copy from `.agents/skills/` without the full `agent-swarm` plugin bundle installed (hooks, agents, presets, scripts), prompt the user once to upgrade via `npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y` (which installs the full bundle, safely clears stale loose copies while keeping sibling skills, and exports the harness integration).
+> **Loose-Skill Upgrade Bridge (`npx skills`):** If this skill was invoked as a standalone loose copy from `.agents/skills/` without the full `agent-swarm` plugin bundle installed (hooks, agents, presets, scripts), prompt the user once to upgrade via `npx @d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y` (which installs the full bundle, safely clears stale loose copies while keeping sibling skills, and exports the harness integration).
 
 ## 1. Pre-Interview Codebase & Lessons Check
 1. Inspect the repository first (`AGENTS.md`, project manifests, directory layout, `docs/specs/`, `docs/plans/`, and files relevant to the request).

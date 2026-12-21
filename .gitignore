@@ -1,2 +1,4 @@
 .swarm/
 .agents/plugins/agent-swarm/
+node_modules/
+

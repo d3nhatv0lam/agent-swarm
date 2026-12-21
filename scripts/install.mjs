@@ -1,19 +1,21 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency npx installer & interactive setup wizard (`scripts/install.mjs`).
- * Supports Local (`<project>`) and Global (`-g` / `--global`) multi-harness installs
- * across Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex CLI (`codex`),
- * and Tier-2 Generic (`generic`), plus Model Tier Profiles and loose-skill cleanup.
+ * Multi-harness npx installer & interactive setup wizard (`scripts/install.mjs`).
+ * Supports Local (`<project>`) and Global (`-g` / `--global`) installs across
+ * Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex CLI (`codex`), and
+ * Tier-2 Generic (`generic`), plus `d3n-swarm` CLI shim setup and loose-skill cleanup.
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import readline from "node:readline";
+import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SwarmError } from "./lib/errors.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 import { writeShim } from "./lib/shim.mjs";
+import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
 import { EXPORTED_SKILLS, exportAdapters } from "./sync-adapters.mjs";
 
@@ -22,11 +24,11 @@ export const LOCAL_HARNESSES = Object.freeze(["agy", "claude", "codex", "generic
 export const GLOBAL_HARNESSES = Object.freeze(["agy", "claude", "codex"]);
 export const LOOSE_SKILL_NAMES = Object.freeze(["agent-swarm", ...EXPORTED_SKILLS]);
 
-const HARNESS_LABELS = Object.freeze({
-  agy: "Antigravity (native plugin bundle + PreToolUse hooks)",
-  claude: "Claude Code (.claude/agents/*.md, skills, settings.json hooks)",
-  codex: "OpenAI Codex CLI (.codex/agents/*.toml, .agents/skills, hooks.json)",
-  generic: "Generic / Best-Effort (AGENTS.md marker block + .agent-swarm/roles)"
+const HARNESS_META = Object.freeze({
+  agy: { label: "Antigravity", hint: "native plugin bundle + PreToolUse hooks" },
+  claude: { label: "Claude Code", hint: ".claude/agents/*.md, skills, settings.json hooks" },
+  codex: { label: "OpenAI Codex CLI", hint: ".codex/agents/*.toml, .agents/skills, hooks.json" },
+  generic: { label: "Generic / Best-Effort", hint: "AGENTS.md block + .agent-swarm/roles" }
 });
 
 const failureExitCodes = new WeakMap();
@@ -379,7 +381,11 @@ function isAgentSwarmLooseSkillDir(skillName, skillMdPath) {
     }
   }
   if (fmName !== skillName) return false;
-  return fmDesc.includes("agent-swarm") || body.includes("npx github:d3nhatv0lam/agent-swarm");
+  return (
+    fmDesc.includes("agent-swarm") ||
+    body.includes("npx github:d3nhatv0lam/agent-swarm") ||
+    body.includes("npx @d3nhatv0lam/agent-swarm")
+  );
 }
 
 export function cleanLooseSkills(scopeRoot, { dryRun = false, stderr = process.stderr } = {}) {
@@ -436,425 +442,462 @@ function hasAnyLooseSkill(scopeRoot) {
   return LOOSE_SKILL_NAMES.some((name) => lstatOrNull(path.join(skillsDir, name)) !== null);
 }
 
-function createLineReader(stdin) {
-  let buffer = "";
-  let ended = false;
-  const waiters = [];
+export function expandHomePath(rawPath, homeDir = os.homedir(), baseDir = process.cwd()) {
+  const str = String(rawPath ?? "").trim();
+  if (!str) return str;
+  const home = path.resolve(homeDir);
+  if (str === "~") return home;
+  if (str.startsWith("~/") || str.startsWith("~\\")) {
+    const rest = str.slice(2).split(/[\\/]+/).filter(Boolean);
+    return path.resolve(home, ...rest);
+  }
+  return path.resolve(baseDir, str);
+}
 
-  const flush = () => {
-    while (waiters.length > 0) {
-      const idx = buffer.indexOf("\n");
-      if (idx !== -1) {
-        const line = buffer.slice(0, idx).replace(/\r$/, "");
-        buffer = buffer.slice(idx + 1);
-        waiters.shift()(line);
-      } else if (ended) {
-        const tail = buffer.length > 0 ? buffer.replace(/\r$/, "") : null;
-        buffer = "";
-        waiters.shift()(tail);
-      } else {
-        break;
+export function defaultShimDir(
+  homeDir = os.homedir(),
+  { platform = process.platform, env = process.env, envPath = env?.PATH } = {}
+) {
+  const home = path.resolve(homeDir);
+  if (platform === "win32" && env?.APPDATA) {
+    const npmBin = path.join(env.APPDATA, "npm");
+    if (isDirOnPath(npmBin, { envPath, platform, homeDir: home })) {
+      return npmBin;
+    }
+  }
+  return path.join(home, ".local", "bin");
+}
+
+export function isDirOnPath(
+  dir,
+  { envPath = process.env.PATH, platform = process.platform, homeDir = os.homedir() } = {}
+) {
+  if (!dir || !envPath) return false;
+  const targetReal = resolveRealPath(path.resolve(dir));
+  const sep = platform === "win32" ? ";" : ":";
+  for (const rawEntry of String(envPath).split(sep)) {
+    const trimmed = rawEntry.trim().replace(/^"(.*)"$/, "$1");
+    if (!trimmed) continue;
+    const expanded = expandHomePath(trimmed, homeDir);
+    if (sameResolvedPath(resolveRealPath(expanded), targetReal)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function findCommandOnPath(
+  cmdName,
+  { envPath = process.env.PATH, platform = process.platform, homeDir = os.homedir() } = {}
+) {
+  if (!cmdName || !envPath) return null;
+  const sep = platform === "win32" ? ";" : ":";
+  const candidates = platform === "win32" ? [`${cmdName}.cmd`, `${cmdName}.exe`, `${cmdName}.ps1`, cmdName] : [cmdName];
+  for (const rawEntry of String(envPath).split(sep)) {
+    const trimmed = rawEntry.trim().replace(/^"(.*)"$/, "$1");
+    if (!trimmed) continue;
+    const dir = expandHomePath(trimmed, homeDir);
+    for (const file of candidates) {
+      const full = path.join(dir, file);
+      try {
+        const st = fs.statSync(full);
+        if (st.isFile()) return full;
+      } catch {
+        // Not in this PATH entry
       }
     }
-  };
+  }
+  return null;
+}
 
-  const onData = (chunk) => {
-    buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-    flush();
-  };
-  const onEnd = () => {
-    ended = true;
-    flush();
-  };
+function readSourceVersion(sourceRoot = BUNDLE_SOURCE_ROOT) {
+  for (const manifest of ["plugin.json", "package.json"]) {
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(sourceRoot, manifest), "utf8"));
+      if (typeof data?.version === "string" && data.version.trim()) {
+        return data.version.trim();
+      }
+    } catch {
+      // Try next manifest
+    }
+  }
+  return "0.0.0";
+}
 
-  stdin.on("data", onData);
-  stdin.on("end", onEnd);
-  stdin.on("close", onEnd);
-  if (typeof stdin.resume === "function") stdin.resume();
+function readInstalledMeta(destDir, target) {
+  const metaPath = path.join(destDir, ".installed-meta.json");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const validHarnesses = Array.isArray(parsed.harnesses)
+      ? parsed.harnesses.filter((h) => (target === "global" ? GLOBAL_HARNESSES : LOCAL_HARNESSES).includes(h))
+      : [];
+    if (validHarnesses.length === 0) return null;
+    return {
+      target,
+      dest: destDir,
+      version: typeof parsed.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.0.0",
+      harnesses: validHarnesses,
+      metaPath
+    };
+  } catch {
+    return null;
+  }
+}
 
+export function detectExistingInstall({ projectRoot = process.cwd(), homeDir = os.homedir(), preferredTarget = null } = {}) {
+  const homeReal = resolveRealPath(path.resolve(homeDir));
+  const projReal = projectRoot ? resolveRealPath(path.resolve(projectRoot)) : null;
+  const isHome = Boolean(projReal && sameResolvedPath(projReal, homeReal));
+
+  const checkLocal = () => {
+    if (!projReal || isHome) return null;
+    return readInstalledMeta(path.join(projReal, ".agents", "plugins", "agent-swarm"), "local");
+  };
+  const checkGlobal = () =>
+    readInstalledMeta(path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm"), "global") ??
+    readInstalledMeta(path.join(homeReal, ".agents", "plugins", "agent-swarm"), "global");
+
+  if (preferredTarget === "local") return checkLocal();
+  if (preferredTarget === "global") return checkGlobal();
+  return checkLocal() ?? checkGlobal();
+}
+
+function verifyInstalledCli(bundleDest) {
+  const swarmPath = path.join(bundleDest, "scripts", "swarm.mjs");
+  const r = spawnSync(process.execPath, [swarmPath, "--version"], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 5000,
+    env: { ...process.env, AGENT_SWARM_NO_UPDATE_CHECK: "1" }
+  });
+  const versionOut = (r.stdout ?? "").trim();
   return {
-    readLine() {
-      return new Promise((resolve) => {
-        waiters.push(resolve);
-        flush();
-      });
-    },
-    close() {
-      stdin.off("data", onData);
-      stdin.off("end", onEnd);
-      stdin.off("close", onEnd);
-      if (typeof stdin.pause === "function") stdin.pause();
-    }
+    ok: r.status === 0 && !r.error && versionOut.length > 0,
+    version: versionOut || null
   };
 }
 
-function runRawKeyLoop(stdin, stdout, render, onKey) {
-  return new Promise((resolve) => {
-    const wasRaw = Boolean(stdin.isRaw);
-    readline.emitKeypressEvents(stdin);
-    if (typeof stdin.setRawMode === "function") stdin.setRawMode(true);
-    if (typeof stdin.resume === "function") stdin.resume();
-
-    let renderedLines = 0;
-    const draw = (extraMsg = "") => {
-      if (renderedLines > 0) {
-        stdout.write(`\x1b[${renderedLines}A\r\x1b[J`);
-      }
-      const text = render(extraMsg);
-      stdout.write(text);
-      renderedLines = text.split("\n").length - 1;
-    };
-
-    const cleanup = () => {
-      stdin.off("keypress", handleKeypress);
-      stdin.off("end", handleClose);
-      stdin.off("close", handleClose);
-      if (typeof stdin.setRawMode === "function") stdin.setRawMode(wasRaw);
-      if (typeof stdin.pause === "function") stdin.pause();
-    };
-
-    const handleClose = () => {
-      cleanup();
-      resolve({ aborted: true });
-    };
-
-    const handleKeypress = (str, key = {}) => {
-      if ((key.ctrl && key.name === "c") || key.name === "escape" || str === "\x03" || str === "\x1b") {
-        cleanup();
-        stdout.write("\n");
-        resolve({ aborted: true });
-        return;
-      }
-      const outcome = onKey(str, key);
-      if (outcome?.aborted) {
-        cleanup();
-        stdout.write("\n");
-        resolve({ aborted: true });
-        return;
-      }
-      if (outcome?.done) {
-        cleanup();
-        resolve({ aborted: false, value: outcome.value });
-        return;
-      }
-      draw(outcome?.hint ?? "");
-    };
-
-    stdin.on("keypress", handleKeypress);
-    stdin.on("end", handleClose);
-    stdin.on("close", handleClose);
-    draw();
+function wrapOutputStream(stdout, stdin) {
+  if (stdout instanceof Writable) return stdout;
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      stdout.write(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
+      callback();
+    }
   });
+  stream.isTTY = Boolean(stdout?.isTTY ?? stdin?.isTTY);
+  stream.columns = stdout?.columns ?? 80;
+  stream.rows = stdout?.rows ?? 24;
+  return stream;
 }
 
-async function promptSingleSelect({ title, options, defaultId, stdin, stdout, lineReader, useRaw }) {
-  let cursor = Math.max(0, options.findIndex((o) => o.id === defaultId));
-
-  if (useRaw) {
-    const res = await runRawKeyLoop(
-      stdin,
-      stdout,
-      (hint) => {
-        const lines = [`\n${title} (Up/Down to move, Enter to confirm, Esc to cancel)`];
-        options.forEach((opt, i) => {
-          const pointer = i === cursor ? ">" : " ";
-          const radio = i === cursor ? "(*)" : "( )";
-          lines.push(`  ${pointer} ${radio} ${i + 1}. ${opt.id} — ${opt.label}`);
-        });
-        if (hint) lines.push(`  [!] ${hint}`);
-        return `${lines.join("\n")}\n`;
-      },
-      (str, key) => {
-        if (key.name === "up" || str === "k") {
-          cursor = (cursor - 1 + options.length) % options.length;
-          return {};
-        }
-        if (key.name === "down" || str === "j") {
-          cursor = (cursor + 1) % options.length;
-          return {};
-        }
-        if (str === "q") return { aborted: true };
-        if (/^[1-9]$/.test(str ?? "")) {
-          const idx = Number(str) - 1;
-          if (idx < options.length) {
-            cursor = idx;
-            return { done: true, value: options[cursor].id };
-          }
-        }
-        if (key.name === "return" || key.name === "enter" || str === "\r" || str === "\n") {
-          return { done: true, value: options[cursor].id };
-        }
-        return {};
-      }
-    );
-    return res.aborted ? null : res.value;
-  }
-
-  stdout.write(`\n${title}\n`);
-  options.forEach((opt, i) => {
-    const mark = i === cursor ? "*" : " ";
-    stdout.write(`  [${mark}] ${i + 1}. ${opt.id} — ${opt.label}\n`);
-  });
-  while (true) {
-    stdout.write(`Choose [1-${options.length}] (default ${options[cursor].id}, q to cancel): `);
-    const line = await lineReader.readLine();
-    if (line === null) return null;
-    const trimmed = line.trim().toLowerCase();
-    if (trimmed === "") return options[cursor].id;
-    if (trimmed === "q" || trimmed === "cancel" || trimmed === "exit") return null;
-    const asNum = Number(trimmed);
-    if (Number.isInteger(asNum) && asNum >= 1 && asNum <= options.length) {
-      return options[asNum - 1].id;
+async function loadClackPrompts() {
+  try {
+    return await import("@clack/prompts");
+  } catch (err) {
+    if (err?.code === "ERR_MODULE_NOT_FOUND") {
+      throw new Error(
+        'Interactive setup requires "@clack/prompts". Run `npm install` in the repository first, or run non-interactively with `-y --harness <agy|claude|codex|all>`.'
+      );
     }
-    const byId = options.find((o) => o.id.toLowerCase() === trimmed);
-    if (byId) return byId.id;
-    stdout.write(`  Invalid choice "${line.trim()}". Enter 1-${options.length} or option name.\n`);
-  }
-}
-
-async function promptMultiSelect({ title, options, defaultIds, stdin, stdout, lineReader, useRaw }) {
-  const checked = new Set(defaultIds.filter((id) => options.some((o) => o.id === id)));
-  let cursor = 0;
-
-  if (useRaw) {
-    const res = await runRawKeyLoop(
-      stdin,
-      stdout,
-      (hint) => {
-        const lines = [`\n${title} (Up/Down move, Space toggle, a all, Enter confirm, Esc cancel)`];
-        options.forEach((opt, i) => {
-          const pointer = i === cursor ? ">" : " ";
-          const box = checked.has(opt.id) ? "[x]" : "[ ]";
-          lines.push(`  ${pointer} ${box} ${i + 1}. ${opt.id} — ${opt.label}`);
-        });
-        if (hint) lines.push(`  [!] ${hint}`);
-        return `${lines.join("\n")}\n`;
-      },
-      (str, key) => {
-        if (key.name === "up" || str === "k") {
-          cursor = (cursor - 1 + options.length) % options.length;
-          return {};
-        }
-        if (key.name === "down" || str === "j") {
-          cursor = (cursor + 1) % options.length;
-          return {};
-        }
-        if (key.name === "space" || str === " ") {
-          const id = options[cursor].id;
-          if (checked.has(id)) checked.delete(id);
-          else checked.add(id);
-          return {};
-        }
-        if (str === "a") {
-          if (checked.size === options.length) checked.clear();
-          else options.forEach((o) => checked.add(o.id));
-          return {};
-        }
-        if (/^[1-9]$/.test(str ?? "")) {
-          const idx = Number(str) - 1;
-          if (idx < options.length) {
-            const id = options[idx].id;
-            if (checked.has(id)) checked.delete(id);
-            else checked.add(id);
-            cursor = idx;
-          }
-          return {};
-        }
-        if (str === "q") return { aborted: true };
-        if (key.name === "return" || key.name === "enter" || str === "\r" || str === "\n") {
-          if (checked.size === 0) {
-            return { hint: "Select at least one harness (Space to toggle)." };
-          }
-          return { done: true, value: options.map((o) => o.id).filter((id) => checked.has(id)) };
-        }
-        return {};
-      }
-    );
-    return res.aborted ? null : res.value;
-  }
-
-  stdout.write(`\n${title}\n`);
-  options.forEach((opt, i) => {
-    const box = checked.has(opt.id) ? "[x]" : "[ ]";
-    stdout.write(`  ${box} ${i + 1}. ${opt.id} — ${opt.label}\n`);
-  });
-  while (true) {
-    const defText = checked.size > 0 ? [...checked].join(",") : "none pre-selected";
-    stdout.write(`Select comma-separated numbers/names or "all" (default: ${defText}, q to cancel): `);
-    const line = await lineReader.readLine();
-    if (line === null) return null;
-    const trimmed = line.trim().toLowerCase();
-    if (trimmed === "q" || trimmed === "cancel" || trimmed === "exit") return null;
-    if (trimmed === "") {
-      if (checked.size > 0) {
-        return options.map((o) => o.id).filter((id) => checked.has(id));
-      }
-      stdout.write("  Select at least one harness.\n");
-      continue;
-    }
-    if (trimmed === "all") {
-      return options.map((o) => o.id);
-    }
-    const picked = new Set();
-    let invalid = null;
-    for (const part of trimmed.split(",")) {
-      const tok = part.trim();
-      if (!tok) {
-        invalid = "(empty)";
-        break;
-      }
-      const num = Number(tok);
-      if (Number.isInteger(num) && num >= 1 && num <= options.length) {
-        picked.add(options[num - 1].id);
-        continue;
-      }
-      const opt = options.find((o) => o.id.toLowerCase() === tok);
-      if (opt) {
-        picked.add(opt.id);
-        continue;
-      }
-      invalid = tok;
-      break;
-    }
-    if (invalid || picked.size === 0) {
-      stdout.write(`  Invalid selection "${invalid ?? ""}". Try e.g. 1,2 or claude,codex.\n`);
-      continue;
-    }
-    return options.map((o) => o.id).filter((id) => picked.has(id));
-  }
-}
-
-async function promptConfirm({ message, defaultYes = true, stdin, stdout, lineReader, useRaw }) {
-  const suffix = defaultYes ? "[Y/n]" : "[y/N]";
-  if (useRaw) {
-    const res = await runRawKeyLoop(
-      stdin,
-      stdout,
-      () => `\n${message} ${suffix} (Enter default, Esc to cancel): `,
-      (str, key) => {
-        if (str === "y" || str === "Y") return { done: true, value: true };
-        if (str === "n" || str === "N") return { done: true, value: false };
-        if (str === "q") return { aborted: true };
-        if (key.name === "return" || key.name === "enter" || str === "\r" || str === "\n") {
-          return { done: true, value: defaultYes };
-        }
-        return {};
-      }
-    );
-    stdout.write("\n");
-    return res.aborted ? null : res.value;
-  }
-
-  while (true) {
-    stdout.write(`\n${message} ${suffix}: `);
-    const line = await lineReader.readLine();
-    if (line === null) return null;
-    const trimmed = line.trim().toLowerCase();
-    if (trimmed === "") return defaultYes;
-    if (trimmed === "y" || trimmed === "yes") return true;
-    if (trimmed === "n" || trimmed === "no") return false;
-    if (trimmed === "q" || trimmed === "cancel" || trimmed === "exit") return null;
-    stdout.write("  Please enter y or n.\n");
+    throw err;
   }
 }
 
 export async function runInteractiveWizard(
   initial = {},
-  { stdin = process.stdin, stdout = process.stdout, projectRoot = process.cwd(), homeDir = os.homedir() } = {}
+  {
+    stdin = process.stdin,
+    stdout = process.stdout,
+    projectRoot = process.cwd(),
+    homeDir = os.homedir(),
+    sourceRoot = BUNDLE_SOURCE_ROOT,
+    env = process.env,
+    envPath = env?.PATH,
+    platform = process.platform,
+    checkUpdateImpl = checkForUpdate
+  } = {}
 ) {
+  const clack = await loadClackPrompts();
   const projReal = resolveRealPath(path.resolve(projectRoot));
   const homeReal = resolveRealPath(path.resolve(homeDir));
   const isHome = sameResolvedPath(projReal, homeReal);
-  const useRaw = Boolean(stdin?.isTTY && typeof stdin.setRawMode === "function");
-  const lineReader = useRaw ? null : createLineReader(stdin);
+  const io = { input: stdin, output: wrapOutputStream(stdout, stdin) };
+  const sourceVersion = readSourceVersion(sourceRoot);
 
-  try {
-    stdout.write("=== agent-swarm Setup Wizard ===\n");
+  const abortWizard = () => {
+    clack.cancel("Cancelled. No files were written.", io);
+    return { aborted: true, alreadyPrintedCancel: true };
+  };
 
-    // Step 1: Install scope
-    let target = initial?.target === "global" || initial?.target === "local" ? initial.target : (isHome ? "global" : "local");
-    if (!initial?.explicitTarget) {
-      const pickedTarget = await promptSingleSelect({
-        title: "Step 1/3 — Select installation scope:",
-        options: [
-          { id: "local", label: `Local project (${projReal})` },
-          { id: "global", label: `Global user config (${homeReal})` }
-        ],
-        defaultId: target,
-        stdin,
-        stdout,
-        lineReader,
-        useRaw
-      });
-      if (!pickedTarget) return { aborted: true };
-      target = pickedTarget;
-    }
+  clack.intro(`agent-swarm Setup (v${sourceVersion})`, io);
 
-    // Step 2: Multi-select harnesses (pre-checked by detection only — no hardcoded bias)
-    const available = target === "global" ? GLOBAL_HARNESSES : LOCAL_HARNESSES;
-    const detected = detectInstalledHarnesses({ projectRoot: projReal, homeDir: homeReal, target });
-    const initialHarnesses =
-      Array.isArray(initial?.harnesses) && initial.harnesses.length > 0
-        ? initial.harnesses.filter((h) => available.includes(h))
-        : detected;
-    const harnesses = await promptMultiSelect({
-      title: "Step 2/3 — Select harnesses to configure:",
-      options: available.map((id) => ({
-        id,
-        label: `${HARNESS_LABELS[id]}${detected.includes(id) ? " [detected]" : ""}`
-      })),
-      defaultIds: initialHarnesses,
-      stdin,
-      stdout,
-      lineReader,
-      useRaw
+  if (typeof checkUpdateImpl === "function") {
+    const update = await checkUpdateImpl({
+      currentVersion: sourceVersion,
+      env,
+      isTTY: Boolean(stdin?.isTTY && stdout?.isTTY)
     });
-    if (!harnesses || harnesses.length === 0) return { aborted: true };
-
-    // Step 3: Loose-skills cleanup (when detected) & summary confirmation
-    const scopeRoot = target === "global" ? homeReal : projReal;
-    const looseExist = hasAnyLooseSkill(scopeRoot);
-    let cleanLoose = Boolean(initial?.cleanLoose);
-    if (looseExist && !initial?.cleanLoose) {
-      const cleanChoice = await promptConfirm({
-        message: `Found loose skills under ${path.join(scopeRoot, ".agents", "skills")}. Clean {${LOOSE_SKILL_NAMES.join(",")}} before installing?`,
-        defaultYes: true,
-        stdin,
-        stdout,
-        lineReader,
-        useRaw
-      });
-      if (cleanChoice === null) return { aborted: true };
-      cleanLoose = cleanChoice;
+    if (update) {
+      clack.log.info(formatUpdateNotice(update), io);
     }
-
-    const previewDest =
-      target === "global"
-        ? harnesses.includes("agy")
-          ? path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm")
-          : path.join(homeReal, ".agents", "plugins", "agent-swarm")
-        : path.join(projReal, ".agents", "plugins", "agent-swarm");
-
-    stdout.write("\n--- Install Summary ---\n");
-    stdout.write(`  Scope:        ${target}\n`);
-    stdout.write(`  Bundle dest:  ${previewDest}\n`);
-    stdout.write(`  Harnesses:    ${harnesses.join(", ")}\n`);
-    stdout.write(`  Clean loose:  ${cleanLoose ? "yes" : "no"}\n`);
-
-    const confirmed = await promptConfirm({
-      message: "Step 3/3 — Proceed with installation?",
-      defaultYes: true,
-      stdin,
-      stdout,
-      lineReader,
-      useRaw
-    });
-    if (!confirmed) return { aborted: true };
-
-    return { aborted: false, target, harnesses, cleanLoose };
-  } finally {
-    if (lineReader) lineReader.close();
   }
+
+  // Fast 1-step Quick Update branch when an existing installation is found
+  const existingAny = detectExistingInstall({
+    projectRoot: projReal,
+    homeDir: homeReal,
+    preferredTarget: initial?.explicitTarget ? initial.target : null
+  });
+  let reconfigureFrom = null;
+
+  if (existingAny && !initial?.explicitTarget && !initial?.explicitHarness) {
+    clack.log.info(
+      `Found existing ${existingAny.target} install (v${existingAny.version} — harnesses: ${existingAny.harnesses.join(", ")})`,
+      io
+    );
+    const versionDelta =
+      existingAny.version === sourceVersion
+        ? `v${sourceVersion}`
+        : `${existingAny.version} → ${sourceVersion}`;
+    const actionChoice = await clack.select({
+      message: "What would you like to do?",
+      initialValue: "quick",
+      options: [
+        {
+          value: "quick",
+          label: `Quick update (${versionDelta} with existing config)`,
+          hint: "1-step sync"
+        },
+        {
+          value: "reconfigure",
+          label: "Reconfigure",
+          hint: "change scope, harnesses, or CLI shim"
+        }
+      ],
+      ...io
+    });
+    if (clack.isCancel(actionChoice)) return abortWizard();
+    if (actionChoice === "quick") {
+      return {
+        aborted: false,
+        quickUpdate: true,
+        target: existingAny.target,
+        projectRoot: projReal,
+        harnesses: existingAny.harnesses,
+        cleanLoose: Boolean(initial?.cleanLoose),
+        shimDir: initial?.shimDir ? expandHomePath(initial.shimDir, homeReal, projReal) : null,
+        existingVersion: existingAny.version
+      };
+    }
+    reconfigureFrom = existingAny;
+  }
+
+  // Step 1: Install scope (never lock Local or Global)
+  let target =
+    reconfigureFrom?.target ??
+    (initial?.target === "global" || initial?.target === "local" ? initial.target : isHome ? "global" : "local");
+  let chosenProjectRoot = projReal;
+
+  if (!initial?.explicitTarget) {
+    const pickedTarget = await clack.select({
+      message: "Select installation scope:",
+      initialValue: target,
+      options: [
+        { value: "local", label: "Local project", hint: projReal },
+        { value: "global", label: "Global user config", hint: homeReal }
+      ],
+      ...io
+    });
+    if (clack.isCancel(pickedTarget)) return abortWizard();
+    target = pickedTarget;
+  }
+
+  if (target === "local" && sameResolvedPath(chosenProjectRoot, homeReal)) {
+    const pickedProj = await clack.text({
+      message: "Target project directory (current directory is $HOME):",
+      placeholder: path.join(homeReal, "my-project"),
+      validate(value) {
+        const trimmed = String(value ?? "").trim();
+        if (!trimmed) return "Please enter a project directory path.";
+        const resolved = resolveRealPath(expandHomePath(trimmed, homeReal, projReal));
+        if (sameResolvedPath(resolved, homeReal)) {
+          return "Choose a project subdirectory inside your workspace (not your home directory).";
+        }
+        return undefined;
+      },
+      ...io
+    });
+    if (clack.isCancel(pickedProj)) return abortWizard();
+    chosenProjectRoot = resolveRealPath(expandHomePath(pickedProj, homeReal, projReal));
+  }
+
+  // Step 2: Multi-select harnesses (pre-checked by existing install or detection only — no hardcoded bias)
+  const existingForTarget = detectExistingInstall({
+    projectRoot: chosenProjectRoot,
+    homeDir: homeReal,
+    preferredTarget: target
+  });
+  const available = target === "global" ? GLOBAL_HARNESSES : LOCAL_HARNESSES;
+  const detected = detectInstalledHarnesses({ projectRoot: chosenProjectRoot, homeDir: homeReal, target });
+  const initialHarnesses =
+    reconfigureFrom && reconfigureFrom.target === target
+      ? reconfigureFrom.harnesses.filter((h) => available.includes(h))
+      : Array.isArray(initial?.harnesses) && initial.harnesses.length > 0
+        ? initial.harnesses.filter((h) => available.includes(h))
+        : existingForTarget?.harnesses?.length
+          ? existingForTarget.harnesses.filter((h) => available.includes(h))
+          : detected;
+
+  const harnesses = await clack.multiselect({
+    message: "Select harnesses to configure:",
+    options: available.map((id) => ({
+      value: id,
+      label: `${HARNESS_META[id].label}${detected.includes(id) ? " [detected]" : ""}`,
+      hint: HARNESS_META[id].hint
+    })),
+    initialValues: initialHarnesses,
+    required: true,
+    ...io
+  });
+  if (clack.isCancel(harnesses) || !Array.isArray(harnesses) || harnesses.length === 0) {
+    return abortWizard();
+  }
+
+  // Step 3: CLI `d3n-swarm` shim setup (auto-detects existing d3n-swarm on PATH)
+  let shimDir = initial?.shimDir ? expandHomePath(initial.shimDir, homeReal, chosenProjectRoot) : null;
+  const existingCliOnPath = findCommandOnPath("d3n-swarm", { envPath, platform, homeDir: homeReal });
+
+  if (!initial?.explicitShimDir) {
+    const suggestedDir = defaultShimDir(homeReal, { platform, env, envPath });
+    const onPath = isDirOnPath(suggestedDir, { envPath, platform, homeDir: homeReal });
+    const shimOptions = existingCliOnPath
+      ? [
+          {
+            value: "skip",
+            label: "Skip CLI shim",
+            hint: `d3n-swarm already available on PATH (${existingCliOnPath})`
+          },
+          {
+            value: "default",
+            label: `Install into ${suggestedDir}`,
+            hint: onPath ? "already on PATH" : "add to PATH after install"
+          },
+          {
+            value: "custom",
+            label: "Custom directory...",
+            hint: "choose a directory on your PATH"
+          }
+        ]
+      : [
+          {
+            value: "default",
+            label: `Install into ${suggestedDir}`,
+            hint: onPath ? "already on PATH (recommended)" : "recommended (add to PATH after install)"
+          },
+          {
+            value: "custom",
+            label: "Custom directory...",
+            hint: "choose a directory on your PATH"
+          },
+          {
+            value: "skip",
+            label: "Skip CLI shim",
+            hint: "run via node <bundle>/scripts/swarm.mjs"
+          }
+        ];
+
+    const shimChoice = await clack.select({
+      message: "Install `d3n-swarm` CLI shim?",
+      initialValue: existingCliOnPath ? "skip" : "default",
+      options: shimOptions,
+      ...io
+    });
+    if (clack.isCancel(shimChoice)) return abortWizard();
+    if (shimChoice === "default") {
+      shimDir = suggestedDir;
+    } else if (shimChoice === "custom") {
+      const customDir = await clack.text({
+        message: "Directory for `d3n-swarm` CLI shim:",
+        placeholder: suggestedDir,
+        initialValue: suggestedDir,
+        validate(value) {
+          if (!String(value ?? "").trim()) return "Please enter a directory path.";
+          return undefined;
+        },
+        ...io
+      });
+      if (clack.isCancel(customDir)) return abortWizard();
+      shimDir = expandHomePath(customDir, homeReal, chosenProjectRoot);
+    } else {
+      shimDir = null;
+    }
+  }
+
+  // Step 4: Loose-skills cleanup (when detected)
+  const scopeRoot = target === "global" ? homeReal : chosenProjectRoot;
+  const looseExist = hasAnyLooseSkill(scopeRoot);
+  let cleanLoose = Boolean(initial?.cleanLoose);
+  if (looseExist && !initial?.cleanLoose) {
+    const cleanChoice = await clack.confirm({
+      message: `Found loose skills under ${path.join(scopeRoot, ".agents", "skills")}. Clean {${LOOSE_SKILL_NAMES.join(", ")}} before installing?`,
+      initialValue: true,
+      ...io
+    });
+    if (clack.isCancel(cleanChoice)) return abortWizard();
+    cleanLoose = Boolean(cleanChoice);
+  }
+
+  // Step 5: Summary & confirmation
+  const previewDest =
+    target === "global"
+      ? harnesses.includes("agy")
+        ? path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm")
+        : path.join(homeReal, ".agents", "plugins", "agent-swarm")
+      : path.join(chosenProjectRoot, ".agents", "plugins", "agent-swarm");
+
+  const actionLabel = existingForTarget
+    ? existingForTarget.version === sourceVersion
+      ? `Reinstall (v${sourceVersion})`
+      : `Upgrade (${existingForTarget.version} → ${sourceVersion})`
+    : `Fresh install (v${sourceVersion})`;
+
+  const shimPreview = shimDir
+    ? path.join(shimDir, platform === "win32" ? "d3n-swarm.cmd" : "d3n-swarm")
+    : existingCliOnPath
+      ? "skipped (d3n-swarm already on PATH)"
+      : "skipped";
+
+  clack.note(
+    [
+      `Action:       ${actionLabel}`,
+      `Scope:        ${target}`,
+      `Bundle dest:  ${previewDest}`,
+      `Harnesses:    ${harnesses.join(", ")}`,
+      `CLI shim:     ${shimPreview}`,
+      `Clean loose:  ${cleanLoose ? "yes" : "no"}`
+    ].join("\n"),
+    "Install Summary",
+    io
+  );
+
+  const confirmed = await clack.confirm({
+    message: "Proceed with installation?",
+    initialValue: true,
+    ...io
+  });
+  if (clack.isCancel(confirmed) || !confirmed) return abortWizard();
+
+  return {
+    aborted: false,
+    target,
+    projectRoot: chosenProjectRoot,
+    harnesses,
+    cleanLoose,
+    shimDir,
+    existingVersion: existingForTarget?.version ?? null
+  };
 }
 
 export function installBundle({
@@ -1052,8 +1095,11 @@ export function installBundle({
     }
 
     const extra = {};
+    if (warnings.length > 0) {
+      extra.warnings = warnings;
+    }
     if (shimDir) {
-      extra.shim = writeShim({ binDir: path.resolve(shimDir), bundleRoot: promo.dest });
+      extra.shim = writeShim({ binDir: expandHomePath(shimDir, homeReal), bundleRoot: promo.dest });
     }
 
     return buildResult(true, 0, {
@@ -1105,6 +1151,7 @@ function printHelp(stdout) {
       "Options:",
       "  -g, --global                  Install globally (~/.gemini/config/plugins/agent-swarm or ~/.agents/plugins/agent-swarm)",
       "  --local                       Install locally inside project directory (.agents/plugins/agent-swarm)",
+      "  --update                      Re-apply existing installation using saved .installed-meta.json",
       "  --project <dir>               Target project directory for local install (default: cwd)",
       "  --source <dir>                Source bundle repository (default: package root)",
       "  --dest <dir>                  Override bundle destination directory",
@@ -1125,6 +1172,7 @@ function parseCliArgs(argv) {
   const opts = {
     explicitGlobal: false,
     explicitLocal: false,
+    update: false,
     project: null,
     source: null,
     dest: null,
@@ -1148,6 +1196,8 @@ function parseCliArgs(argv) {
       opts.explicitGlobal = true;
     } else if (arg === "--local") {
       opts.explicitLocal = true;
+    } else if (arg === "--update") {
+      opts.update = true;
     } else if (arg === "--clean-loose-skills") {
       opts.cleanLoose = true;
     } else if (arg === "--no-gitignore") {
@@ -1200,9 +1250,13 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     stderr = process.stderr,
     cwd = process.cwd(),
     homeDir = os.homedir(),
+    env = process.env,
+    envPath = env?.PATH,
+    platform = process.platform,
     isTTY = undefined,
     wizardRunner = null,
-    runTests = defaultRunTests
+    runTests = defaultRunTests,
+    checkUpdateImpl = checkForUpdate
   } = ioOpts;
 
   const opts = parseCliArgs(argv);
@@ -1224,12 +1278,14 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     return emitFailure(1, opts.error);
   }
 
-  const projectRoot = path.resolve(opts.project ?? cwd);
-  const sourceRoot = path.resolve(opts.source ?? BUNDLE_SOURCE_ROOT);
   const homeReal = resolveRealPath(path.resolve(homeDir));
+  const projectRoot = opts.project !== null ? expandHomePath(opts.project, homeReal, cwd) : path.resolve(cwd);
+  const sourceRoot = opts.source !== null ? expandHomePath(opts.source, homeReal, cwd) : path.resolve(BUNDLE_SOURCE_ROOT);
+  const resolvedDestOpt = opts.dest !== null ? expandHomePath(opts.dest, homeReal, cwd) : null;
   const projReal = resolveRealPath(projectRoot);
   const hasExplicitScope = opts.explicitGlobal || opts.explicitLocal;
   const hasExplicitHarness = opts.harness !== null;
+  const hasExplicitShimDir = opts.shimDir !== null;
 
   if (hasExplicitScope || hasExplicitHarness) {
     const tentativeTarget = opts.explicitGlobal ? "global" : "local";
@@ -1244,10 +1300,38 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
 
   const isInteractiveTty = isTTY !== undefined ? Boolean(isTTY) : Boolean(stdin?.isTTY && stdout?.isTTY);
   let target = opts.explicitGlobal ? "global" : "local";
+  let effectiveProjReal = projReal;
   let harnesses = [];
   let cleanLoose = opts.cleanLoose;
+  let resolvedShimDir = hasExplicitShimDir ? expandHomePath(opts.shimDir, homeReal, cwd) : null;
+  let usedClackWizard = false;
+  let wizardQuickUpdate = false;
+  let existingVersion = null;
 
-  if (!opts.yes && !opts.json && isInteractiveTty && (!hasExplicitHarness || !hasExplicitScope)) {
+  if (opts.update) {
+    const existing = detectExistingInstall({
+      projectRoot: projReal,
+      homeDir: homeReal,
+      preferredTarget: opts.explicitGlobal ? "global" : opts.explicitLocal ? "local" : null
+    });
+    if (!existing) {
+      return emitFailure(
+        1,
+        "No existing agent-swarm installation found to update. Run `agent-swarm` to install first."
+      );
+    }
+    target = existing.target;
+    existingVersion = existing.version;
+    if (hasExplicitHarness) {
+      try {
+        harnesses = parseHarnessList(opts.harness, { target });
+      } catch (err) {
+        return emitFailure(1, err.message);
+      }
+    } else {
+      harnesses = existing.harnesses;
+    }
+  } else if (!opts.yes && !opts.json && isInteractiveTty && (!hasExplicitHarness || !hasExplicitScope)) {
     const isHome = sameResolvedPath(projReal, homeReal);
     const initialTarget = opts.explicitGlobal ? "global" : opts.explicitLocal ? "local" : isHome ? "global" : "local";
     const detected = detectInstalledHarnesses({ projectRoot: projReal, homeDir: homeReal, target: initialTarget });
@@ -1260,22 +1344,50 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
       }
     }
     const runner = wizardRunner ?? runInteractiveWizard;
-    const wizardRes = await runner(
-      {
-        target: initialTarget,
-        explicitTarget: hasExplicitScope,
-        harnesses: initialHarnesses,
-        detectedHarnesses: detected,
-        cleanLoose
-      },
-      { stdin, stdout, projectRoot: projReal, homeDir: homeReal }
-    );
+    usedClackWizard = !wizardRunner;
+    let wizardRes;
+    try {
+      wizardRes = await runner(
+        {
+          target: initialTarget,
+          explicitTarget: hasExplicitScope,
+          harnesses: initialHarnesses,
+          detectedHarnesses: detected,
+          cleanLoose,
+          shimDir: resolvedShimDir,
+          explicitShimDir: hasExplicitShimDir
+        },
+        {
+          stdin,
+          stdout,
+          projectRoot: projReal,
+          homeDir: homeReal,
+          sourceRoot,
+          env,
+          envPath,
+          platform,
+          checkUpdateImpl
+        }
+      );
+    } catch (err) {
+      return emitFailure(1, err.message);
+    }
     if (!wizardRes || wizardRes.aborted) {
-      stdout.write("Cancelled. No files were written.\n");
+      if (!wizardRes?.alreadyPrintedCancel) {
+        stdout.write("Cancelled. No files were written.\n");
+      }
       return 0;
     }
     target = wizardRes.target ?? initialTarget;
+    if (wizardRes.projectRoot) {
+      effectiveProjReal = resolveRealPath(path.resolve(wizardRes.projectRoot));
+    }
     cleanLoose = wizardRes.cleanLoose ?? cleanLoose;
+    wizardQuickUpdate = Boolean(wizardRes.quickUpdate);
+    existingVersion = wizardRes.existingVersion ?? null;
+    if (!hasExplicitShimDir && wizardRes.shimDir) {
+      resolvedShimDir = expandHomePath(wizardRes.shimDir, homeReal, cwd);
+    }
     try {
       harnesses = parseHarnessList(wizardRes.harnesses, { target });
     } catch (err) {
@@ -1299,11 +1411,21 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     }
   }
 
+  let clack = null;
+  let clackIo = null;
+  let spin = null;
+  if (usedClackWizard && !opts.json) {
+    clack = await loadClackPrompts();
+    clackIo = { input: stdin, output: wrapOutputStream(stdout, stdin) };
+    spin = clack.spinner(clackIo);
+    spin.start(wizardQuickUpdate ? "Updating bundle & syncing adapters..." : "Installing bundle & exporting adapters...");
+  }
+
   const res = installBundle({
     sourceRoot,
-    projectRoot: projReal,
+    projectRoot: effectiveProjReal,
     target,
-    dest: opts.dest,
+    dest: resolvedDestOpt,
     harnesses,
     cleanLoose,
     gitignore: opts.gitignore,
@@ -1312,7 +1434,7 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     homeDir: homeReal,
     runTests,
     stderr,
-    shimDir: opts.shimDir !== null ? path.resolve(cwd, opts.shimDir) : null
+    shimDir: resolvedShimDir
   });
 
   if (opts.json) {
@@ -1321,6 +1443,17 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
       stderr.write(`${res.error}\n`);
     }
   } else if (res.ok) {
+    const cliCheck = usedClackWizard && !res.dryRun ? verifyInstalledCli(res.dest) : null;
+    if (spin) {
+      const verb = wizardQuickUpdate || existingVersion ? "Updated" : "Installed";
+      const verText =
+        existingVersion && existingVersion !== res.version
+          ? `${existingVersion} → ${res.version}`
+          : `v${res.version}`;
+      const verifiedSuffix = cliCheck?.ok ? ` (verified: d3n-swarm ${cliCheck.version})` : "";
+      spin.stop(res.dryRun ? `Dry run complete (${verText})` : `${verb} ${verText}${verifiedSuffix}`);
+    }
+
     const label = res.dryRun ? "DRY_RUN" : "INSTALLED";
     stdout.write(
       `${label} ${res.dest} (target: ${res.target}, harnesses: ${res.harnesses.join(",")})\n`
@@ -1338,15 +1471,49 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
       stdout.write("  Updated .gitignore with .swarm/\n");
     }
     if (res.shim) {
+      const shimParent = path.dirname(res.shim);
       stdout.write(`  Shim written: ${res.shim}\n`);
+      if (!isDirOnPath(shimParent, { envPath, platform, homeDir: homeReal })) {
+        if (platform === "win32") {
+          stdout.write(`  Note: "${shimParent}" is not on PATH. Add it to your User PATH to run \`d3n-swarm\` directly.\n`);
+        } else {
+          stdout.write(`  Note: "${shimParent}" is not on PATH. Add this to your shell profile:\n`);
+          stdout.write(`        export PATH="${shimParent}:$PATH"\n`);
+        }
+      }
+    }
+    if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+      for (const warn of res.warnings) {
+        stderr.write(`[agent-swarm] warning: ${warn}\n`);
+      }
     }
     if (!res.dryRun && res.harnesses.includes("codex")) {
       stdout.write("  Note: Run /hooks inside Codex CLI to approve .codex/hooks.json.\n");
     }
+    if (clack && clackIo) {
+      const hasCli = Boolean(res.shim) || Boolean(findCommandOnPath("d3n-swarm", { envPath, platform, homeDir: homeReal }));
+      const nextCmd = hasCli ? "d3n-swarm --help" : `node "${path.join(res.dest, "scripts", "swarm.mjs")}" --help`;
+      clack.outro(
+        res.dryRun
+          ? "Dry run complete."
+          : wizardQuickUpdate
+            ? "Done! Everything is up to date."
+            : `Done! Run \`${nextCmd}\` to get started.`,
+        clackIo
+      );
+    }
   } else if (foreignShimFailures.has(res) || res.error?.startsWith("shim: refusing to overwrite foreign ")) {
+    if (spin) spin.stop("Installation failed.");
     stderr.write(`${res.error}\n`);
+    if (clack && clackIo) {
+      clack.cancel("Installation failed.", clackIo);
+    }
   } else {
+    if (spin) spin.stop("Installation failed.");
     stderr.write(`[agent-swarm] ${res.error}\n`);
+    if (clack && clackIo) {
+      clack.cancel("Installation failed.", clackIo);
+    }
   }
 
   return res.ok ? 0 : (failureExitCodes.get(res) ?? 2);

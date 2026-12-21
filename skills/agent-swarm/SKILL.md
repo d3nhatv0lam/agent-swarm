@@ -7,7 +7,7 @@ description: Execute an enforced multi-agent swarm (/agent-swarm) from a READY p
 
 Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` hooks active.
 
-> **Loose-Skill Upgrade Bridge:** If invoked as a standalone loose copy under `.agents/skills/` without an installed plugin bundle, suggest installing via `npx github:d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y`.
+> **Loose-Skill Upgrade Bridge:** If invoked as a standalone loose copy under `.agents/skills/` without an installed plugin bundle, suggest installing via `npx @d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y`.
 
 ## 1. Check Status & Validate Plan
 1. Run `d3n-swarm status --json`. If a run already exists (`ACTIVE` or `PAUSED`), resume from its current state without re-running completed tasks.
