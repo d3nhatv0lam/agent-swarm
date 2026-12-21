@@ -1,48 +1,222 @@
-# agent-swarm (v3.2)
+# agent-swarm
 
-Multi-harness agent swarm for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and **Generic `AGENTS.md`** repositories.
+Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories.
+
+[![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
+[![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
+[![Dependencies](https://img.shields.io/badge/dependencies-0-success.svg)](package.json)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+`agent-swarm` keeps run state in `.swarm/current/run.json` and enforces file lanes, test verification, independent reviews, and publish gates through the `d3n-swarm` CLI and `PreToolUse`/`PostToolUse` hooks.
+
+---
+
+## Highlights
+
+- Pure Node.js (`>= 22`) with zero runtime dependencies.
+- Sealed run state in `.swarm/current/run.json`, mutated only through tokenized `d3n-swarm` commands while hooks block direct edits to state, config, and bundle files.
+- Two-tier parallel execution: per-task file and shell lane isolation inside a single plan (Tier 1), and isolated linked git worktrees for parallel `spec.json` groups (Tier 2).
+- Four read-only reviewer roles (`spec`, `quality`, `security`, `ui`) that run after all tasks finish, prefer a different model from the builders, and bind verdicts to content fingerprints.
+- Publish gate (Law #5) that blocks unauthorized pushes to protected branches, PR merges, package publishes, and deploys, even when no run is active.
+- Configurable per-task and per-review retry caps in `.swarm/config.json` before stopping for human input.
+
+---
+
+## Supported Harnesses
+
+| Harness | Flag | Hooks & Guardrails | Parallel Task Pinning | Adapter Export |
+| :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | `agy` | `PreToolUse` + `PostToolUse` (`deny` / `force_ask`) | Auto-pinned via `PostToolUse` (`invoke_subagent`) | Native plugin bundle |
+| **Claude Code** | `claude` | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned via `PostToolUse` (`Agent\|Task`) | `.claude/agents/*.md`, skills, `settings.json` |
+| **OpenAI Codex CLI** | `codex` | `PreToolUse` (stderr + `exit 2`) | `SWARM_TASK` / `SWARM_ROLE` env | `.codex/agents/*.toml`, `.agents/skills/`, `hooks.json` |
+| **Generic** | `generic` | CLI gates via `d3n-swarm` | Manual via `d3n-swarm` | `AGENTS.md` block + `.agent-swarm/roles/*.md` |
+
+See [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md) for wire formats, role binding, and live fixture capture (`scripts/hook-selftest.mjs`).
+
+---
 
 ## Quick Start
 
-Install locally or globally (Node `>= 22`, zero dependencies):
+### Prerequisites
+
+- Node.js `>= 22`
+- Git (in a repository with at least one commit)
+
+### Option 1: Let Your AI Agent Install It
+
+Paste this prompt into Antigravity, Claude Code, Codex CLI, or another coding agent inside your repository:
+
+```text
+Install agent-swarm from https://github.com/d3nhatv0lam/agent-swarm into this repository.
+1. Check that Node.js >= 22 and git are available.
+2. Run a non-interactive local install (auto-detects installed harnesses; pass --harness <agy|claude|codex|generic> if needed, or --global if I asked for a global install):
+   npx github:d3nhatv0lam/agent-swarm --local --shim-dir ~/.local/bin -y
+   (On Windows, omit --shim-dir or point it to a directory on PATH.)
+3. Verify the setup with `d3n-swarm --help` and `d3n-swarm status` (or `node .agents/plugins/agent-swarm/scripts/swarm.mjs status`).
+4. Report which harnesses, hooks, skills, and files were configured.
+```
+
+### Option 2: Manual CLI Install
 
 ```bash
-# Interactive setup wizard
+# Interactive setup wizard (auto-detects installed harnesses)
 npx github:d3nhatv0lam/agent-swarm
 
-# Non-interactive local install with CLI shim
+# Non-interactive local install with a CLI shim
 npx github:d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/bin -y
+
+# Global install (agy, claude, codex)
+npx github:d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
 ```
 
-Or run the CLI directly from an installed bundle:
+Check that the CLI works:
 
 ```bash
-node <bundle>/scripts/swarm.mjs --help
-# or, when installed with --shim-dir:
 d3n-swarm --help
+d3n-swarm status
+# or without --shim-dir:
+node <bundle>/scripts/swarm.mjs --help
 ```
 
-## v3.2 Run Lifecycle (`d3n-swarm`)
+---
 
-All run state lives in `.swarm/current/run.json` and is mutated only through `d3n-swarm` commands:
+## Usage
 
-1. **Validate plan / spec:** `d3n-swarm plan check <planDir>` · `d3n-swarm spec check <specDir>` · `d3n-swarm spec status <specDir>` (rejects unresolved `[NEEDS CLARIFICATION]` markers and non-`None.` `## Open Questions`)
-2. **Start run:** `d3n-swarm start <planDir> --as <agy|claude|codex|generic> --json` (returns a one-time `--token`, never written to disk)
-3. **Tasks & green verification:**
-   - `d3n-swarm task start <id> --model <m> --token <t>`
-   - `d3n-swarm task brief <id>` (injects `contractNotes` from `## Contracts` and `testFiles` from done `test-agent` tasks)
-   - `d3n-swarm task done <id> --token <t>` (locks `task.files` and unlocks dependent tasks; or `d3n-swarm task fail <id> ...`)
-   - `d3n-swarm verify --token <t>` (verifies green suite and records single `run.verify` evidence object)
-4. **Independent reviews (after all tasks are `done`):** `d3n-swarm review start <spec|quality|security|ui> --model <m> --token <t>` (enforces `E_TASKS_OPEN` and smart harness model diversity) → reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED` with `Evidence:` for `PASS`). On `FAIL`/`INCONCLUSIVE`, run `d3n-swarm task reopen <id> [--reason <text>] --token <t>`, fix the root cause, re-run `task done` + `verify`, and re-review.
-5. **Handover & close:** Write `<planDir>/handover.md` (with `## Pitfalls & Lessons`), distil reusable rules into `docs/LESSONS.md` (or record `Lessons: none — <reason>`), and run `d3n-swarm close --token <t>` (archives `.swarm/current/` into `.swarm/archive/`).
-6. **Human controls (interactive TTY):** `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, `d3n-swarm takeover`, and risky `d3n-swarm plan amend`.
-7. **Two-tier parallel execution:**
-   - **Intra-plan (Tier 1):** Parallel same-role workers pin `sessionId -> taskId` from `# Task Brief: <id>` (or `SWARM_TASK`) with hybrid fail-closed file + shell lane guards.
-   - **Multi-plan `spec.json` `group` (Tier 2):** `d3n-swarm spec worktree open|list|verify-merge|clean` manages isolated linked worktrees outside the repo, `spec status` aggregates live runs across all linked worktrees, and `verify-merge` checks 0 conflicts + 0 cross-plan overlaps (with optional `--apply` following committed `groups.<name>.merge`: `"manual"` default or `"auto"` on non-protected feature branches + post-merge integration verification).
+### 1. With Slash Commands / Skills
 
-## Repository Configuration (`.swarm/config.json`)
+Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequence:
 
-Optional per-repo configuration (edited only by the human; agents cannot edit `.swarm/config.json`):
+```text
+/brainstorm <describe your feature or architecture goal>
+/plan-intake <path/to/design.md>
+/agent-swarm <path/to/plan-dir>
+```
+
+The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, runs verification, invokes the reviewers, and writes handover notes and lessons before closing.
+
+### 2. Direct CLI Lifecycle (`d3n-swarm`)
+
+```bash
+# 1. Validate plan (checks schema, overlapping globs, DAG cycles, and Open Questions)
+d3n-swarm plan check <plan-dir>
+
+# 2. Start run (returns a one-time --token; stored hashed on disk)
+d3n-swarm start <plan-dir> --as <harness> --json
+
+# 3. Start a task, print its brief (includes contractNotes and done testFiles), and mark done
+d3n-swarm task start <task-id> --model <model> --token <token>
+d3n-swarm task brief <task-id>
+d3n-swarm task done <task-id> --token <token>
+
+# 4. Run the test command from .swarm/config.json and record run.verify
+d3n-swarm verify --token <token>
+
+# 5. Start independent reviews once all tasks are done
+d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --token <token>
+# If a review fails, reopen the task, fix it, re-verify, and re-review:
+# d3n-swarm task reopen <task-id> --reason "<reason>" --token <token>
+
+# 6. Close the run after writing handover.md and updating docs/LESSONS.md
+d3n-swarm close --token <token>
+```
+
+### 3. Parallel Multi-Plan Worktrees (`spec worktree`)
+
+For multi-plan specs that define parallel `groups` in `spec.json`:
+
+```bash
+# Create linked git worktrees outside the repo (default: ../.swarm-worktrees/...)
+d3n-swarm spec worktree open <spec-dir> --group <group>
+
+# Check live runs aggregated across all linked worktrees
+d3n-swarm spec status <spec-dir>
+
+# Dry-run merge conflict and cross-plan overlap checks (read-only)
+d3n-swarm spec worktree verify-merge <spec-dir> --group <group> --into <target-branch>
+
+# Merge sequentially and run integration tests (follows committed groups.<name>.merge)
+d3n-swarm spec worktree verify-merge <spec-dir> --group <group> --into <target-branch> --apply
+
+# Remove clean, closed worktrees
+d3n-swarm spec worktree clean <spec-dir> --group <group>
+```
+
+### 4. Human Controls (Interactive TTY)
+
+Run these directly from your terminal when you need to intervene in an active run:
+
+- `d3n-swarm pause` and `d3n-swarm resume [--as <harness>]`: pause a run to do side-work as the root orchestrator, then resume (`--as` is required when resuming an `ACTIVE` run).
+- `d3n-swarm takeover --as <harness>`: rotate the ownership token to another harness or session.
+- `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>`: apply plan changes (risky edits require TTY confirmation; `--reset-task` resets retry counters).
+- `d3n-swarm abort`: end and archive the active run.
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    P["1. Plan & Spec Check"] --> S["2. Start Run"]
+    S --> E["3. Execute Tasks (Tier 1 / Tier 2)"]
+    E --> V["4. Green Verify"]
+    V --> R["5. Independent Reviews"]
+    R -->|FAIL / INCONCLUSIVE| O["Reopen Task"]
+    O --> E
+    R -->|All PASS| C["6. Handover, Lessons & Close"]
+```
+
+- **Tier 1 (Intra-Plan Isolation):** Concurrent workers pin `sessionId -> taskId` from `# Task Brief: <id>` (or `SWARM_TASK`). File tools and shell writes are checked against the pinned task's globs. If two or more tasks of the same role run without a pinned `taskId`, hooks fail closed.
+- **Tier 2 (Inter-Plan Worktrees):** `spec worktree` puts parallel `spec.json` groups into separate linked worktrees outside the repo. `verify-merge --apply` reads `groups.<name>.merge` (`"manual"` TTY default, or `"auto"` on non-protected feature branches) from committed `spec.json` and always refuses protected branches (Law #5).
+
+<details>
+<summary><strong>CLI Reference (<code>d3n-swarm</code> &amp; Installer)</strong></summary>
+
+#### `d3n-swarm` Commands
+
+| Command | Description |
+| :--- | :--- |
+| `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
+| `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions |
+| `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
+| `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans |
+| `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees |
+| `d3n-swarm spec worktree open <spec-dir> --group <group> [--base <ref>] [--dir <path>]` | Create linked worktrees for a parallel `spec.json` group |
+| `d3n-swarm spec worktree list <spec-dir> [--group <group>]` | List worktrees, branches, run status, and dirty state for a spec |
+| `d3n-swarm spec worktree verify-merge <spec-dir> --group <group> [--into <branch>] [--apply]` | Check merge conflicts and cross-plan overlaps; optionally merge and run tests |
+| `d3n-swarm spec worktree clean <spec-dir> --group <group>\|--plan <id> [--delete-branches]` | Remove clean, closed worktrees (and optionally delete their branches) |
+| `d3n-swarm start <plan-dir> --as <harness> [--json]` | Create `.swarm/current/run.json` and return a one-time `--token` |
+| `d3n-swarm status [--json]` | Show active run state, `headMoved`, and `planChanged` |
+| `d3n-swarm task start <id> --model <model> [--effort <level>] --token <token>` | Mark a task `running` and check its dependency and retry gates |
+| `d3n-swarm task brief <id>` | Print the task brief with `contractNotes` and completed `testFiles` |
+| `d3n-swarm task done <id> --token <token>` | Lock `task.files` and unlock dependent tasks |
+| `d3n-swarm task fail <id> --exit <quota\|model-unavailable\|error> --token <token>` | Record a task failure (quota/model-unavailable and error exits use separate caps) |
+| `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`) |
+| `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
+| `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks |
+| `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run |
+| `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
+
+#### Installer Options (`npx github:d3nhatv0lam/agent-swarm`)
+
+| Flag | Description |
+| :--- | :--- |
+| `--local` / `-g, --global` | Install into `.agents/plugins/agent-swarm` or the global user plugin directory |
+| `--harness <csv\|all>` | Select harnesses: `agy`, `claude`, `codex`, `generic` (local only), or `all` |
+| `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |
+| `--project <dir>` | Target project directory for local install (default: current directory) |
+| `--clean-loose-skills` | Remove loose bundled skills under `.agents/skills/` before exporting |
+| `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore` |
+| `--run-tests` | Run source repository tests before promoting the bundle |
+| `--dry-run` / `--json` / `-y, --yes` | Preview without writing, output JSON, or run non-interactively |
+
+</details>
+
+---
+
+## Configuration & Model Routing
+
+Optional per-repository settings go in `.swarm/config.json`. Only humans may edit this file; hooks block agent writes to it.
 
 ```json
 {
@@ -71,15 +245,67 @@ Optional per-repo configuration (edited only by the human; agents cannot edit `.
 }
 ```
 
-- `publish.mode`: `"pr-only"` (default — protects `protectedBranches`, merges, publishes, and deploys by asking human when idle and denying during a run) or `"allow"` (idle publish passes). Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
+- `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. `"allow"` lets idle publish pass. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
+- `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` or `abort`.
+- Model routing lives in [`models.json`](models.json) (`weights.heavy|normal|light`, `reviewer`, `orchestrator`) and is resolved at dispatch time by `d3n-swarm task start` and `review start`.
 
-## Roles, Models & Skills
+---
 
-- **8 canonical roles** in `agents/*.md`: `orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `spec-reviewer`, `quality-reviewer`, `security-agent`, `ui-agent`.
-- **Model routing** lives in [`models.json`](models.json) (`weights.heavy|normal|light`, `reviewer`, `orchestrator`), dispatched dynamically by `d3n-swarm task start` / `review start`.
-- **Bundled skills** in `skills/*/SKILL.md`: `agent-swarm`, `plan-intake`, `brainstorm`, `nfr-audit`, `ui-audit`.
-- **Hooks (`PreToolUse`):** `scripts/hook-{agy,claude,codex}.mjs` backed by `scripts/lib/guard-v3.mjs`, `hook-rules.mjs`, and `publish.mjs`.
+## What's Inside
 
-## Upgrading from v2.x
+### Roles (`agents/*.md`)
 
-See [docs/MIGRATION-v3.md](docs/MIGRATION-v3.md) for breaking changes and removed files.
+| Role | Access | Responsibility |
+| :--- | :--- | :--- |
+| `orchestrator` | State & spec only | Plans, dispatches tasks and reviews, holds `--token` |
+| `code-agent` | Task globs | Implements production and UI code within its assigned lane |
+| `test-agent` | Test globs | Writes spec-first tests and checks acceptance criteria |
+| `docs-agent` | Doc globs (no shell) | Updates README, guides, and CHANGELOG against source |
+| `spec-reviewer` | Read-only | Audits diffs against plan acceptance criteria (`reviews/spec.md`) |
+| `quality-reviewer` | Read-only | Audits maintainability, edge cases, and test strength (`reviews/quality.md`) |
+| `security-agent` | Read-only | Traces untrusted inputs to sinks (`reviews/security.md`) |
+| `ui-agent` | Read-only | Checks layout, contrast, responsiveness, and console errors (`reviews/ui.md`) |
+
+### Bundled Skills (`skills/*/SKILL.md`)
+
+| Skill | Purpose |
+| :--- | :--- |
+| `brainstorm` | Decision-tree design interview, 6-dimension audit, ADRs, and `design.md` |
+| `plan-intake` | Turns designs into `contracts.md` and validated execution plans (`plan.json` + `plan.md`) |
+| `agent-swarm` | Runs a `READY` plan end-to-end through `d3n-swarm` |
+| `nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
+| `ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
+
+### Five Core Laws
+
+1. **Single Owner per Lane:** Edit only paths matching your active task globs. Mutating dependency installs are blocked during runs.
+2. **Strict Tool & Bundle Scope:** Enforce `readOnly` roles, `commandAllowlist`, and write protection on the bundle and host hook configs.
+3. **Verifiable Proof & Test Integrity:** Report verified outputs and file lines. Never delete, weaken, or skip existing test assertions.
+4. **No Commits During Run & Retry Cap:** Block history-rewriting and work-losing git commands during active runs, and stop when retry caps run out.
+5. **No Auto-Deploy (Human Gate):** Never push to protected branches, merge PRs, publish packages, or deploy without explicit human confirmation.
+
+---
+
+## Documentation & Architecture
+
+- [spec/SWARM_SPEC.md](spec/SWARM_SPEC.md): Run lifecycle, permissions, and parallel execution specification
+- [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md): Multi-harness hook wire formats and adapter exports
+- [spec/TOOL_POLICY.md](spec/TOOL_POLICY.md): Runtime guard rules and hook enforcement policy
+- [docs/LESSONS.md](docs/LESSONS.md): Cross-run engineering lessons
+- [CHANGELOG.md](CHANGELOG.md): Release history
+
+---
+
+## Development & Contributing
+
+```bash
+git clone https://github.com/d3nhatv0lam/agent-swarm.git
+cd agent-swarm
+npm test
+```
+
+Contributions are welcome, including community README translations under `docs/i18n/README.<lang>.md`. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, Conventional Commits, and test requirements.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).

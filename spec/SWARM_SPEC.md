@@ -1,4 +1,4 @@
-# Agent Swarm Specification (`SWARM_SPEC` v3.2)
+# Agent Swarm Specification (`SWARM_SPEC`)
 
 ## 1. Roles & Permissions
 
