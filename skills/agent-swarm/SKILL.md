@@ -3,7 +3,7 @@ name: agent-swarm
 description: Execute an enforced multi-agent swarm (/agent-swarm) from a READY plan directory using the d3n-swarm CLI, lane isolation, green verification, and independent reviews.
 ---
 
-# Agent Swarm (`agent-swarm` v3.2)
+# Agent Swarm (`agent-swarm`)
 
 Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` hooks active.
 

@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
-test("release metadata: package.json, plugin.json, CHANGELOG.md, and MIGRATION-v3.md are aligned at 3.2.0", () => {
+test("release metadata: package.json, plugin.json, README.md, and CHANGELOG.md are aligned at 0.1.0", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
   const plugin = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugin.json"), "utf8"));
-  assert.equal(pkg.version, "3.2.0");
+  assert.equal(pkg.version, "0.1.0");
   assert.equal(plugin.version, pkg.version);
 
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8").replace(/\r\n?/g, "\n");
@@ -17,8 +17,6 @@ test("release metadata: package.json, plugin.json, CHANGELOG.md, and MIGRATION-v
   assert.ok(m, "CHANGELOG.md must have a dated release heading directly under ## [Unreleased]");
   assert.equal(m[1], pkg.version);
 
-  const migration = fs.readFileSync(path.join(repoRoot, "docs", "MIGRATION-v3.md"), "utf8");
-  for (const item of ["fast-executor", "SHARED_MEMORY.md", "run-locked.mjs", "detect-presets.mjs", "--profile", "byok"]) {
-    assert.ok(migration.includes(item), `docs/MIGRATION-v3.md must mention removed item "${item}"`);
-  }
+  const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+  assert.ok(readme.includes(`version-${pkg.version}`), `README.md badge must match version ${pkg.version}`);
 });

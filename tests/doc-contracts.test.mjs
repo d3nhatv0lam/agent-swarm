@@ -157,7 +157,6 @@ test("TC-10: README.md documents v3 CLI, config.json, models.json, skills, and n
     ["config.json", /\.swarm\/config\.json/],
     ["models.json", /models\.json/],
     ["LESSONS.md", /LESSONS\.md/],
-    ["MIGRATION-v3.md", /MIGRATION-v3\.md/],
     ["claude", /claude/i],
     ["codex", /codex/i],
     ["agy", /agy|antigravity/i],
