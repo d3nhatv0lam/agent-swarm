@@ -5,7 +5,6 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
-[![Dependencies](https://img.shields.io/badge/dependencies-0-success.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 `agent-swarm` keeps run state in `.swarm/current/run.json` and enforces file lanes, test verification, independent reviews, and publish gates through the `d3n-swarm` CLI and `PreToolUse`/`PostToolUse` hooks.
@@ -14,7 +13,7 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 
 ## Highlights
 
-- Pure Node.js (`>= 22`) with zero runtime dependencies.
+- Pure Node.js (`>= 22`) runtime with zero dependencies for `d3n-swarm` CLI and hooks (interactive setup wizard uses `@clack/prompts`).
 - Sealed run state in `.swarm/current/run.json`, mutated only through tokenized `d3n-swarm` commands while hooks block direct edits to state, config, and bundle files.
 - Two-tier parallel execution: per-task file and shell lane isolation inside a single plan (Tier 1), and isolated linked git worktrees for parallel `spec.json` groups (Tier 2).
 - Four read-only reviewer roles (`spec`, `quality`, `security`, `ui`) that run after all tasks finish, prefer a different model from the builders, and bind verdicts to content fingerprints.
@@ -43,31 +42,48 @@ See [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md) for wire formats, role bind
 - Node.js `>= 22`
 - Git (in a repository with at least one commit)
 
-### Option 1: Let Your AI Agent Install It
+### Option 1: Install Globally via npm (Recommended — Linux, macOS, Windows)
 
-Paste this prompt into Antigravity, Claude Code, Codex CLI, or another coding agent inside your repository:
-
-```text
-Install agent-swarm from https://github.com/d3nhatv0lam/agent-swarm into this repository.
-1. Check that Node.js >= 22 and git are available.
-2. Run a non-interactive local install (auto-detects installed harnesses; pass --harness <agy|claude|codex|generic> if needed, or --global if I asked for a global install):
-   npx github:d3nhatv0lam/agent-swarm --local --shim-dir ~/.local/bin -y
-   (On Windows, omit --shim-dir or point it to a directory on PATH.)
-3. Verify the setup with `d3n-swarm --help` and `d3n-swarm status` (or `node .agents/plugins/agent-swarm/scripts/swarm.mjs status`).
-4. Report which harnesses, hooks, skills, and files were configured.
-```
-
-### Option 2: Manual CLI Install
+Installing globally lets npm register both `agent-swarm` (setup wizard) and `d3n-swarm` (orchestrator CLI) on `PATH` automatically across all platforms:
 
 ```bash
-# Interactive setup wizard (auto-detects installed harnesses)
-npx github:d3nhatv0lam/agent-swarm
+npm install -g @d3nhatv0lam/agent-swarm
+agent-swarm
+```
+
+To upgrade later (quick 1-step sync using your saved config):
+
+```bash
+npm install -g @d3nhatv0lam/agent-swarm@latest && agent-swarm --update
+# Or pin a specific version:
+npm install -g @d3nhatv0lam/agent-swarm@0.1.0
+```
+
+### Option 2: Run Once via `npx` or Let Your AI Agent Install It
+
+```bash
+# Interactive setup wizard (auto-detects harnesses and offers a d3n-swarm CLI shim if not on PATH)
+npx @d3nhatv0lam/agent-swarm
 
 # Non-interactive local install with a CLI shim
-npx github:d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/bin -y
+npx @d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/bin -y
 
 # Global install (agy, claude, codex)
-npx github:d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
+npx @d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
+```
+
+> **Installing directly from GitHub (pre-publish / bleeding edge):** Pass `--allow-git=all` on newer npm versions (`npm install -g --allow-git=all github:d3nhatv0lam/agent-swarm` or `npx --allow-git=all github:d3nhatv0lam/agent-swarm`), or clone locally and run `npm install && npm install -g .`.
+
+Or paste this prompt into Antigravity, Claude Code, Codex CLI, or another coding agent inside your repository:
+
+```text
+Install @d3nhatv0lam/agent-swarm into this repository.
+1. Check that Node.js >= 22 and git are available.
+2. Run a non-interactive local install (auto-detects installed harnesses; pass --harness <agy|claude|codex|generic> if needed, or --global if I asked for a global install):
+   npx @d3nhatv0lam/agent-swarm --local --shim-dir ~/.local/bin -y
+   (On Windows, omit --shim-dir or point it to a directory on PATH such as %APPDATA%\npm.)
+3. Verify the setup with `d3n-swarm --help` and `d3n-swarm status` (or `node .agents/plugins/agent-swarm/scripts/swarm.mjs status`).
+4. Report which harnesses, hooks, skills, and files were configured.
 ```
 
 Check that the CLI works:
@@ -197,10 +213,11 @@ flowchart LR
 | `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run |
 | `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
 
-#### Installer Options (`npx github:d3nhatv0lam/agent-swarm`)
+#### Installer Options (`agent-swarm` / `npx @d3nhatv0lam/agent-swarm`)
 
 | Flag | Description |
 | :--- | :--- |
+| `--update` | Re-apply the existing saved installation from `.installed-meta.json` (1-step upgrade) |
 | `--local` / `-g, --global` | Install into `.agents/plugins/agent-swarm` or the global user plugin directory |
 | `--harness <csv\|all>` | Select harnesses: `agy`, `claude`, `codex`, `generic` (local only), or `all` |
 | `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |
@@ -301,6 +318,7 @@ Optional per-repository settings go in `.swarm/config.json`. Only humans may edi
 ```bash
 git clone https://github.com/d3nhatv0lam/agent-swarm.git
 cd agent-swarm
+npm install
 npm test
 ```
 

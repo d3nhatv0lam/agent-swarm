@@ -9,6 +9,7 @@ import { pause as runPause, resume as runResume, takeover as runTakeover } from 
 import { run as runStart } from "./lib/cmd/start.mjs";
 import { run as runStatus } from "./lib/cmd/status.mjs";
 import { createDefaultIo } from "./lib/human.mjs";
+import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 
 const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -398,6 +399,10 @@ async function main(argv = process.argv.slice(2)) {
       process.stdout.write(`${JSON.stringify({ ok: true, name: "agent-swarm", version })}\n`);
     } else {
       process.stdout.write(`${version}\n`);
+      const update = await checkForUpdate({ currentVersion: version });
+      if (update) {
+        process.stderr.write(`\n${formatUpdateNotice(update)}\n`);
+      }
     }
     process.exitCode = 0;
     return;

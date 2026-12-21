@@ -1,14 +1,17 @@
 {
-  "name": "agent-swarm",
+  "name": "@d3nhatv0lam/agent-swarm",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "bin": {
-    "agent-swarm": "./scripts/install.mjs"
+    "agent-swarm": "./scripts/install.mjs",
+    "d3n-swarm": "./scripts/swarm.mjs"
   },
   "files": [
     "plugin.json",
@@ -28,5 +31,8 @@
   },
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0"
   }
 }

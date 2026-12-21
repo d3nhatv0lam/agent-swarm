@@ -9,10 +9,15 @@ import { fileURLToPath } from "node:url";
 import {
   BUNDLE_SOURCE_ROOT,
   cleanLooseSkills,
+  defaultShimDir,
+  detectExistingInstall,
   detectInstalledHarnesses,
   ensureGitignoreSwarmEntry,
+  expandHomePath,
+  findCommandOnPath,
   GLOBAL_HARNESSES,
   installBundle,
+  isDirOnPath,
   LOCAL_HARNESSES,
   LOOSE_SKILL_NAMES,
   parseHarnessList,
@@ -838,8 +843,11 @@ test("TC-08: parseHarnessList, CLI flag validation (exit 1), --help (exit 0), an
 
 test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.md upgrade bridge invariants", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  assert.equal(pkg.name, "@d3nhatv0lam/agent-swarm");
   assert.equal(pkg.bin?.["agent-swarm"], "./scripts/install.mjs");
-  assert.equal(pkg.private, true);
+  assert.equal(pkg.bin?.["d3n-swarm"], "./scripts/swarm.mjs");
+  assert.notEqual(pkg.private, true);
+  assert.equal(pkg.publishConfig?.access, "public");
   const expectedFiles = [...BUNDLE_ITEMS, "README.md", "CHANGELOG.md"].sort();
   assert.equal(Array.isArray(pkg.files), true);
   assert.deepEqual([...pkg.files].sort(), expectedFiles);
@@ -848,7 +856,7 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.m
 
   for (const rel of ["skills/agent-swarm/SKILL.md", "skills/plan-intake/SKILL.md"]) {
     const raw = fs.readFileSync(path.join(repoRoot, rel), "utf8");
-    assert.match(raw, /npx github:d3nhatv0lam\/agent-swarm/, `${rel} must document npx github:d3nhatv0lam/agent-swarm`);
+    assert.match(raw, /npx @d3nhatv0lam\/agent-swarm/, `${rel} must document npx @d3nhatv0lam/agent-swarm`);
     assert.match(raw, /--harness <current-harness> --clean-loose-skills -y/, `${rel} must document loose-skill upgrade flags`);
     assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${rel} must contain zero banned model names`);
   }
@@ -941,4 +949,252 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
     fs.readFileSync(path.join(cleanProj, ".agents", "skills", "custom-helper", "SKILL.md"), "utf8"),
     "---\nname: custom-helper\n---\nkeep sibling\n"
   );
+});
+
+test("TC-11: expandHomePath, isDirOnPath, tilde --shim-dir expansion, PATH hint, and @clack/prompts wizard CLI shim selection", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const homeDir = realTempDir(t, "swarm-tc11-home-");
+  const projDir = realTempDir(t, "swarm-tc11-proj-");
+  fs.mkdirSync(path.join(projDir, ".claude"), { recursive: true });
+
+  // 1) expandHomePath expands ~ and ~/... relative to homeDir, not cwd
+  assert.equal(expandHomePath("~", homeDir, projDir), homeDir);
+  assert.equal(expandHomePath("~/.local/bin", homeDir, projDir), path.join(homeDir, ".local", "bin"));
+  assert.equal(expandHomePath("~\\.local\\bin", homeDir, projDir), path.join(homeDir, ".local", "bin"));
+  assert.equal(expandHomePath("rel/bin", homeDir, projDir), path.join(projDir, "rel", "bin"));
+
+  // 2) isDirOnPath checks POSIX and Windows PATH lists accurately
+  const localBin = defaultShimDir(homeDir);
+  assert.equal(isDirOnPath(localBin, { envPath: `/usr/bin:${localBin}`, platform: "linux", homeDir }), true);
+  assert.equal(isDirOnPath(localBin, { envPath: "/usr/bin:~/.local/bin", platform: "linux", homeDir }), true);
+  assert.equal(isDirOnPath(localBin, { envPath: "/usr/bin:/bin", platform: "linux", homeDir }), false);
+  assert.equal(isDirOnPath(localBin, { envPath: `C:\\Windows\\System32;"${localBin}"`, platform: "win32", homeDir }), true);
+
+  // 3) CLI --shim-dir "~/.local/bin" (unexpanded tilde) installs into <homeDir>/.local/bin and prints PATH hint when missing
+  const tildeRes = await captureInstallCli(
+    ["--local", "--harness", "claude", "--shim-dir", "~/.local/bin", "-y", "--source", srcRepo, "--project", projDir],
+    { homeDir, cwd: projDir, envPath: "/usr/bin:/bin", platform: "linux" }
+  );
+  assert.equal(tildeRes.status, 0, tildeRes.stderr);
+  const expectedShim = path.join(homeDir, ".local", "bin", process.platform === "win32" ? "d3n-swarm.cmd" : "d3n-swarm");
+  assert.equal(fs.existsSync(expectedShim), true, "tilde --shim-dir must write into homeDir/.local/bin");
+  assert.equal(fs.existsSync(path.join(projDir, "~")), false, "must not create literal ~ folder inside cwd");
+  assert.match(tildeRes.stdout, /not on PATH/i);
+  assert.match(tildeRes.stdout, /export PATH=/);
+
+  // When shim dir IS already on PATH, no PATH warning is emitted
+  const onPathRes = await captureInstallCli(
+    ["--local", "--harness", "claude", "--shim-dir", "~/.local/bin", "-y", "--source", srcRepo, "--project", projDir],
+    { homeDir, cwd: projDir, envPath: `/usr/bin:${localBin}`, platform: "linux" }
+  );
+  assert.equal(onPathRes.status, 0, onPathRes.stderr);
+  assert.doesNotMatch(onPathRes.stdout, /not on PATH/i);
+
+  // 4) Interactive @clack/prompts wizard selects default CLI shim and writes d3n-swarm
+  const wizHome = realTempDir(t, "swarm-tc11-wizhome-");
+  const wizProj = realTempDir(t, "swarm-tc11-wizproj-");
+  fs.mkdirSync(path.join(wizProj, ".claude"), { recursive: true });
+
+  const makeDriver = (keys) => {
+    const stdin = new PassThrough();
+    stdin.isTTY = true;
+    stdin.isRaw = false;
+    stdin.setRawMode = () => stdin;
+    let i = 0;
+    const pump = () => {
+      if (i < keys.length) {
+        stdin.push(keys[i++]);
+        setTimeout(pump, 15);
+      }
+    };
+    setTimeout(pump, 25);
+    return stdin;
+  };
+
+  // Keys: Enter (scope: local), Enter (harnesses: detected claude), Enter (shim: default ~/.local/bin), Enter (confirm: yes)
+  let wizOut = "";
+  const wizRes = await runInteractiveWizard(
+    { target: "local", harnesses: ["claude"], cleanLoose: false },
+    {
+      stdin: makeDriver(["\r", "\r", "\r", "\r"]),
+      stdout: { write: (s) => { wizOut += String(s); } },
+      projectRoot: wizProj,
+      homeDir: wizHome,
+      envPath: "/usr/bin",
+      platform: "linux"
+    }
+  );
+  assert.equal(wizRes.aborted, false, `wizard aborted unexpectedly:\n${wizOut}`);
+  assert.equal(wizRes.target, "local");
+  assert.deepEqual(wizRes.harnesses, ["claude"]);
+  assert.equal(wizRes.shimDir, path.join(wizHome, ".local", "bin"));
+  assert.match(wizOut, /agent-swarm Setup/);
+  assert.match(wizOut, /Install Summary/);
+
+  // 5) Interactive @clack/prompts wizard choosing "Skip CLI shim" (Down, Down, Enter) returns shimDir: null
+  let skipOut = "";
+  const skipRes = await runInteractiveWizard(
+    { target: "local", harnesses: ["claude"], cleanLoose: false },
+    {
+      stdin: makeDriver(["\r", "\r", "\x1b[B", "\x1b[B", "\r", "\r"]),
+      stdout: { write: (s) => { skipOut += String(s); } },
+      projectRoot: wizProj,
+      homeDir: wizHome,
+      envPath: "/usr/bin",
+      platform: "linux"
+    }
+  );
+  assert.equal(skipRes.aborted, false, `skip wizard aborted unexpectedly:\n${skipOut}`);
+  assert.equal(skipRes.shimDir, null);
+});
+
+test("TC-12: Smart CLI PATH detection, Windows %APPDATA%\\npm default, Local-from-$HOME prompt, Quick Update wizard, and --update CLI", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const homeDir = realTempDir(t, "swarm-tc12-home-");
+  const projDir = realTempDir(t, "swarm-tc12-proj-");
+  fs.mkdirSync(path.join(projDir, ".claude"), { recursive: true });
+
+  const makeDriver = (keys) => {
+    const stdin = new PassThrough();
+    stdin.isTTY = true;
+    stdin.isRaw = false;
+    stdin.setRawMode = () => stdin;
+    let i = 0;
+    const pump = () => {
+      if (i < keys.length) {
+        stdin.push(keys[i++]);
+        setTimeout(pump, 15);
+      }
+    };
+    setTimeout(pump, 25);
+    return stdin;
+  };
+
+  // 1) findCommandOnPath detects POSIX d3n-swarm and Windows d3n-swarm.cmd
+  const fakeBin = realTempDir(t, "swarm-tc12-bin-");
+  fs.writeFileSync(path.join(fakeBin, "d3n-swarm"), "#!/bin/sh\n", "utf8");
+  fs.writeFileSync(path.join(fakeBin, "d3n-swarm.cmd"), "@echo off\r\n", "utf8");
+  assert.equal(
+    findCommandOnPath("d3n-swarm", { envPath: `/nonexistent:${fakeBin}`, platform: "linux", homeDir }),
+    path.join(fakeBin, "d3n-swarm")
+  );
+  assert.equal(
+    findCommandOnPath("d3n-swarm", { envPath: `${fakeBin};C:\\Windows`, platform: "win32", homeDir }),
+    path.join(fakeBin, "d3n-swarm.cmd")
+  );
+  assert.equal(findCommandOnPath("d3n-swarm", { envPath: "/nonexistent", platform: "linux", homeDir }), null);
+
+  // 2) defaultShimDir prefers %APPDATA%/npm on Windows when already on PATH
+  const fakeAppData = realTempDir(t, "swarm-tc12-appdata-");
+  const winNpmBin = path.join(fakeAppData, "npm");
+  assert.equal(
+    defaultShimDir(homeDir, {
+      platform: "win32",
+      env: { APPDATA: fakeAppData, PATH: `C:\\Windows;${winNpmBin}` }
+    }),
+    winNpmBin
+  );
+  assert.equal(
+    defaultShimDir(homeDir, {
+      platform: "win32",
+      env: { APPDATA: fakeAppData, PATH: "C:\\Windows" }
+    }),
+    path.join(homeDir, ".local", "bin")
+  );
+
+  // 3) When d3n-swarm is already on PATH, wizard defaults CLI shim to Skip + shows update notice if available
+  let onPathOut = "";
+  const onPathWiz = await runInteractiveWizard(
+    { target: "local", harnesses: ["claude"], cleanLoose: false },
+    {
+      stdin: makeDriver(["\r", "\r", "\r", "\r"]),
+      stdout: { write: (s) => { onPathOut += String(s); } },
+      projectRoot: projDir,
+      homeDir,
+      sourceRoot: srcRepo,
+      envPath: fakeBin,
+      platform: "linux",
+      checkUpdateImpl: async () => ({ current: "0.1.0", latest: "0.2.0" })
+    }
+  );
+  assert.equal(onPathWiz.aborted, false, onPathOut);
+  assert.equal(onPathWiz.shimDir, null, "shim must default to Skip when d3n-swarm is already on PATH");
+  assert.match(onPathOut, /Update available: 0\.1\.0 → 0\.2\.0/);
+  assert.match(onPathOut, /already available on PATH/);
+
+  // 4) Running wizard in $HOME allows picking Local project (Up, Enter) and typing target project directory
+  const subProj = realTempDir(t, "swarm-tc12-subproj-");
+  fs.mkdirSync(path.join(subProj, ".claude"), { recursive: true });
+  let fromHomeOut = "";
+  const fromHomeWiz = await runInteractiveWizard(
+    {},
+    {
+      stdin: makeDriver(["\x1b[A", "\r", subProj, "\r", "\r", "\r", "\r"]),
+      stdout: { write: (s) => { fromHomeOut += String(s); } },
+      projectRoot: homeDir,
+      homeDir,
+      sourceRoot: srcRepo,
+      envPath: fakeBin,
+      platform: "linux",
+      checkUpdateImpl: async () => null
+    }
+  );
+  assert.equal(fromHomeWiz.aborted, false, fromHomeOut);
+  assert.equal(fromHomeWiz.target, "local");
+  assert.equal(fromHomeWiz.projectRoot, subProj);
+  assert.deepEqual(fromHomeWiz.harnesses, ["claude"]);
+
+  // 5) --update fails cleanly with exit 1 when nothing is installed yet
+  const noExistingRes = await captureInstallCli(["--update", "--source", srcRepo, "--project", projDir], {
+    homeDir,
+    cwd: projDir,
+    isTTY: false
+  });
+  assert.equal(noExistingRes.status, 1);
+  assert.match(noExistingRes.stderr, /No existing agent-swarm installation found/i);
+
+  // 6) Install once, then verify detectExistingInstall + Quick Update (1 Enter!) + --update CLI flag
+  const firstInstall = await captureInstallCli(
+    ["--local", "--harness", "claude,codex", "-y", "--source", srcRepo, "--project", projDir],
+    { homeDir, cwd: projDir, isTTY: false }
+  );
+  assert.equal(firstInstall.status, 0, firstInstall.stderr);
+
+  const detectedExisting = detectExistingInstall({ projectRoot: projDir, homeDir });
+  assert.ok(detectedExisting);
+  assert.equal(detectedExisting.target, "local");
+  assert.deepEqual(detectedExisting.harnesses, ["claude", "codex"]);
+
+  // Quick update takes just 1 Enter keystroke!
+  let quickOut = "";
+  const quickRes = await runInteractiveWizard(
+    {},
+    {
+      stdin: makeDriver(["\r"]),
+      stdout: { write: (s) => { quickOut += String(s); } },
+      projectRoot: projDir,
+      homeDir,
+      sourceRoot: srcRepo,
+      envPath: fakeBin,
+      platform: "linux",
+      checkUpdateImpl: async () => null
+    }
+  );
+  assert.equal(quickRes.aborted, false, quickOut);
+  assert.equal(quickRes.quickUpdate, true);
+  assert.equal(quickRes.target, "local");
+  assert.deepEqual(quickRes.harnesses, ["claude", "codex"]);
+  assert.match(quickOut, /Quick update/);
+
+  // Non-interactive --update re-applies saved target & harnesses
+  const cliUpdate = await captureInstallCli(["--update", "--source", srcRepo, "--project", projDir, "--json"], {
+    homeDir,
+    cwd: projDir,
+    isTTY: false
+  });
+  assert.equal(cliUpdate.status, 0, cliUpdate.stderr);
+  const cliUpdateJson = JSON.parse(cliUpdate.stdout);
+  assert.equal(cliUpdateJson.ok, true);
+  assert.equal(cliUpdateJson.target, "local");
+  assert.deepEqual(cliUpdateJson.harnesses, ["claude", "codex"]);
 });
