@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
-test("release metadata: package.json, plugin.json, CHANGELOG.md, and MIGRATION-v3.md are aligned at 3.0.0", () => {
+test("release metadata: package.json, plugin.json, CHANGELOG.md, and MIGRATION-v3.md are aligned at 3.1.0", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
   const plugin = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugin.json"), "utf8"));
-  assert.equal(pkg.version, "3.0.0");
+  assert.equal(pkg.version, "3.1.0");
   assert.equal(plugin.version, pkg.version);
 
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8").replace(/\r\n?/g, "\n");

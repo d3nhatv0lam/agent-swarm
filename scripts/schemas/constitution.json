@@ -1,6 +1,6 @@
 {
   "schema": "d3n-swarm/constitution@1",
-  "note": "Coded rules only. Each rule prevents one failure class, has one error code, an enforcement point and a test. Judgment checks (test intent, code quality, docs accuracy) live in reviewer prompts, not here. Exported into the AGENTS.md/CLAUDE.md managed block in P6.",
+  "note": "Coded rules only. Each rule prevents one failure class, has one error code, an enforcement point and a test. Judgment checks (test intent, code quality, docs accuracy) live in reviewer prompts, not here.",
   "classes": {
     "FG": "false green",
     "IRR": "irreversible action",
@@ -14,32 +14,10 @@
       "class": "FG",
       "code": "E_NO_EVIDENCE",
       "enforce": [
-        "cli:task done",
         "cli:close"
       ],
       "plan": "P4",
-      "rule": "A task is done only when the CLI's own last `verify` run is green at the current contentFp; worker claims never count."
-    },
-    {
-      "id": "R-002",
-      "class": "FG",
-      "code": "E_VACUOUS_TEST",
-      "enforce": [
-        "cli:verify --red"
-      ],
-      "plan": "P4",
-      "rule": "A plan's new tests must fail on the base commit; a test that already passes there is rejected."
-    },
-    {
-      "id": "R-003",
-      "class": "FG",
-      "code": "E_AC_UNTESTED",
-      "enforce": [
-        "cli:verify --red",
-        "cli:close"
-      ],
-      "plan": "P4",
-      "rule": "Every AC id of the plan is referenced (word-bounded `AC-n`) inside a test file added or modified since base."
+      "rule": "Close requires the CLI's own last `verify` run to be green at the current contentFp; worker claims never count."
     },
     {
       "id": "R-004",
@@ -73,24 +51,15 @@
       "rule": "An amendment that changes acs, invariants, reviews, verify, models or a referenced contract file's hash needs a human TTY confirmation."
     },
     {
-      "id": "R-007",
-      "class": "FG",
-      "code": "E_RED_REQUIRED",
-      "enforce": [
-        "cli:task start"
-      ],
-      "plan": "P4",
-      "rule": "Builder tasks start only after a passing `verify --red`."
-    },
-    {
       "id": "R-008",
       "class": "FG",
       "code": "E_TASKS_OPEN",
       "enforce": [
+        "cli:review start",
         "cli:close"
       ],
       "plan": "P2",
-      "rule": "Close requires every task of the plan to be done."
+      "rule": "Starting reviews and closing require every task of the plan to be done."
     },
     {
       "id": "R-009",
@@ -110,7 +79,7 @@
         "hook:shell"
       ],
       "plan": "P1",
-      "rule": "No push, merge, release, publish, deploy or mutating package install while a run exists. When idle, an agent publish command also needs `AGENT_SWARM_ALLOW_PUBLISH=1` in the hook's own environment, further limited by `config.publish` (ADR-0018): `pr-only` (default when the repo has a remote) denies pushes to `protectedBranches` or to an undeterminable target and every `gh pr merge`; `allow` (default without a remote) applies the opt-in alone. Binds agent tool calls only; a human terminal is unaffected."
+      "rule": "No push, merge, release, publish, deploy or mutating package install while a run exists. When idle, an agent publish command requires `AGENT_SWARM_ALLOW_PUBLISH=1`, `config.publish.mode = \"allow\"`, or interactive human confirmation (`pr-only` default protects `protectedBranches`, undeterminable push targets, merges, publishes, and deploys). Binds agent tool calls only; a human terminal is unaffected."
     },
     {
       "id": "R-011",
@@ -201,7 +170,7 @@
         "cli:review start"
       ],
       "plan": "P2",
-      "rule": "A reviewer's model differs from every builder model recorded for the plan."
+      "rule": "A reviewer's model must differ from builder models whenever an unused reviewer model for the owner harness remains; if the harness pool is exhausted, `review start` degrades to a non-blocking warning."
     },
     {
       "id": "R-025",
@@ -297,7 +266,7 @@
         "cli:task *"
       ],
       "plan": "P2",
-      "rule": "Task commands only perform the transitions of the task state machine; a running task listed by resume may be re-started without counting an attempt."
+      "rule": "Task commands only perform valid task state-machine transitions (`pending|failed -> running -> done|failed|blocked`, `done -> pending` via `reopen`, `blocked -> pending` via `plan amend --reset-task`); a running task listed by resume may be re-started without counting an attempt."
     },
     {
       "id": "R-040",

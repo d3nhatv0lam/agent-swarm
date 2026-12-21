@@ -1,10 +1,10 @@
-# Handover: <task-id> / <plan-id> (<pause | close>)
+# Handover: <spec-id> / <plan-id>
 
-> Written by Orchestrator before a context-window pause (`.swarm/handovers/<plan-id>-pause.md`) or at a plan boundary after `Status: CLOSED` (`docs/tasks/<task-id>/handovers/<plan-id>-close.md`).
+> Written by the Orchestrator as a draft at `docs/specs/<spec-id>/plans/<plan-id>/handover.md` before `d3n-swarm close` (which prepends `Outcome: closed`, `Run:`, and `Base:`). Update `docs/LESSONS.md` or include a `Lessons: none — <reason>` line.
 
 ## Summary
 
-- **Task-Id:** `<task-id>` | None
+- **Spec-Id:** `<spec-id>` | None
 - **Plan-Id:** `<plan-id>` | None
 - **Branch / Commit:** `<branch>` @ `<sha>`
 - **Status:** <Concise summary of current state and outcome>

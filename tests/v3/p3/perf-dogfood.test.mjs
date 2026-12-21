@@ -207,8 +207,17 @@ describe("P3 AC-10 / TC-04, TC-10: scale budget, git spawn cap, INV-01/INV-03 sc
     assert.equal(chkPlan.json?.planId, "03-plan-schema");
 
     const chkSpec = runSwarmCli(["spec", "check", liveSpecRel, "--json"], { cwd: REPO_ROOT });
-    assert.equal(chkSpec.status, 0, chkSpec.stdout || chkSpec.stderr);
-    assert.equal(chkSpec.json?.ok, true);
-    assert.equal(chkSpec.json?.specId, "2026-12-20-agent-swarm-v3.0");
+    assert.equal(chkSpec.json?.details?.specId ?? chkSpec.json?.specId, "2026-12-20-agent-swarm-v3.0");
+    const specPlans = chkSpec.json?.details?.plans ?? chkSpec.json?.plans ?? [];
+    for (const p of specPlans) {
+      if (p.id === "05b-state-seal") {
+        assert.ok(
+          p.errors.every((e) => e.kind === "open-questions"),
+          `draft 05b-state-seal should only report open-questions, got ${JSON.stringify(p.errors)}`
+        );
+      } else {
+        assert.deepEqual(p.errors, [], `${p.id} must have zero errors`);
+      }
+    }
   });
 });

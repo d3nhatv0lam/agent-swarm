@@ -14,13 +14,14 @@ import {
   planDirAbs,
   readJsonCapped
 } from "./common.mjs";
-import { diffGate, resolveContractPaths, snapshotPlan } from "./guards.mjs";
-import { checkGreen, planAcIds, readCapped, splitTestFiles, unreferencedAcs } from "../evidence.mjs";
+import { diffGate, resolveContractPaths } from "./guards.mjs";
+import { checkGreen } from "../evidence.mjs";
 import { contentFp, head, planFp } from "../git.mjs";
 import { matchesAny, toPosix } from "../glob.mjs";
 import { specDirOf } from "../perm.mjs";
-import { lessonsFailure, loadTestGlobs } from "../plancheck.mjs";
+import { lessonsFailure } from "../plancheck.mjs";
 import { archiveRun, readRun, resolveRun } from "../run.mjs";
+import { readConfig } from "../schema.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -125,7 +126,8 @@ export async function run(args = [], ctx = {}) {
     }
 
     // 7. E_REVIEW_INVALID
-    const config = readJsonCapped(fsImpl, paths.configFile);
+    const cfgRes = readConfig(paths, { bundleRoot, fs: fsImpl });
+    const config = cfgRes.status === "ok" ? cfgRes.config : null;
     const specRel = toPosix(specDirOf(runObj)).replace(/^\.\//, "").replace(/\/+$/, "");
     const nonSpecChanged = changed.filter(
       (p) => !(specRel && specRel !== "." && (p === specRel || p.startsWith(`${specRel}/`)))
@@ -182,22 +184,7 @@ export async function run(args = [], ctx = {}) {
       });
     }
 
-    // 9. E_AC_UNTESTED
-    const acIds = planAcIds(snapshotPlan(snapshot));
-    const testGlobs = loadTestGlobs(paths, { fs: fsImpl });
-    const { runnable } = splitTestFiles(nonSpecChanged, testGlobs, (rel) =>
-      fsImpl.existsSync(path.join(paths.repoRoot, rel))
-    );
-    const missingAcs = unreferencedAcs(acIds, runnable, (rel) => readCapped(paths.repoRoot, rel));
-    if (missingAcs.length > 0) {
-      failures.push({
-        code: "E_AC_UNTESTED",
-        rule: RULE_OF.E_AC_UNTESTED,
-        missing: missingAcs
-      });
-    }
-
-    // 10. E_NO_LESSONS (R-009, always last)
+    // 9. E_NO_LESSONS (R-009, always last)
     const handoverPath = path.join(absPlanDir, "handover.md");
     const handoverRel = path.relative(paths.repoRoot, handoverPath).split(path.sep).join("/");
     const handoverHeader = `Outcome: closed\nRun: ${runObj.runId}\nBase: ${runObj.base}\n\n`;

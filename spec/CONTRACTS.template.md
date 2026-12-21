@@ -1,6 +1,6 @@
-# Frozen Contracts & Invariant Registry — <task-title>
+# Frozen Contracts & Invariant Registry — <spec-title>
 
-> Required when a task folder has `>= 2` plans. A plan may change an entry here only via the Decision-Change (`[pivot]`) protocol: impact brief → conflict check → `Supersedes:` note + re-run `check-plan.mjs`.
+> Required when a spec folder has `>= 2` plans. A mid-run change to any contract or invariant here requires human-confirmed `d3n-swarm plan amend` and `d3n-swarm plan check <planDir>`.
 
 ## Invariants
 

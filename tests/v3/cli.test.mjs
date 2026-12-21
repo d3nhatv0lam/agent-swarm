@@ -676,7 +676,7 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.json.code, "E_NOT_OWNER");
       assert.deepEqual(
         res.json.details.failures.map((f) => f.code),
-        ["E_NOT_OWNER", "E_PAUSED", "E_TASKS_OPEN", "E_HEAD_MOVED", "E_PLAN_CHANGED", "E_OUT_OF_SCOPE", "E_REVIEW_INVALID", "E_REVIEW_INVALID", "E_NO_EVIDENCE", "E_AC_UNTESTED", "E_NO_LESSONS"]
+        ["E_NOT_OWNER", "E_PAUSED", "E_TASKS_OPEN", "E_HEAD_MOVED", "E_PLAN_CHANGED", "E_OUT_OF_SCOPE", "E_REVIEW_INVALID", "E_REVIEW_INVALID", "E_NO_EVIDENCE", "E_NO_LESSONS"]
       );
       for (const f of res.json.details.failures) {
         assert.ok(f.rule, `failure ${f.code} must carry rule id`);

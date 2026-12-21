@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 import { globsIntersect, matchesGlob, toPosix } from "./glob.mjs";
-import { loadSchemas, validate } from "./schema.mjs";
+import { loadSchemas, readConfig, validate } from "./schema.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const MAX_GLOB_LENGTH = 256;
@@ -19,7 +19,8 @@ const ERROR_KIND_ORDER = [
   "overlap",
   "test-glob",
   "contract",
-  "glob-too-long"
+  "glob-too-long",
+  "open-questions"
 ];
 
 const KIND_RANK = new Map(ERROR_KIND_ORDER.map((k, i) => [k, i]));
@@ -82,6 +83,8 @@ function errorKeyTuple(err) {
       return [err.path ?? "", err.message ?? ""];
     case "glob-too-long":
       return [err.task ?? "", err.glob ?? ""];
+    case "open-questions":
+      return [err.message ?? ""];
     default:
       return [String(err.kind ?? "")];
   }
@@ -220,38 +223,11 @@ function witnessCycle(comp, adj) {
 }
 
 export function loadTestGlobs(paths, { schemas, fs: fsOverride } = {}) {
-  const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
-  const configFile = paths?.configFile;
-  if (!configFile) {
+  const res = readConfig(paths, { schemas: schemas ?? getDefaultSchemas(), fs: fsOverride });
+  if (res.status === "missing") {
     return [...DEFAULT_TEST_GLOBS];
   }
-
-  const read = readRegularCapped(fsImpl, configFile);
-  if (read.status === "missing") {
-    return [...DEFAULT_TEST_GLOBS];
-  }
-  if (read.status === "invalid") {
-    fail(
-      "E_PLAN_INVALID",
-      { errors: [{ kind: "schema", file: "config.json", path: "$", message: read.message }] },
-      `Invalid config.json: ${read.message}`
-    );
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(read.text);
-  } catch {
-    fail(
-      "E_PLAN_INVALID",
-      { errors: [{ kind: "schema", file: "config.json", path: "$", message: "config.json is not valid JSON" }] },
-      "config.json is not valid JSON"
-    );
-  }
-
-  const activeSchemas = schemas ?? getDefaultSchemas();
-  const res = validate(activeSchemas["config.schema.json"], parsed, { schemas: activeSchemas });
-  if (!res.ok) {
+  if (res.status === "invalid") {
     const errors = res.errors.map((e) => ({
       kind: "schema",
       file: "config.json",
@@ -260,8 +236,7 @@ export function loadTestGlobs(paths, { schemas, fs: fsOverride } = {}) {
     }));
     fail("E_PLAN_INVALID", { errors }, "config.json failed schema validation");
   }
-
-  return Array.isArray(parsed.testGlobs) ? [...parsed.testGlobs] : [...DEFAULT_TEST_GLOBS];
+  return Array.isArray(res.config.testGlobs) ? [...res.config.testGlobs] : [...DEFAULT_TEST_GLOBS];
 }
 
 export function isTestShaped(glob, testGlobs = DEFAULT_TEST_GLOBS) {
@@ -321,7 +296,7 @@ export function lessonsFailure(handoverText, changedPaths = []) {
     return null;
   }
 
-  const hasNoneLine = lines.some((line) => /^Lessons: none — \S.*$/.test(line));
+  const hasNoneLine = lines.some((line) => /^Lessons:\s*none\s*(?:—|–|--|-|:)\s*\S.*$/i.test(line));
   if (!hasNoneLine) {
     return "NO_LESSONS_CHANGE";
   }
@@ -358,6 +333,30 @@ function checkPlanInternal(planDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, f
     errors.push({ kind: "missing", file: "plan.md" });
   } else if (planMdRead.status === "invalid") {
     errors.push({ kind: "schema", file: "plan.md", path: "$", message: planMdRead.message });
+  } else {
+    if (planMdRead.text.includes("[NEEDS CLARIFICATION]")) {
+      errors.push({
+        kind: "open-questions",
+        message: "plan.md contains unresolved [NEEDS CLARIFICATION] marker"
+      });
+    }
+    const mdLines = planMdRead.text.replace(/\r\n?/g, "\n").split("\n");
+    const oqIdx = mdLines.findIndex((line) => /^##\s+Open Questions\s*$/i.test(line.trim()));
+    if (oqIdx !== -1) {
+      const oqLines = [];
+      for (let i = oqIdx + 1; i < mdLines.length; i++) {
+        if (/^##\s+/.test(mdLines[i])) break;
+        const trimmed = mdLines[i].trim();
+        if (trimmed.length > 0) oqLines.push(trimmed);
+      }
+      const oqBody = oqLines.join("\n").trim();
+      if (oqBody.length > 0 && !/^(?:[-*]\s+)?none\.?$/i.test(oqBody)) {
+        errors.push({
+          kind: "open-questions",
+          message: "plan.md ## Open Questions must be None."
+        });
+      }
+    }
   }
 
   const isPlanObject = planParsed && planObj !== null && typeof planObj === "object" && !Array.isArray(planObj);

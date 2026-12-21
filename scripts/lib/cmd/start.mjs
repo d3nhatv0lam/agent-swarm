@@ -14,7 +14,7 @@ import {
 import { branch, head, isClean, planFp } from "../git.mjs";
 import { DEFAULT_TEST_GLOBS, checkPlan, isClosed, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
-import { loadSchemas, validate } from "../schema.mjs";
+import { loadSchemas, readConfig, validate } from "../schema.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_HARNESSES = new Set(["claude", "agy", "codex", "generic"]);
@@ -115,37 +115,14 @@ export async function run(args = [], ctx = {}) {
       fail("E_BAD_BASE", { reason: "dirty working tree" }, "Working tree has uncommitted changes");
     }
 
-    // Read config.json safely to extract defaultBranch if valid; defer schema errors to step 4
-    let defaultBranch = "main";
-    let configPresent = false;
-    let configObj = null;
-    let configReadError = null;
-    let configStat = null;
-    try {
-      configStat = fsImpl.lstatSync(paths.configFile);
-      configPresent = true;
-    } catch (err) {
-      if (err?.code !== "ENOENT") {
-        configPresent = true;
-        configReadError = `config.json unreadable (${err?.code ?? "stat failed"})`;
-      }
-    }
-    if (configPresent && !configReadError) {
-      if (configStat.isSymbolicLink() || !configStat.isFile()) {
-        configReadError = "config.json is not a regular file";
-      } else if (configStat.size > MAX_FILE_BYTES) {
-        configReadError = `config.json exceeds ${MAX_FILE_BYTES} bytes`;
-      } else {
-        try {
-          configObj = JSON.parse(fsImpl.readFileSync(paths.configFile, "utf8"));
-          if (typeof configObj?.defaultBranch === "string" && configObj.defaultBranch.length > 0) {
-            defaultBranch = configObj.defaultBranch;
-          }
-        } catch {
-          configReadError = "config.json is not valid JSON";
-        }
-      }
-    }
+    // Read config.json safely via readConfig; defer schema errors to step 4
+    const schemas = loadSchemas(bundleRoot);
+    const cfgRes = readConfig(paths, { schemas, fs: fsImpl });
+    const configObj = cfgRes.status === "ok" ? cfgRes.config : null;
+    const defaultBranch =
+      typeof configObj?.defaultBranch === "string" && configObj.defaultBranch.length > 0
+        ? configObj.defaultBranch
+        : "main";
 
     // 3. Refuse detached HEAD, main, master, or config.defaultBranch
     const curBranch = branch(paths.repoRoot, gitOpts);
@@ -162,22 +139,14 @@ export async function run(args = [], ctx = {}) {
 
     // 4. Plan / specId / config / contracts validation
     const errors = [];
-    const schemas = loadSchemas(bundleRoot);
     const realRepo = fsImpl.realpathSync(paths.repoRoot);
 
-    if (configPresent) {
-      if (configReadError) {
-        errors.push({ path: "config.json", message: configReadError });
-      } else {
-        const cfgRes = validate(schemas["config.schema.json"], configObj, { schemas });
-        if (!cfgRes.ok) {
-          for (const e of cfgRes.errors) {
-            errors.push({
-              path: e.path === "$" ? "config.json" : `config.json:${e.path}`,
-              message: e.message
-            });
-          }
-        }
+    if (cfgRes.status === "invalid") {
+      for (const e of cfgRes.errors) {
+        errors.push({
+          path: e.path === "$" ? "config.json" : `config.json:${e.path}`,
+          message: e.message
+        });
       }
     }
 
@@ -448,6 +417,15 @@ export async function run(args = [], ctx = {}) {
       planMd: rawPlanMd,
       contracts
     };
+
+    const snapshotBytes = Buffer.byteLength(`${JSON.stringify(snapshot, null, 2)}\n`, "utf8");
+    if (snapshotBytes > MAX_FILE_BYTES) {
+      fail(
+        "E_PLAN_INVALID",
+        { errors: [{ path: "plan.snapshot.json", message: `plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes` }] },
+        `Serialized plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes`
+      );
+    }
 
     createRun(paths, runObj, snapshot, { bundleRoot });
     return {

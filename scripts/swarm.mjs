@@ -18,11 +18,11 @@ async function runTask(rest, ctx) {
     const mod = await import("./lib/cmd/brief.mjs");
     return mod.run(rest.slice(1), ctx);
   }
-  if (sub !== "start" && sub !== "done" && sub !== "fail") {
+  if (sub !== "start" && sub !== "done" && sub !== "fail" && sub !== "reopen") {
     const err = new SwarmError(
       "E_USAGE",
       { subcommand: sub ?? null },
-      "Expected: task start|done|fail|brief"
+      "Expected: task start|done|fail|reopen|brief"
     );
     return { exitCode: exitFor(err.code), result: envelope(err) };
   }
@@ -147,6 +147,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
       const lines = [];
       if (result.task !== undefined) lines.push(`task: ${result.task}`);
       if (result.state !== undefined) lines.push(`state: ${result.state}`);
+      if (result.reason !== undefined) lines.push(`reason: ${result.reason}`);
       if (typeof result.attempts === "number") lines.push(`attempts: ${result.attempts}`);
       if (result.model !== undefined) lines.push(`model: ${result.model}`);
       if (typeof result.files === "number") {
@@ -161,6 +162,9 @@ async function formatHumanSuccess(subcmd, rest, result) {
       if (result.kind !== undefined) lines.push(`kind: ${result.kind}`);
       if (result.model !== undefined) lines.push(`model: ${result.model}`);
       if (result.contentFp !== undefined) lines.push(`contentFp: ${result.contentFp}`);
+      if (Array.isArray(result.warnings) && result.warnings.length > 0) {
+        lines.push(`warnings: ${result.warnings.length}`);
+      }
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     case "plan": {
@@ -252,6 +256,8 @@ function formatErrorEntry(err) {
       return sanitizeLine(`contract ${err.path ?? ""}: ${err.message ?? ""}`);
     case "glob-too-long":
       return sanitizeLine(`glob-too-long ${err.task ?? ""} ${err.glob ?? ""}`);
+    case "open-questions":
+      return sanitizeLine(`open-questions: ${err.message ?? ""}`);
     default: {
       if (err.kind) {
         const fields = Object.entries(err)
@@ -286,22 +292,6 @@ function formatHumanFailure(subcmd, rest, result) {
         for (const err of p.errors) {
           lines.push(`${sanitizeLine(p.id)}: ${formatErrorEntry(err)}`);
         }
-      }
-    }
-  }
-  if (
-    (result?.code === "E_VACUOUS_TEST" || result?.code === "E_AC_UNTESTED") &&
-    result?.details &&
-    typeof result.details === "object"
-  ) {
-    if (Array.isArray(result.details.files)) {
-      for (const file of result.details.files) {
-        lines.push(sanitizeLine(file));
-      }
-    }
-    if (Array.isArray(result.details.missing)) {
-      for (const ac of result.details.missing) {
-        lines.push(sanitizeLine(ac));
       }
     }
   }

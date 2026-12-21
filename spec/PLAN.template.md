@@ -1,13 +1,13 @@
 # Plan: <title>
 
-> Status: DRAFT. Fill every section, then run `node <bundle>/scripts/check-plan.mjs --plan <this file>`.
-> The swarm will not start (`PLAN_NOT_READY`) until all required sections are present and Open Questions is `None`.
+> Status: DRAFT. Fill every section, remove all `[NEEDS CLARIFICATION]` markers, and run `d3n-swarm plan check <planDir>` (or `node <bundle>/scripts/swarm.mjs plan check <planDir> --json`).
+> The swarm will not start (`E_PLAN_INVALID`) until schema checks, disjoint globs, and Open Questions (`None.`) all pass.
 
 ## Plan Metadata
 
 > (optional — omit for standalone 1-plan tasks)
 
-- Task-Folder: `docs/tasks/<task-id>`
+- Spec-Folder: `docs/specs/<spec-id>`
 - Depends-On: `<plan-id>`, `<plan-id>` | None
 - Parallel-Group: `<group-id>` | None
 - Inherited-Invariants: `INV-01`, `INV-02` | None
@@ -18,8 +18,10 @@
 
 ## Acceptance Criteria
 
-- [ ] <Verifiable criterion, e.g. "`npm test` green; new test TC-01 covers empty input">
-- [ ] <Each item must be checkable by a command or a diff, not an opinion>
+> For brownfield changes, tag each criterion with `[ADDED]`, `[MODIFIED]`, or `[REMOVED]`.
+
+- [ ] [ADDED] <Verifiable criterion, e.g. "`npm test` green; new test TC-01 covers empty input">
+- [ ] [MODIFIED] <Each item must be checkable by a command or a diff, not an opinion>
 
 ## Scope / Lanes
 
@@ -30,13 +32,13 @@
 
 ## Contracts
 
-<Frozen interfaces shared by lanes: signatures, DTOs, CLI flags, file formats. Write `None` if nothing is shared.>
+> Frozen interfaces shared by lanes (automatically injected as `contractNotes` by `d3n-swarm task brief`). Verify every internal/library signature against source (mark unverified items `UNVERIFIED` until checked). Tag brownfield deltas with `[ADDED]`/`[MODIFIED]`/`[REMOVED]`, or write `None`.
 
-- `export function example(input: string): Result` — throws `TypeError` on non-string.
+- [ADDED] `export function example(input: string): Result` — throws `TypeError` on non-string.
 
 ## Test Matrix
 
-<Seeds for the Spec-First Test Matrix covering all 6 edge-case groups: null/empty, inclusive/exclusive boundaries, concurrency / duplicate submit, scale / large dataset, malformed / untrusted input, I/O / error recovery.>
+<Seeds for the Spec-First Test Matrix with independent expected oracles covering all 6 edge-case groups: null/empty, inclusive/exclusive boundaries, concurrency / duplicate submit, scale / large dataset, malformed / untrusted input, I/O / error recovery.>
 
 - TC-01: <case> → <expected>
 

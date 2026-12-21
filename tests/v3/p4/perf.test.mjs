@@ -97,49 +97,7 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
     assert.ok(cl.count <= 5, `close spawned git ${cl.count} times (> 5)`);
   });
 
-  test("AC-7 / TC-04: evidence.mjs AC scan over 2,000 changed paths (200 runnable x 15 ACs) <= 200 ms (Linux, best of 3)", async (t) => {
-    if (process.platform !== "linux") {
-      t.skip("Linux-only timing benchmark");
-      return;
-    }
-
-    const evidence = await import("../../../scripts/lib/evidence.mjs");
-    const tmpDir = makeTempDir(t, "swarm-p4-acscan-");
-    fs.mkdirSync(path.join(tmpDir, "tests"), { recursive: true });
-
-    const acIds = Array.from({ length: 15 }, (_, i) => `AC-${i + 1}`);
-    const testGlobs = ["tests/**", "**/*.test.*", "**/*.spec.*"];
-    const changed = [];
-    const existingSet = new Set();
-
-    for (let i = 0; i < 200; i++) {
-      const rel = `tests/suite-${String(i).padStart(3, "0")}.test.mjs`;
-      const acId = acIds[i % acIds.length];
-      fs.writeFileSync(
-        path.join(tmpDir, rel),
-        `// ${acId} scale benchmark test file ${i}\n${"const pad = 1;\n".repeat(40)}`,
-        "utf8"
-      );
-      changed.push(rel);
-      existingSet.add(rel);
-    }
-    for (let i = 0; i < 1800; i++) {
-      changed.push(`src/mod-${String(i).padStart(4, "0")}.js`);
-    }
-    assert.equal(changed.length, 2000);
-
-    const { bestMs, result } = bestOf(3, () => {
-      const { runnable } = evidence.splitTestFiles(changed, testGlobs, (rel) => existingSet.has(rel));
-      const missing = evidence.unreferencedAcs(acIds, runnable, (rel) => evidence.readCapped(tmpDir, rel));
-      return { runnableCount: runnable.length, missing };
-    });
-
-    assert.equal(result.runnableCount, 200);
-    assert.deepEqual(result.missing, []);
-    assert.ok(bestMs <= 200, `AC scan best-of-3 took ${bestMs.toFixed(1)} ms (> 200 ms)`);
-  });
-
-  test("AC-7 / TC-04 / NFR: 2,000-file repo green verify overhead <= 1.5 s, red setup+teardown <= 3 s, brief <= 300 ms, task start <= 500 ms (Linux, best of 3)", (t) => {
+  test("AC-7 / TC-04 / NFR: 2,000-file repo green verify overhead <= 1.5 s, brief <= 300 ms, task start <= 500 ms (Linux, best of 3)", (t) => {
     if (process.platform !== "linux") {
       t.skip("Linux-only timing benchmark");
       return;
@@ -180,7 +138,6 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
         schema: "d3n-swarm/config@1",
         verify: {
           test: [process.execPath, "-e", "process.exit(0)"],
-          testFile: [process.execPath, "-e", "process.exit(1)", "{file}"],
           timeoutSec: 60
         }
       }
@@ -199,7 +156,7 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
     assert.equal(started.status, 0, started.stdout || started.stderr);
     const tok = started.json.token;
 
-    // Add one runnable test referencing all 15 ACs and finish t-test
+    // Finish t-test
     assert.equal(
       runSwarmCli(["task", "start", "t-test", "--model", model, "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
@@ -215,22 +172,7 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
       0
     );
 
-    // 1. Red worktree setup & teardown budget <= 3,000 ms (best of 3)
-    const redBench = bestOf(3, () => {
-      const res = runSwarmCli(["verify", "--red", "--token", tok, "--json"], {
-        cwd: repoRoot,
-        env: VERIFY_ENV
-      });
-      assert.equal(res.status, 0, res.stdout || res.stderr);
-      assert.equal(res.json?.pass, true);
-      return res;
-    });
-    assert.ok(
-      redBench.bestMs <= 3000,
-      `red verify setup+teardown best-of-3 took ${redBench.bestMs.toFixed(1)} ms (> 3000 ms)`
-    );
-
-    // 2. Green verify overhead budget <= 1,500 ms at 2,000 files (best of 3)
+    // 1. Green verify overhead budget <= 1,500 ms at 2,000 files (best of 3)
     const greenBench = bestOf(3, () => {
       const res = runSwarmCli(["verify", "--token", tok, "--json"], {
         cwd: repoRoot,
@@ -245,7 +187,7 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
       `green verify overhead best-of-3 took ${greenBench.bestMs.toFixed(1)} ms (> 1500 ms)`
     );
 
-    // 3. task brief budget <= 300 ms (best of 3)
+    // 2. task brief budget <= 300 ms (best of 3)
     const briefBench = bestOf(3, () => {
       const res = runSwarmCli(["task", "brief", "t-1", "--json"], { cwd: repoRoot });
       assert.equal(res.status, 0, res.stdout || res.stderr);
@@ -257,7 +199,7 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
       `task brief best-of-3 took ${briefBench.bestMs.toFixed(1)} ms (> 300 ms)`
     );
 
-    // 4. non-verify command (builder task start) budget <= 500 ms (best of 3)
+    // 3. non-verify command (builder task start) budget <= 500 ms (best of 3)
     const startBench = bestOf(3, () => {
       const res = runSwarmCli(
         ["task", "start", "t-1", "--model", model, "--token", tok, "--json"],

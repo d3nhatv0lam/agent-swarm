@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  MAX_FILE_BYTES,
   SwarmError,
   checkToken,
   envelope,
@@ -16,7 +17,7 @@ import { snapshotPlan } from "./guards.mjs";
 import { confirmHuman } from "../human.mjs";
 import { checkPlan, loadTestGlobs } from "../plancheck.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
-import { loadSchemas } from "../schema.mjs";
+import { loadSchemas, readConfig } from "../schema.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -333,8 +334,24 @@ export async function amend(args = [], ctx = {}) {
     }
 
     const requiredReviews = planObj.reviews ?? ["spec", "quality"];
-    const configObj = readJsonCapped(fsImpl, paths.configFile);
+    const cfgRes = readConfig(paths, { schemas, fs: fsImpl });
+    const configObj = cfgRes.status === "ok" ? cfgRes.config : null;
     const verifyCmd = planObj.verify?.test ?? configObj?.verify?.test ?? run.verifyCmd;
+
+    const nextSnapshot = {
+      planJson: rawPlanJson,
+      planMd: rawPlanMd,
+      contracts: newContracts,
+      planFp: newFp
+    };
+    const snapshotBytes = Buffer.byteLength(`${JSON.stringify(nextSnapshot, null, 2)}\n`, "utf8");
+    if (snapshotBytes > MAX_FILE_BYTES) {
+      fail(
+        "E_PLAN_INVALID",
+        { errors: [{ path: "plan.snapshot.json", message: `plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes` }] },
+        `Serialized plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes`
+      );
+    }
 
     // Writes in exact AC-7 order:
     // 1. writeRun
@@ -345,7 +362,7 @@ export async function amend(args = [], ctx = {}) {
       verifyCmd,
       tasks: mergedTasks,
       reviews: {},
-      verify: [],
+      verify: isRisky ? null : (run.verify ?? null),
       amendments: [
         ...run.amendments,
         {
@@ -360,12 +377,7 @@ export async function amend(args = [], ctx = {}) {
     writeRun(paths, nextRun, run.rev, { bundleRoot });
 
     // 2. Atomically write plan.snapshot.json
-    writeSnapshotAtomic(fsImpl, snapshotPath, {
-      planJson: rawPlanJson,
-      planMd: rawPlanMd,
-      contracts: newContracts,
-      planFp: newFp
-    });
+    writeSnapshotAtomic(fsImpl, snapshotPath, nextSnapshot);
 
     return {
       exitCode: 0,

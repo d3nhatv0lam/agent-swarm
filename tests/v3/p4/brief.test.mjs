@@ -14,10 +14,8 @@ import {
   runSwarmCli
 } from "../helpers.mjs";
 
-const VERIFY_ENV = { NODE_TEST_CONTEXT: undefined };
-
-describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
-  test("AC-6: task brief --json returns all pinned keys, contract paths, role-specific rules, and markdown output without --json", (t) => {
+describe("P4 AC-6 / v3.1: task brief <id> [--json]", () => {
+  test("AC-6: task brief --json returns all v3.1 pinned keys, contractNotes, testFiles, role-specific rules, and markdown output without --json", (t) => {
     const ac1 = { id: "AC-1", ears: "WHEN one THE SYSTEM SHALL handle one." };
     const ac2 = { id: "AC-2", ears: "WHEN two THE SYSTEM SHALL handle two." };
     const plan = makePlanObject({
@@ -43,8 +41,20 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
         }
       ]
     });
+    const planMd = [
+      "# Demo Plan",
+      "",
+      "## Contracts",
+      "- `export function parse(input: string): Result`",
+      "- `export const MAX_ITEMS = 100`",
+      "",
+      "## Open Questions",
+      "None.",
+      ""
+    ].join("\n");
     const { repoRoot, planRelDir } = makeTestFirstRepo(t, {
       plan,
+      planMd,
       contracts: {
         "contracts/api.md": "# API Contract\n",
         "contracts/schema.json": "{}\n"
@@ -55,6 +65,8 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
     assert.equal(started.status, 0, started.stdout || started.stderr);
     const paths = resolveRun(repoRoot);
     const runBytesBefore = fs.readFileSync(paths.runFile);
+
+    const expectedNotes = "- `export function parse(input: string): Result`\n- `export const MAX_ITEMS = 100`";
 
     // test-agent brief (tokenless)
     const testBrief = runSwarmCli(["task", "brief", "t-test", "--json"], { cwd: repoRoot });
@@ -72,10 +84,10 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
         "docs/specs/2026-12-20-demo/contracts/api.md",
         "docs/specs/2026-12-20-demo/contracts/schema.json"
       ],
-      redTests: [],
-      redStatus: "missing",
+      contractNotes: expectedNotes,
+      testFiles: [],
       exitRecord: ".swarm/current/tasks/t-test/exit.md",
-      rules: ["R-002", "R-003", "R-004", "R-011", "R-020", "R-021"]
+      rules: ["R-004", "R-011", "R-020", "R-021"]
     });
 
     // builder brief (tokenless)
@@ -94,8 +106,8 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
         "docs/specs/2026-12-20-demo/contracts/api.md",
         "docs/specs/2026-12-20-demo/contracts/schema.json"
       ],
-      redTests: [],
-      redStatus: "missing",
+      contractNotes: expectedNotes,
+      testFiles: [],
       exitRecord: ".swarm/current/tasks/t-1/exit.md",
       rules: ["R-001", "R-004", "R-011", "R-020", "R-021"]
     });
@@ -107,13 +119,16 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
     assert.ok(human.stdout.includes("t-1"));
     assert.ok(human.stdout.includes("AC-1"));
     assert.ok(human.stdout.includes("docs/specs/2026-12-20-demo/contracts/api.md"));
+    assert.ok(human.stdout.includes("## contractNotes"));
+    assert.ok(human.stdout.includes("export function parse(input: string): Result"));
+    assert.ok(human.stdout.includes("## testFiles"));
     assert.ok(human.stdout.includes("R-001"));
 
     // run.json bytes untouched
     assert.deepEqual(fs.readFileSync(paths.runFile), runBytesBefore);
   });
 
-  test("AC-6 / TC-01: task brief reads ACs from snapshot (not edited plan.json) and returns all ACs when task lists none", (t) => {
+  test("AC-6 / TC-01: task brief reads ACs and contractNotes from snapshot (not edited plan files) and returns all ACs when task lists none", (t) => {
     const ac1 = { id: "AC-1", ears: "WHEN one THE SYSTEM SHALL keep snapshot one." };
     const ac2 = { id: "AC-2", ears: "WHEN two THE SYSTEM SHALL keep snapshot two." };
     const plan = makePlanObject({
@@ -153,11 +168,14 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
         }
       ]
     });
-    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t, { plan });
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t, {
+      plan,
+      planMd: "# Snap\n\n## Contracts\n- snapshot-contract-v1\n\n## Out of Scope\nNone.\n"
+    });
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0, started.stdout || started.stderr);
 
-    // Mutate plan.json on disk after start (without amending)
+    // Mutate plan.json and plan.md on disk after start (without amending)
     const edited = {
       ...plan,
       acs: [
@@ -167,11 +185,13 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
       ]
     };
     fs.writeFileSync(path.join(planDir, "plan.json"), `${JSON.stringify(edited, null, 2)}\n`, "utf8");
+    fs.writeFileSync(path.join(planDir, "plan.md"), "# Edited\n\n## Contracts\n- edited-contract\n", "utf8");
 
     const b1 = runSwarmCli(["task", "brief", "t-1", "--json"], { cwd: repoRoot });
     assert.equal(b1.status, 0, b1.stdout || b1.stderr);
     assert.deepEqual(b1.json?.acs, [ac1]);
     assert.deepEqual(b1.json?.contracts, []);
+    assert.equal(b1.json?.contractNotes, "- snapshot-contract-v1");
 
     const bEmpty = runSwarmCli(["task", "brief", "t-empty-acs", "--json"], { cwd: repoRoot });
     assert.equal(bEmpty.status, 0, bEmpty.stdout || bEmpty.stderr);
@@ -183,120 +203,42 @@ describe("P4 AC-6 / TC-01: task brief <id> [--json]", () => {
     assert.deepEqual(bOmitted.json?.rules, ["R-001", "R-004", "R-011", "R-020", "R-021"]);
   });
 
-  test("AC-6: task brief redStatus and redTests for missing, failed, and ok (filtered by task ACs vs all when none)", (t) => {
+  test("AC-6: task brief collects testFiles from done test-agent tasks (excluding deleted files and running test tasks)", (t) => {
     const models = loadModels(REPO_ROOT);
     const model = models.weights.normal[0].model;
-
-    const plan = makePlanObject({
-      id: "01-demo",
-      acs: [
-        { id: "AC-1", ears: "WHEN one THE SYSTEM SHALL pass one." },
-        { id: "AC-2", ears: "WHEN two THE SYSTEM SHALL pass two." }
-      ],
-      tasks: [
-        {
-          id: "t-test",
-          role: "test-agent",
-          globs: ["tests/**"],
-          weight: "normal",
-          deps: [],
-          acs: ["AC-1", "AC-2"]
-        },
-        {
-          id: "t-ac1",
-          role: "code-agent",
-          globs: ["src/a/**"],
-          weight: "normal",
-          deps: ["t-test"],
-          acs: ["AC-1"]
-        },
-        {
-          id: "t-ac2",
-          role: "code-agent",
-          globs: ["src/b/**"],
-          weight: "normal",
-          deps: ["t-test"],
-          acs: ["AC-2"]
-        },
-        {
-          id: "t-all",
-          role: "code-agent",
-          globs: ["src/c/**"],
-          weight: "normal",
-          deps: ["t-test"]
-        }
-      ]
+    const { repoRoot, planRelDir } = makeTestFirstRepo(t, {
+      extraFiles: { "tests/deleted.test.mjs": "export const old = 1;\n" }
     });
-    const { repoRoot, planRelDir } = makeTestFirstRepo(t, { plan });
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0, started.stdout || started.stderr);
     const tok = started.json.token;
 
-    // 1. missing
-    const miss = runSwarmCli(["task", "brief", "t-ac1", "--json"], { cwd: repoRoot });
-    assert.equal(miss.status, 0);
-    assert.equal(miss.json?.redStatus, "missing");
-    assert.deepEqual(miss.json?.redTests, []);
+    // Pending test-agent -> empty testFiles
+    const before = runSwarmCli(["task", "brief", "t-1", "--json"], { cwd: repoRoot });
+    assert.equal(before.status, 0);
+    assert.deepEqual(before.json?.testFiles, []);
 
-    // 2. failed (vacuous verify --red records ok: false)
     assert.equal(
       runSwarmCli(["task", "start", "t-test", "--model", model, "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
     );
-    fs.mkdirSync(path.join(repoRoot, "tests"), { recursive: true });
-    fs.writeFileSync(
-      path.join(repoRoot, "tests", "ac1.test.mjs"),
-      `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { version } from "../src/app.js";\ntest("AC-1", () => { assert.equal(version, 1); });\n`,
-      "utf8"
-    );
-    fs.writeFileSync(
-      path.join(repoRoot, "tests", "ac2.test.mjs"),
-      `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { version } from "../src/app.js";\ntest("AC-2", () => { assert.equal(version, 2); });\n`,
-      "utf8"
-    );
-    const failedRed = runSwarmCli(["verify", "--red", "--token", tok, "--json"], {
-      cwd: repoRoot,
-      env: VERIFY_ENV
-    });
-    assert.equal(failedRed.status, 2);
-    assert.equal(failedRed.json?.code, "E_VACUOUS_TEST");
+    fs.writeFileSync(path.join(repoRoot, "tests", "b.test.mjs"), "// b\n", "utf8");
+    fs.writeFileSync(path.join(repoRoot, "tests", "a.test.mjs"), "// a\n", "utf8");
+    fs.unlinkSync(path.join(repoRoot, "tests", "deleted.test.mjs"));
 
-    const failedBrief = runSwarmCli(["task", "brief", "t-ac1", "--json"], { cwd: repoRoot });
-    assert.equal(failedBrief.status, 0);
-    assert.equal(failedBrief.json?.redStatus, "failed");
-    assert.deepEqual(failedBrief.json?.redTests, []);
+    // Still running -> empty testFiles
+    const whileRunning = runSwarmCli(["task", "brief", "t-1", "--json"], { cwd: repoRoot });
+    assert.equal(whileRunning.status, 0);
+    assert.deepEqual(whileRunning.json?.testFiles, []);
 
-    // 3. ok — both tests fail at base; brief filters redTests by task ACs
-    fs.writeFileSync(
-      path.join(repoRoot, "tests", "ac1.test.mjs"),
-      `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { version } from "../src/app.js";\ntest("AC-1", () => { assert.equal(version, 2); });\n`,
-      "utf8"
-    );
     assert.equal(
       runSwarmCli(["task", "done", "t-test", "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
     );
-    const okRed = runSwarmCli(["verify", "--red", "--token", tok, "--json"], {
-      cwd: repoRoot,
-      env: VERIFY_ENV
-    });
-    assert.equal(okRed.status, 0, okRed.stdout || okRed.stderr);
-    assert.equal(okRed.json?.pass, true);
 
-    const b1 = runSwarmCli(["task", "brief", "t-ac1", "--json"], { cwd: repoRoot });
-    assert.equal(b1.status, 0);
-    assert.equal(b1.json?.redStatus, "ok");
-    assert.deepEqual(b1.json?.redTests, ["tests/ac1.test.mjs"]);
-
-    const b2 = runSwarmCli(["task", "brief", "t-ac2", "--json"], { cwd: repoRoot });
-    assert.equal(b2.status, 0);
-    assert.equal(b2.json?.redStatus, "ok");
-    assert.deepEqual(b2.json?.redTests, ["tests/ac2.test.mjs"]);
-
-    const bAll = runSwarmCli(["task", "brief", "t-all", "--json"], { cwd: repoRoot });
-    assert.equal(bAll.status, 0);
-    assert.equal(bAll.json?.redStatus, "ok");
-    assert.deepEqual(bAll.json?.redTests, ["tests/ac1.test.mjs", "tests/ac2.test.mjs"]);
+    const afterDone = runSwarmCli(["task", "brief", "t-1", "--json"], { cwd: repoRoot });
+    assert.equal(afterDone.status, 0);
+    assert.deepEqual(afterDone.json?.testFiles, ["tests/a.test.mjs", "tests/b.test.mjs"]);
   });
 
   test("AC-6: task brief works while PAUSED without a token and leaves run.json bytes unchanged", async (t) => {

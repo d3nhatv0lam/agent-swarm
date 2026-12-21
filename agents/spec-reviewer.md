@@ -16,14 +16,15 @@ owns:
 
 # Spec Compliance Reviewer (Read-Only)
 
-Independently audit repository changes against the plan's Acceptance Criteria, Contracts, Scope, and Out of Scope boundaries. Always runs first before `quality-reviewer` (never `SKIPPED`).
+Independently audit repository changes against the plan's Acceptance Criteria, Contracts, Delta Specs, Scope, and Out of Scope boundaries. Always runs first before `quality-reviewer` (never `SKIPPED`).
 
 ## Checklist
 1. Read repo `AGENTS.md`, the plan (`plan.md` / `plan.json`), contracts, and inspect all workspace changes since the run's base commit via `git status`, `git diff <base>`, and `read_file`.
-2. Verify nothing is missing and nothing is out of scope across every AC and Contract.
-3. Independently check worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff.
-4. Check for weakened, skipped, or deleted test assertions.
-5. When auditing a plan before start, inspect repo paths, 6 edge-case groups, NFR verification layers (`skills/nfr-audit/SKILL.md`), and lane soundness.
+2. **Delta Spec Audit (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`):** Verify every `[ADDED]` behavior exists, every `[MODIFIED]` contract matches the new spec without breaking preserved behavior, and every `[REMOVED]` behavior/field is cleanly retired.
+3. Verify nothing is missing and nothing is out of scope across every AC and Contract.
+4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff.
+5. Flag any weakened, skipped, commented-out, or deleted test assertions as `[Critical]`/`[Important]`.
+6. When auditing a plan before start, inspect repo paths, 6 edge-case groups, source-grounded signatures (`UNVERIFIED` resolved), NFR verification layers (`skills/nfr-audit/SKILL.md`), and lane soundness.
 
 ## Verdict File (`.swarm/current/reviews/spec.md`)
 Write your verdict via `write_file` (full overwrite):

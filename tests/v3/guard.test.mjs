@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { V3_HISTORY_RE, guardV3, isRootSession } from "../../scripts/lib/guard-v3.mjs";
+import { guardV3, isRootSession } from "../../scripts/lib/guard-v3.mjs";
 import { normalize } from "../../scripts/lib/normalize.mjs";
 import { resolveRun } from "../../scripts/lib/run.mjs";
 import { decide } from "../../scripts/lib/run-hook.mjs";
@@ -193,15 +193,12 @@ describe("AC-8 / TC-05, TC-09, TC-10: v3 hook guard and legacy parity", () => {
     }
 
     // Other history-mutating git forms -> deny [E_HEAD_MOVED]
-    assert.ok(V3_HISTORY_RE instanceof RegExp);
-    assert.equal(V3_HISTORY_RE.test("git status"), false);
     for (const cmd of [
       "git -c a=b rebase main",
       "git --no-pager commit -m x",
       "git checkout main",
       "git checkout -- README.md"
     ]) {
-      assert.equal(V3_HISTORY_RE.test(cmd), true, `V3_HISTORY_RE must match "${cmd}"`);
       const { ctx, env } = claudeBashCtx(repoRoot, cmd);
       const res = guardV3(ctx, { paths, bundleRoot: REPO_ROOT, env });
       assertDeniedWithAnyPrefix(res, ["[E_HEAD_MOVED]"], cmd);

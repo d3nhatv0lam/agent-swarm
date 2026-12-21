@@ -5,8 +5,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema",
-    "verify"
+    "schema"
   ],
   "properties": {
     "schema": {
@@ -15,24 +14,15 @@
     "verify": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "test"
-      ],
       "properties": {
         "test": {
-          "$ref": "#/$defs/argv"
-        },
-        "build": {
-          "$ref": "#/$defs/argv"
+          "$ref": "#/$defs/argv",
+          "description": "Green test command; defaults to [\"npm\", \"test\"]."
         },
         "timeoutSec": {
           "type": "integer",
           "minimum": 1,
           "default": 900
-        },
-        "testFile": {
-          "$ref": "#/$defs/argv",
-          "description": "Runs one test file; must contain the literal argument \"{file}\" (P4-AC2)."
         }
       }
     },
@@ -57,13 +47,6 @@
         "**/*.test.*",
         "**/*.spec.*"
       ]
-    },
-    "memoryDirs": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "description": "Outside-repo harness memory dirs agents may write (P5-AC5)."
     },
     "publish": {
       "type": "object",

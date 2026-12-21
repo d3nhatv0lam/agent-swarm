@@ -3,10 +3,9 @@
  * Decides one publish-type hit of inspect(): null (pass), "ask" or "deny", with a reason.
  */
 import fs from "node:fs";
-import { MAX_FILE_BYTES } from "./errors.mjs";
 import { branch as gitBranch } from "./git.mjs";
 import { matchesGlob } from "./glob.mjs";
-import { loadSchemas, validate } from "./schema.mjs";
+import { readConfig } from "./schema.mjs";
 
 export const UNKNOWN = "__UNKNOWN__";
 const VALUE_OPTS = /^(-o|--push-option|--receive-pack|--exec)$/;
@@ -15,15 +14,10 @@ const VERSION_TAG = /^(v?\d+\.\d+|v\d+$|tag$)/; // a tag push often starts a rel
 
 /** The config, {} when there is none, null when it cannot be trusted. */
 export function readPublishConfig(paths, bundleRoot) {
-  try {
-    const st = fs.lstatSync(paths.configFile);
-    if (!st.isFile() || st.size > MAX_FILE_BYTES) return null;
-    const config = JSON.parse(fs.readFileSync(paths.configFile, "utf8"));
-    const schemas = loadSchemas(bundleRoot);
-    return validate(schemas["config.schema.json"], config, { schemas }).ok ? config : null;
-  } catch (err) {
-    return err?.code === "ENOENT" ? {} : null;
-  }
+  const res = readConfig(paths, { bundleRoot });
+  if (res.status === "missing") return {};
+  if (res.status === "ok") return res.config;
+  return null;
 }
 
 /** Branch names a `git push` argv updates. UNKNOWN stands for anything that cannot be read from the text. */

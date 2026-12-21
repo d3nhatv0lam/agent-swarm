@@ -9,7 +9,6 @@
 - Never chain `cd <dir> && …` in agent shell commands; a failed `cd` runs the rest in the wrong repo. Use absolute paths and `git -C <dir>`. — 2026-12-18-agent-swarm-v2.2
 - Widening a frozen name list (e.g. `LOOSE_SKILL_NAMES`) also widens every consumer's scope, including recursive deletes; review all consumers, not just the export path. — 2026-12-18-agent-swarm-v2.2
 - Long runs can lose a session to quota mid-phase: update `.swarm/CHECKPOINT.md` at every transition, and resume unfinished lanes in VERIFY-AND-REPORT mode instead of redoing work. — 2026-12-18-agent-swarm-v2.2
-- Keep every task `running` until both reviews PASS (files of a `done` task are frozen; fixing them needs a `plan amend` that moves ownership), and settle pivots before `review start`, because `plan amend` clears reviews. — 2026-12-20-agent-swarm-v3.0
 - Any tool a restricted role may run on a path it chooses (e.g. `--repo <dir>`) must pin that path: `git` honors repository-local config such as `core.fsmonitor`, so a planted repo turns a read-only command into code execution. — 2026-12-18-agent-swarm-v2.2
 - Mode B `claude -p` reviews must pass `--allowedTools` so non-interactive Claude does not auto-deny `Write`/`git` before the `PreToolUse` hook runs. — 2026-12-20-agent-swarm-v3.0
 ## [Test]

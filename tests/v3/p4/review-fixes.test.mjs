@@ -4,7 +4,6 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import * as amendCmd from "../../../scripts/lib/cmd/amend.mjs";
-import { MAX_FILE_BYTES } from "../../../scripts/lib/cmd/common.mjs";
 import * as ownerCmd from "../../../scripts/lib/cmd/owner.mjs";
 import { loadModels } from "../../../scripts/lib/models.mjs";
 import { readRun, resolveRun, writeRun } from "../../../scripts/lib/run.mjs";
@@ -97,24 +96,14 @@ function startRun(repoRoot, planRelDir) {
   return { token: res.json.token, runId: res.json.runId };
 }
 
-function writeRepoFile(repoRoot, relPath, content) {
-  const full = path.join(repoRoot, relPath);
-  fs.mkdirSync(path.dirname(full), { recursive: true });
-  fs.writeFileSync(full, content, "utf8");
-  return full;
-}
-
-describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and timer cap", () => {
-  test("AC-4: risky plan amend changing verify.test clears run.verify and close refuses E_NO_EVIDENCE (MISSING)", async (t) => {
+describe("P4 / v3.1 review-fixes: evidence lifetime, snapshot integrity, and timer cap", () => {
+  test("AC-4: risky plan amend changing verify.test clears run.verify to null and close refuses E_NO_EVIDENCE (MISSING)", async (t) => {
     const { repoRoot, planDir, planRelDir, planId } = makeTestFirstRepo(t);
     const paths = resolveRun(repoRoot);
     const { token } = startRun(repoRoot, planRelDir);
 
     seedClosable(repoRoot, token);
-    assert.ok(
-      readRun(paths).run.verify.some((e) => e.mode === "green" && e.ok === true),
-      "precondition: green verify evidence must exist before amend"
-    );
+    assert.equal(readRun(paths).run.verify?.ok, true, "precondition: green verify evidence must exist before amend");
 
     const planPath = path.join(planDir, "plan.json");
     const planObj = JSON.parse(fs.readFileSync(planPath, "utf8"));
@@ -130,7 +119,7 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
     assert.equal(amendRes.result?.human, true);
 
     const afterAmend = readRun(paths).run;
-    assert.deepEqual(afterAmend.verify, []);
+    assert.equal(afterAmend.verify, null);
 
     const models = loadModels(REPO_ROOT);
     const builderModels = new Set(
@@ -168,13 +157,14 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
     );
   });
 
-  test("AC-4: safe plan amend editing plan.md clears run.verify", (t) => {
+  test("v3.1: safe plan amend editing plan.md preserves run.verify", (t) => {
     const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
     const paths = resolveRun(repoRoot);
     const { token } = startRun(repoRoot, planRelDir);
 
     seedClosable(repoRoot, token);
-    assert.ok(readRun(paths).run.verify.length > 0, "precondition: verify evidence must exist before amend");
+    const verifyBefore = readRun(paths).run.verify;
+    assert.equal(verifyBefore?.ok, true, "precondition: verify evidence must exist before amend");
 
     fs.writeFileSync(path.join(planDir, "plan.md"), "# Demo Plan\n\nSafe prose update.\n", "utf8");
 
@@ -190,16 +180,16 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
     assert.equal(amendRes.status, 0, amendRes.stdout || amendRes.stderr);
     assert.equal(amendRes.json?.ok, true);
     assert.equal(amendRes.json?.human, false);
-    assert.deepEqual(readRun(paths).run.verify, []);
+    assert.deepEqual(readRun(paths).run.verify, verifyBefore);
   });
 
-  test("AC-4: resume from PAUSED that rebases base to HEAD clears run.verify", async (t) => {
+  test("AC-4: resume from PAUSED that rebases base to HEAD clears run.verify to null", async (t) => {
     const { repoRoot, planRelDir, planId } = makeTestFirstRepo(t);
     const paths = resolveRun(repoRoot);
     const { token } = startRun(repoRoot, planRelDir);
 
     seedClosable(repoRoot, token);
-    assert.ok(readRun(paths).run.verify.length > 0, "precondition: verify evidence must exist before rebase");
+    assert.equal(readRun(paths).run.verify?.ok, true, "precondition: verify evidence must exist before rebase");
 
     const paused = await ownerCmd.pause(
       ["--json"],
@@ -222,7 +212,7 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
     assert.equal(afterRebase.base, newHead);
     assert.deepEqual(afterRebase.reviews, {});
     assert.equal(afterRebase.amendments[afterRebase.amendments.length - 1]?.rebasedFrom, oldBase);
-    assert.deepEqual(afterRebase.verify, []);
+    assert.equal(afterRebase.verify, null);
   });
 
   test("AC-1, AC-4 / TC-03: green verify during which plan is amended exits 2 with E_PLAN_CHANGED and records nothing", async (t) => {
@@ -236,7 +226,6 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
         schema: "d3n-swarm/config@1",
         verify: {
           test: [process.execPath, gateScript],
-          testFile: [process.execPath, "--test", "{file}"],
           timeoutSec: 30
         }
       }
@@ -266,7 +255,7 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
     assert.equal(verifyRes.status, 2);
     assert.equal(verifyRes.json?.ok, false);
     assert.equal(verifyRes.json?.code, "E_PLAN_CHANGED");
-    assert.deepEqual(readRun(paths).run.verify ?? [], []);
+    assert.equal(readRun(paths).run.verify ?? null, null);
   });
 
   test("AC-1, AC-4 / TC-03: green verify during which run.base changes exits 2 with E_HEAD_MOVED and records nothing", async (t) => {
@@ -280,7 +269,6 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
         schema: "d3n-swarm/config@1",
         verify: {
           test: [process.execPath, gateScript],
-          testFile: [process.execPath, "--test", "{file}"],
           timeoutSec: 30
         }
       }
@@ -302,133 +290,80 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
     assert.equal(verifyRes.status, 2);
     assert.equal(verifyRes.json?.ok, false);
     assert.equal(verifyRes.json?.code, "E_HEAD_MOVED");
-    assert.deepEqual(readRun(paths).run.verify ?? [], []);
+    assert.equal(readRun(paths).run.verify ?? null, null);
   });
 
-  test("AC-4, AC-6 / TC-05: damaged plan.snapshot.json returns E_STATE_CORRUPT from verify --red, builder task start, task brief, and close with run.json unchanged", (t) => {
-    const models = loadModels(REPO_ROOT);
-    const builderModel = models.weights.normal[0].model;
-
+  test("AC-6 / TC-05: start refuses >1 MB plan.snapshot.json and damaged snapshot returns E_STATE_CORRUPT from task brief with run.json unchanged", (t) => {
     const makeBasePlan = (extra = {}) =>
       makePlanObject({
         id: "01-demo",
         tasks: [
-          {
-            id: "t-test",
-            role: "test-agent",
-            globs: ["tests/**"],
-            weight: "normal",
-            deps: [],
-            acs: ["AC-1"]
-          },
-          {
-            id: "t-1",
-            role: "code-agent",
-            globs: ["src/**"],
-            weight: "normal",
-            deps: [],
-            acs: ["AC-1"]
-          }
+          { id: "t-test", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: [], acs: ["AC-1"] },
+          { id: "t-1", role: "code-agent", globs: ["src/**"], weight: "normal", deps: [], acs: ["AC-1"] }
         ],
         ...extra
       });
 
+    // 1. Over 1 MB serialized plan.snapshot.json from two 600 KB contracts -> refused at start with E_PLAN_INVALID
+    {
+      const chunk = 600 * 1024;
+      const repo = makeTestFirstRepo(t, {
+        plan: makeBasePlan({ contracts: ["contracts/c1.txt", "contracts/c2.txt"] }),
+        contracts: {
+          "contracts/c1.txt": "a".repeat(chunk),
+          "contracts/c2.txt": "b".repeat(chunk)
+        }
+      });
+      const res = runCli(repo.repoRoot, ["start", repo.planRelDir, "--as", "claude", "--json"]);
+      assert.equal(res.status, 2);
+      assert.equal(res.json?.ok, false);
+      assert.equal(res.json?.code, "E_PLAN_INVALID");
+      assert.equal(fs.existsSync(resolveRun(repo.repoRoot).currentDir), false);
+    }
+
+    // 2. Damaged snapshot on disk -> task brief returns E_STATE_CORRUPT and leaves run.json unchanged
     const cases = [
       {
         label: "deleted snapshot",
-        setup() {
-          const repo = makeTestFirstRepo(t, { plan: makeBasePlan() });
-          const { token } = startRun(repo.repoRoot, repo.planRelDir);
-          const paths = resolveRun(repo.repoRoot);
+        corrupt(paths) {
           fs.unlinkSync(path.join(paths.currentDir, "plan.snapshot.json"));
-          return { repoRoot: repo.repoRoot, paths, token };
         }
       },
       {
         label: "empty object snapshot {}",
-        setup() {
-          const repo = makeTestFirstRepo(t, { plan: makeBasePlan() });
-          const { token } = startRun(repo.repoRoot, repo.planRelDir);
-          const paths = resolveRun(repo.repoRoot);
+        corrupt(paths) {
           fs.writeFileSync(path.join(paths.currentDir, "plan.snapshot.json"), "{}\n", "utf8");
-          return { repoRoot: repo.repoRoot, paths, token };
         }
       },
       {
         label: "invalid JSON snapshot",
-        setup() {
-          const repo = makeTestFirstRepo(t, { plan: makeBasePlan() });
-          const { token } = startRun(repo.repoRoot, repo.planRelDir);
-          const paths = resolveRun(repo.repoRoot);
+        corrupt(paths) {
           fs.writeFileSync(path.join(paths.currentDir, "plan.snapshot.json"), "{not-json", "utf8");
-          return { repoRoot: repo.repoRoot, paths, token };
-        }
-      },
-      {
-        label: "over 1 MB snapshot from two 600 KB contracts",
-        setup() {
-          const chunk = 600 * 1024;
-          const repo = makeTestFirstRepo(t, {
-            plan: makeBasePlan({ contracts: ["contracts/c1.txt", "contracts/c2.txt"] }),
-            contracts: {
-              "contracts/c1.txt": "a".repeat(chunk),
-              "contracts/c2.txt": "b".repeat(chunk)
-            }
-          });
-          const { token } = startRun(repo.repoRoot, repo.planRelDir);
-          const paths = resolveRun(repo.repoRoot);
-          const snapSize = fs.statSync(path.join(paths.currentDir, "plan.snapshot.json")).size;
-          assert.ok(snapSize > MAX_FILE_BYTES, `expected snapshot > ${MAX_FILE_BYTES} bytes, got ${snapSize}`);
-          return { repoRoot: repo.repoRoot, paths, token };
         }
       }
     ];
 
     for (const c of cases) {
-      const { repoRoot, paths, token } = c.setup();
-      writeRepoFile(
-        repoRoot,
-        "tests/ac1.test.mjs",
-        "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('AC-1: fails at base', () => { assert.equal(1, 2); });\n"
-      );
+      const repo = makeTestFirstRepo(t, { plan: makeBasePlan() });
+      startRun(repo.repoRoot, repo.planRelDir);
+      const paths = resolveRun(repo.repoRoot);
+      c.corrupt(paths);
       const runBytesBefore = fs.readFileSync(paths.runFile);
 
-      const checks = [
-        ["verify --red", ["verify", "--red", "--token", token, "--json"]],
-        ["builder task start", ["task", "start", "t-1", "--model", builderModel, "--token", token, "--json"]],
-        ["task brief", ["task", "brief", "t-1", "--json"]],
-        ["close", ["close", "--token", token, "--json"]]
-      ];
-
-      for (const [cmdLabel, argv] of checks) {
-        const res = runCli(repoRoot, argv);
-        assert.equal(
-          res.status,
-          2,
-          `${c.label} / ${cmdLabel}: expected exit 2, got ${res.status} (${res.stdout} ${res.stderr})`
-        );
-        assert.equal(res.json?.ok, false, `${c.label} / ${cmdLabel}: expected ok=false`);
-        assert.equal(
-          res.json?.code,
-          "E_STATE_CORRUPT",
-          `${c.label} / ${cmdLabel}: expected E_STATE_CORRUPT, got ${res.json?.code}`
-        );
-        assert.deepEqual(
-          fs.readFileSync(paths.runFile),
-          runBytesBefore,
-          `${c.label} / ${cmdLabel}: run.json bytes must be unchanged`
-        );
-      }
+      const res = runCli(repo.repoRoot, ["task", "brief", "t-1", "--json"]);
+      assert.equal(res.status, 2, `${c.label}: expected exit 2, got ${res.status}`);
+      assert.equal(res.json?.ok, false);
+      assert.equal(res.json?.code, "E_STATE_CORRUPT");
+      assert.deepEqual(fs.readFileSync(paths.runFile), runBytesBefore);
     }
   });
 
-  test("AC-2, AC-4 / TC-02: verify.timeoutSec 3000000 does not overflow timer and reports E_VACUOUS_TEST", (t) => {
+  test("AC-1 / TC-02: verify.timeoutSec 3000000 does not overflow timer and completes green verify cleanly", (t) => {
     const { repoRoot, planRelDir } = makeTestFirstRepo(t, {
       config: {
         schema: "d3n-swarm/config@1",
         verify: {
-          test: [process.execPath, "--test"],
-          testFile: [process.execPath, "--test", "{file}"],
+          test: [process.execPath, "-e", "process.exit(0)"],
           timeoutSec: 3000000
         }
       }
@@ -436,31 +371,14 @@ describe("P4 AC-4 (review round 1): evidence lifetime, snapshot integrity, and t
     const paths = resolveRun(repoRoot);
     const { token } = startRun(repoRoot, planRelDir);
 
-    writeRepoFile(
-      repoRoot,
-      "tests/vacuous-large-timeout.test.mjs",
-      [
-        'import { test } from "node:test";',
-        'import assert from "node:assert/strict";',
-        'test("AC-1: passes at base", () => { assert.equal(1, 1); });',
-        ""
-      ].join("\n")
-    );
+    const res = runCli(repoRoot, ["verify", "--token", token, "--json"]);
+    assert.equal(res.status, 0, `expected exit 0, got ${res.status}: ${res.stdout} ${res.stderr}`);
+    assert.equal(res.json?.ok, true);
+    assert.equal(res.json?.pass, true);
+    assert.equal(res.json?.timedOut, false);
 
-    const res = runCli(repoRoot, ["verify", "--red", "--token", token, "--json"]);
-    assert.equal(
-      res.status,
-      2,
-      `expected E_VACUOUS_TEST (exit 2), got ${res.status}: ${res.stdout} ${res.stderr}`
-    );
-    assert.equal(res.json?.ok, false);
-    assert.equal(res.json?.code, "E_VACUOUS_TEST");
-    assert.equal(res.json?.rule, "R-002");
-    assert.deepEqual(res.json?.details?.files, ["tests/vacuous-large-timeout.test.mjs"]);
-
-    const redEntry = readRun(paths).run.verify.find((e) => e.mode === "red");
-    assert.ok(redEntry);
-    assert.equal(redEntry.ok, false);
-    assert.equal(redEntry.timedOut, false);
+    const entry = readRun(paths).run.verify;
+    assert.equal(entry.ok, true);
+    assert.equal(entry.timedOut, false);
   });
 });

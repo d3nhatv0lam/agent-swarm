@@ -1,6 +1,6 @@
 // Contract tests pinned to real Antigravity CLI hook payloads captured on 2026-12-06
 // (tests/fixtures/agy/cli-probe-main-and-subagent.jsonl). If these fail after a host
-// update, re-run the probe (pilot-task/PROBE_GUIDE.md) before changing policy code.
+// update, re-run the hook probe / selftest (spec/HARNESS_MATRIX.md) before changing policy code.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

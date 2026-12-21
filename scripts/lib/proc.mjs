@@ -5,6 +5,22 @@ import path from "node:path";
 import { fail } from "./errors.mjs";
 
 const IS_POSIX = process.platform !== "win32";
+const WIN_CMD_RUNNERS = new Set(["npm", "npx", "pnpm", "yarn"]);
+
+export function resolveArgv(argv, platform = process.platform) {
+  if (platform !== "win32" || !Array.isArray(argv) || argv.length === 0) return argv;
+  const cmd = argv[0];
+  if (
+    typeof cmd === "string" &&
+    !cmd.includes("/") &&
+    !cmd.includes("\\") &&
+    !path.win32.extname(cmd) &&
+    WIN_CMD_RUNNERS.has(cmd.toLowerCase())
+  ) {
+    return [`${cmd}.cmd`, ...argv.slice(1)];
+  }
+  return argv;
+}
 
 function assertAllowedCommand(argv) {
   if (!Array.isArray(argv) || argv.length === 0 || typeof argv[0] !== "string" || argv[0].length === 0) {
@@ -21,6 +37,7 @@ export async function runArgv(
   { cwd, env = process.env, timeoutMs, logFile, append = false } = {}
 ) {
   assertAllowedCommand(argv);
+  const resolved = resolveArgv(argv);
 
   const openFlags =
     fs.constants.O_WRONLY |
@@ -66,7 +83,7 @@ export async function runArgv(
 
     let child;
     try {
-      child = spawn(argv[0], argv.slice(1), {
+      child = spawn(resolved[0], resolved.slice(1), {
         shell: false,
         cwd,
         env,

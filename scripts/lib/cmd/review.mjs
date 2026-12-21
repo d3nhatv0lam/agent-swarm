@@ -55,6 +55,14 @@ export async function start(args = [], ctx = {}) {
     // 2. E_PLAN_CHANGED
     assertPlanUnchanged(paths, run, snapshot, { fs: fsImpl });
 
+    // 2b. All tasks must be done before starting reviews (R-008)
+    const openTasks = (Array.isArray(run.tasks) ? run.tasks : [])
+      .filter((t) => t && t.state !== "done")
+      .map((t) => t.id);
+    if (openTasks.length > 0) {
+      fail("E_TASKS_OPEN", { open: openTasks }, "All tasks must be done before starting a review");
+    }
+
     // 3. Model allowlist (AC-6)
     const models = loadModels(bundleRoot);
     const snapPlan = snapshotPlan(snapshot);
@@ -67,7 +75,7 @@ export async function start(args = [], ctx = {}) {
       );
     }
 
-    // 4. Model diversity (AC-6)
+    // 4. Smart model diversity (R-024): block if an unused reviewer model for the owner harness exists; else warn
     const builderSet = new Set();
     for (const t of Array.isArray(run.tasks) ? run.tasks : []) {
       if (
@@ -80,12 +88,25 @@ export async function start(args = [], ctx = {}) {
       }
     }
     const builders = Array.from(builderSet);
+    const warnings = [];
     if (builders.includes(model)) {
-      fail(
-        "E_MODEL_DIVERSITY",
-        { builders },
-        "Reviewer model must differ from builder models"
-      );
+      const harnessPrefix = `${run.owner?.harness ?? ""}:`;
+      const hasUnusedSameHarness =
+        Array.isArray(list) &&
+        list.some(
+          (e) =>
+            typeof e?.model === "string" &&
+            e.model.startsWith(harnessPrefix) &&
+            !builderSet.has(e.model)
+        );
+      if (hasUnusedSameHarness) {
+        fail(
+          "E_MODEL_DIVERSITY",
+          { builders },
+          "Reviewer model must differ from builder models"
+        );
+      }
+      warnings.push({ kind: "model-diversity", builders });
     }
 
     // Snapshot & reset review file
@@ -115,7 +136,7 @@ export async function start(args = [], ctx = {}) {
 
     return {
       exitCode: 0,
-      result: envelope({ kind, contentFp: fp })
+      result: envelope({ kind, contentFp: fp, warnings })
     };
   } catch (err) {
     if (err instanceof SwarmError) {
