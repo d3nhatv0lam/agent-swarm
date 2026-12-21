@@ -77,10 +77,14 @@ async function runSpec(rest, ctx) {
     const mod = await import("./lib/cmd/check.mjs");
     return mod.specStatus(rest.slice(1), ctx);
   }
+  if (sub === "worktree") {
+    const mod = await import("./lib/cmd/worktree.mjs");
+    return mod.run(rest.slice(1), ctx);
+  }
   const err = new SwarmError(
     "E_USAGE",
     { subcommand: sub ?? null },
-    "Expected: spec check|status"
+    "Expected: spec check|status|worktree"
   );
   return { exitCode: exitFor(err.code), result: envelope(err) };
 }
@@ -178,11 +182,35 @@ async function formatHumanSuccess(subcmd, rest, result) {
     case "spec": {
       const lines = [];
       if (result.specId !== undefined) lines.push(`specId: ${result.specId}`);
+      if (rest[0] === "worktree") {
+        if (result.group !== undefined) lines.push(`group: ${result.group}`);
+        if (result.into !== undefined) lines.push(`into: ${result.into}`);
+        if (result.mergePolicy !== undefined) lines.push(`mergePolicy: ${result.mergePolicy}`);
+        if (result.applied !== undefined) lines.push(`applied: ${result.applied}`);
+        if (result.clean !== undefined) lines.push(`clean: ${result.clean}`);
+        if (Array.isArray(result.worktrees)) {
+          for (const w of result.worktrees) {
+            const extra = w.runStatus ? ` status=${w.runStatus} closed=${w.closed} dirty=${w.dirty}` : "";
+            lines.push(`worktree: ${w.planId} branch=${w.branch} path=${w.path}${extra}`);
+          }
+        }
+        if (Array.isArray(result.mergeCommands)) {
+          for (const c of result.mergeCommands) lines.push(`cmd: ${c}`);
+        }
+        if (Array.isArray(result.merged)) {
+          for (const b of result.merged) lines.push(`merged: ${b}`);
+        }
+        if (Array.isArray(result.removed)) {
+          for (const r of result.removed) lines.push(`removed: ${r.planId} path=${r.path}`);
+        }
+        return `${lines.join("\n")}\n`;
+      }
       if (Array.isArray(result.waves)) {
         if (Array.isArray(result.plans)) {
           for (const p of result.plans) {
             const wave = p.wave === null || p.wave === undefined ? "-" : p.wave;
-            lines.push(`plan: ${p.id} ${p.status} wave=${wave}`);
+            const wt = p.worktree ? ` worktree=${p.worktree}` : "";
+            lines.push(`plan: ${p.id} ${p.status} wave=${wave}${wt}`);
           }
         }
         lines.push(`waves: ${result.waves.length}`);
@@ -190,6 +218,8 @@ async function formatHumanSuccess(subcmd, rest, result) {
           lines.push("run: corrupt");
         } else if (result.run) {
           lines.push(`run: ${result.run.planId} (${result.run.status})`);
+        } else if (Array.isArray(result.runs) && result.runs.length > 0) {
+          lines.push(`runs: ${result.runs.map((r) => `${r.planId}(${r.status})`).join(", ")}`);
         } else {
           lines.push("run: none");
         }

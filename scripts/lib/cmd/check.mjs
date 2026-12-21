@@ -10,6 +10,7 @@ import {
 } from "../plancheck.mjs";
 import { readRun, resolveRun } from "../run.mjs";
 import { loadSchemas } from "../schema.mjs";
+import { listWorktrees } from "../worktree.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -113,6 +114,20 @@ export async function specCheck(args = [], ctx = {}) {
   }
 }
 
+function hasLinkedWorktrees(repoRoot, fsImpl) {
+  try {
+    const dotGit = path.join(repoRoot, ".git");
+    const st = fsImpl.lstatSync(dotGit);
+    if (st.isFile()) return true;
+    if (!st.isDirectory()) return false;
+    const wtDir = path.join(dotGit, "worktrees");
+    const entries = fsImpl.readdirSync(wtDir);
+    return entries.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function specStatus(args = [], ctx = {}) {
   const {
     cwd = process.cwd(),
@@ -147,11 +162,33 @@ export async function specStatus(args = [], ctx = {}) {
       }
     }
 
+    const runs = [];
+    if (hasLinkedWorktrees(paths.repoRoot, fsImpl)) {
+      try {
+        const wts = listWorktrees(paths.repoRoot, gitOpts);
+        for (const wt of wts) {
+          if (!wt?.path || path.resolve(wt.path) === path.resolve(paths.repoRoot)) continue;
+          try {
+            const wtPaths = resolveRun(wt.path, gitOpts);
+            const { run: wtRun } = readRun(wtPaths, { bundleRoot });
+            runs.push({
+              specId: wtRun.specId,
+              planId: wtRun.planId,
+              status: wtRun.status,
+              worktree: wt.path,
+              branch: wt.branch ?? wtRun.branch ?? null
+            });
+          } catch {}
+        }
+      } catch {}
+    }
+
     const statusObj = computeSpecStatus(absSpecDir, {
       schemas,
       testGlobs,
       fs: fsImpl,
-      run
+      run,
+      runs
     });
 
     return {

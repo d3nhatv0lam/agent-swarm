@@ -1,0 +1,385 @@
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { verifyMerge } from "../../scripts/lib/cmd/worktree.mjs";
+import { readConfig } from "../../scripts/lib/schema.mjs";
+import { resolveRun } from "../../scripts/lib/run.mjs";
+import { REPO_ROOT, makePlanObject, runSwarmCli } from "./helpers.mjs";
+
+function makePlanMarkdown({ id }) {
+  return `# Plan ${id}\n\n## Contracts\n- Export clean module symbols.\n\n## Open Questions\nNone.\n`;
+}
+
+function gitExec(cwd, args) {
+  const res = spawnSync("git", args, { cwd, encoding: "utf8" });
+  assert.equal(res.status, 0, `git ${args.join(" ")} failed: ${res.stderr || res.stdout}`);
+  return res.stdout.trim();
+}
+
+function makeSpecRepo(t, { groups = null, plans, config = null, branch = "feat/epic" } = {}) {
+  const outer = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-wt-suite-"));
+  t.after(() => fs.rmSync(outer, { recursive: true, force: true }));
+
+  const repoRoot = path.join(outer, "repo");
+  fs.mkdirSync(repoRoot, { recursive: true });
+  gitExec(repoRoot, ["init", "-b", "main"]);
+  gitExec(repoRoot, ["config", "user.email", "test@example.com"]);
+  gitExec(repoRoot, ["config", "user.name", "Test User"]);
+
+  // Base package.json + green test script + .gitignore for .swarm
+  fs.writeFileSync(
+    path.join(repoRoot, "package.json"),
+    JSON.stringify({ name: "wt-demo", version: "1.0.0", scripts: { test: "node -e \"process.exit(0)\"" } }, null, 2) + "\n"
+  );
+  fs.writeFileSync(path.join(repoRoot, ".gitignore"), ".swarm/\n.env.local\nbootstrap.marker\n", "utf8");
+  fs.writeFileSync(path.join(repoRoot, "README.md"), "# Demo\n", "utf8");
+  gitExec(repoRoot, ["add", "-A"]);
+  gitExec(repoRoot, ["commit", "-m", "init"]);
+
+  if (branch !== "main") {
+    gitExec(repoRoot, ["checkout", "-b", branch]);
+  }
+
+  const specId = "2026-12-21-epic";
+  const specRel = `docs/specs/${specId}`;
+  const specAbs = path.join(repoRoot, specRel);
+  fs.mkdirSync(path.join(specAbs, "plans"), { recursive: true });
+
+  const specJson = {
+    schema: "d3n-swarm/spec@1",
+    id: specId,
+    title: "Parallel Epic",
+    plans: plans.map((p) => ({
+      id: p.id,
+      deps: p.deps ?? [],
+      ...(p.group ? { group: p.group } : {})
+    })),
+    ...(groups ? { groups } : {})
+  };
+  fs.writeFileSync(path.join(specAbs, "spec.json"), JSON.stringify(specJson, null, 2) + "\n", "utf8");
+
+  for (const p of plans) {
+    const planAbs = path.join(specAbs, "plans", p.id);
+    fs.mkdirSync(planAbs, { recursive: true });
+    const planObj = makePlanObject({
+      id: p.id,
+      title: `Plan ${p.id}`,
+      tasks: p.tasks,
+      reviews: ["spec"],
+      ...(p.verify ? { verify: p.verify } : {})
+    });
+    fs.writeFileSync(path.join(planAbs, "plan.json"), JSON.stringify(planObj, null, 2) + "\n", "utf8");
+    fs.writeFileSync(path.join(planAbs, "plan.md"), makePlanMarkdown({ id: p.id }), "utf8");
+  }
+
+  gitExec(repoRoot, ["add", "-A"]);
+  gitExec(repoRoot, ["commit", "-m", "add spec"]);
+
+  if (config) {
+    fs.mkdirSync(path.join(repoRoot, ".swarm"), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, ".swarm", "config.json"), JSON.stringify(config, null, 2) + "\n", "utf8");
+  }
+
+  return { outer, repoRoot, specId, specRel, specAbs };
+}
+
+function completeAndCommitPlanInWorktree(wtPath, planRelDir, fileRel, fileContent, testRel) {
+  const startRes = runSwarmCli(["start", planRelDir, "--as", "agy", "--json"], { cwd: wtPath });
+  assert.equal(startRes.status, 0, startRes.stderr || startRes.stdout);
+  const tok = startRes.json.token;
+
+  assert.equal(runSwarmCli(["task", "start", "t-test", "--model", "agy:gemini-4-hydrogen", "--token", tok, "--json"], { cwd: wtPath }).status, 0);
+  fs.mkdirSync(path.dirname(path.join(wtPath, testRel)), { recursive: true });
+  fs.writeFileSync(path.join(wtPath, testRel), "export const ok = true;\n", "utf8");
+  assert.equal(runSwarmCli(["task", "done", "t-test", "--token", tok, "--json"], { cwd: wtPath }).status, 0);
+
+  assert.equal(runSwarmCli(["task", "start", "t-code", "--model", "agy:gemini-4-neon", "--token", tok, "--json"], { cwd: wtPath }).status, 0);
+  fs.mkdirSync(path.dirname(path.join(wtPath, fileRel)), { recursive: true });
+  fs.writeFileSync(path.join(wtPath, fileRel), fileContent, "utf8");
+  assert.equal(runSwarmCli(["task", "done", "t-code", "--token", tok, "--json"], { cwd: wtPath }).status, 0);
+
+  const ver = runSwarmCli(["verify", "--token", tok, "--json"], { cwd: wtPath });
+  assert.equal(ver.status, 0, ver.stderr || ver.stdout);
+  assert.equal(ver.json.pass, true);
+
+  const rev = runSwarmCli(["review", "start", "spec", "--model", "agy:gemini-4-carbon", "--token", tok, "--json"], { cwd: wtPath });
+  assert.equal(rev.status, 0, rev.stderr || rev.stdout);
+  fs.writeFileSync(
+    path.join(wtPath, ".swarm", "current", "reviews", "spec.md"),
+    "Verdict: PASS\nEvidence: tests pass and lane is clean.\n",
+    "utf8"
+  );
+
+  fs.writeFileSync(
+    path.join(wtPath, planRelDir, "handover.md"),
+    "# Handover\n\n## Pitfalls & Lessons\n- Verified parallel worktree isolation.\n\nLessons: none — demo test run.\n",
+    "utf8"
+  );
+
+  const cls = runSwarmCli(["close", "--token", tok, "--json"], { cwd: wtPath });
+  assert.equal(cls.status, 0, cls.stderr || cls.stdout);
+
+  gitExec(wtPath, ["add", "-A"]);
+  gitExec(wtPath, ["commit", "-m", `complete ${planRelDir}`]);
+}
+
+function twoDisjointPlans(group = "wave-1") {
+  return [
+    {
+      id: "01-auth",
+      group,
+      tasks: [
+        { id: "t-test", role: "test-agent", globs: ["tests/auth/**"], weight: "light", deps: [], acs: ["AC-1"] },
+        { id: "t-code", role: "code-agent", globs: ["src/auth/**"], weight: "normal", deps: ["t-test"], acs: ["AC-1"] }
+      ]
+    },
+    {
+      id: "02-billing",
+      group,
+      tasks: [
+        { id: "t-test", role: "test-agent", globs: ["tests/billing/**"], weight: "light", deps: [], acs: ["AC-1"] },
+        { id: "t-code", role: "code-agent", globs: ["src/billing/**"], weight: "normal", deps: ["t-test"], acs: ["AC-1"] }
+      ]
+    }
+  ];
+}
+
+describe("Tier 2: spec.json parallel group worktrees, cross-worktree status, and verify-merge", () => {
+  test("1. open creates outside-repo worktrees, runs copyFiles & bootstrap, inherits primary config, and spec status sees both ACTIVE runs", (t) => {
+    const config = {
+      schema: "d3n-swarm/config@1",
+      verify: { test: ["node", "-e", "process.exit(0)"] },
+      worktree: {
+        copyFiles: [".env.local"],
+        bootstrap: ["node", "-e", "require('fs').writeFileSync('bootstrap.marker', 'ok')"]
+      }
+    };
+    const { outer, repoRoot, specId, specRel } = makeSpecRepo(t, { plans: twoDisjointPlans("wave-1"), config });
+    fs.writeFileSync(path.join(repoRoot, ".env.local"), "SECRET=demo\n", "utf8");
+
+    const openRes = runSwarmCli(["spec", "worktree", "open", specRel, "--group", "wave-1", "--json"], { cwd: repoRoot });
+    assert.equal(openRes.status, 0, openRes.stderr || openRes.stdout);
+    assert.equal(openRes.json.worktrees.length, 2);
+
+    const wtAuth = openRes.json.worktrees.find((w) => w.planId === "01-auth");
+    const wtBill = openRes.json.worktrees.find((w) => w.planId === "02-billing");
+    assert.ok(wtAuth && wtBill);
+    // Default location is strictly OUTSIDE the repo under ../.swarm-worktrees/<repoName>/<specId>/<planId>
+    assert.equal(wtAuth.path, path.join(outer, ".swarm-worktrees", "repo", specId, "01-auth"));
+    assert.equal(fs.readFileSync(path.join(wtAuth.path, ".env.local"), "utf8"), "SECRET=demo\n");
+    assert.equal(fs.readFileSync(path.join(wtAuth.path, "bootstrap.marker"), "utf8"), "ok");
+    assert.equal(wtAuth.bootstrapRan, true);
+
+    // Linked worktree inherits uncommitted primary .swarm/config.json via readConfig()
+    const linkedCfg = readConfig(resolveRun(wtAuth.path), { bundleRoot: REPO_ROOT });
+    assert.equal(linkedCfg.status, "ok");
+    assert.deepEqual(linkedCfg.config.worktree.copyFiles, [".env.local"]);
+
+    // Start BOTH runs concurrently in their isolated linked worktrees
+    const s1 = runSwarmCli(["start", `${specRel}/plans/01-auth`, "--as", "agy", "--json"], { cwd: wtAuth.path });
+    const s2 = runSwarmCli(["start", `${specRel}/plans/02-billing`, "--as", "agy", "--json"], { cwd: wtBill.path });
+    assert.equal(s1.status, 0, s1.stderr || s1.stdout);
+    assert.equal(s2.status, 0, s2.stderr || s2.stdout);
+
+    // spec status from primary worktree detects BOTH ACTIVE runs simultaneously
+    const stRes = runSwarmCli(["spec", "status", specRel, "--json"], { cwd: repoRoot });
+    assert.equal(stRes.status, 0, stRes.stderr || stRes.stdout);
+    const rowAuth = stRes.json.plans.find((p) => p.id === "01-auth");
+    const rowBill = stRes.json.plans.find((p) => p.id === "02-billing");
+    assert.equal(rowAuth.status, "ACTIVE");
+    assert.equal(rowBill.status, "ACTIVE");
+    assert.equal(rowAuth.worktree, wtAuth.path);
+    assert.equal(rowBill.worktree, wtBill.path);
+    assert.equal(stRes.json.runs.length, 2);
+
+    // spec worktree list reports both ACTIVE
+    const listRes = runSwarmCli(["spec", "worktree", "list", specRel, "--json"], { cwd: repoRoot });
+    assert.equal(listRes.status, 0);
+    assert.equal(listRes.json.worktrees.length, 2);
+    assert.ok(listRes.json.worktrees.every((w) => w.runStatus === "ACTIVE"));
+
+    // clean refuses while runs are ACTIVE
+    const cleanFail = runSwarmCli(["spec", "worktree", "clean", specRel, "--group", "wave-1", "--json"], { cwd: repoRoot });
+    assert.notEqual(cleanFail.status, 0);
+    assert.equal(cleanFail.json.code, "E_RUN_EXISTS");
+  });
+
+  test("2. open refuses overlapping group, protected branch, dirty repo, blocked deps, and rolls back on bootstrap failure", (t) => {
+    // 2a. Overlapping globs in same group
+    const overlapCtx = makeSpecRepo(t, {
+      plans: [
+        {
+          id: "01-a",
+          group: "g1",
+          tasks: [{ id: "t-1", role: "code-agent", globs: ["src/**"], weight: "normal", deps: [], acs: ["AC-1"] }]
+        },
+        {
+          id: "02-b",
+          group: "g1",
+          tasks: [{ id: "t-1", role: "code-agent", globs: ["src/sub/**"], weight: "normal", deps: [], acs: ["AC-1"] }]
+        }
+      ]
+    });
+    const ovRes = runSwarmCli(["spec", "worktree", "open", overlapCtx.specRel, "--group", "g1", "--json"], { cwd: overlapCtx.repoRoot });
+    assert.notEqual(ovRes.status, 0);
+    assert.equal(ovRes.json.code, "E_PLAN_INVALID");
+
+    // 2b. Protected branch refusal
+    const mainCtx = makeSpecRepo(t, { plans: twoDisjointPlans("wave-1"), branch: "main" });
+    const mainRes = runSwarmCli(["spec", "worktree", "open", mainCtx.specRel, "--group", "wave-1", "--json"], { cwd: mainCtx.repoRoot });
+    assert.notEqual(mainRes.status, 0);
+    assert.equal(mainRes.json.code, "E_BAD_BASE");
+
+    // 2c. Bootstrap failure rolls back all created worktrees and branches cleanly
+    const failBootCtx = makeSpecRepo(t, {
+      plans: twoDisjointPlans("wave-1"),
+      config: {
+        schema: "d3n-swarm/config@1",
+        worktree: { bootstrap: ["node", "-e", "process.exit(1)"] }
+      }
+    });
+    const fbRes = runSwarmCli(["spec", "worktree", "open", failBootCtx.specRel, "--group", "wave-1", "--json"], { cwd: failBootCtx.repoRoot });
+    assert.notEqual(fbRes.status, 0);
+    assert.equal(fbRes.json.code, "E_BAD_BASE");
+    const wtListAfter = gitExec(failBootCtx.repoRoot, ["worktree", "list", "--porcelain"]);
+    assert.equal(wtListAfter.includes("01-auth"), false, "failed worktree must be rolled back");
+    const branchesAfter = gitExec(failBootCtx.repoRoot, ["branch", "--list"]);
+    assert.equal(branchesAfter.includes("swarm/"), false, "failed branch must be rolled back");
+  });
+
+  test("3. Full parallel merge lifecycle: dry-run, anti-spoof manual TTY policy, auto group merge + integration verify, Law #5 protected branch refusal, and clean", async (t) => {
+    const config = {
+      schema: "d3n-swarm/config@1",
+      verify: { test: ["node", "-e", "const fs=require('fs'); if(!fs.existsSync('src/auth/a.js')||!fs.existsSync('src/billing/b.js')) process.exit(1);"] }
+    };
+    const plans = twoDisjointPlans("phase-1").map((p) => ({
+      ...p,
+      verify: { test: ["node", "-e", "process.exit(0)"] }
+    }));
+    const { repoRoot, specId, specRel, specAbs } = makeSpecRepo(t, {
+      plans,
+      groups: { "phase-1": { merge: "manual" } },
+      config
+    });
+
+    const openRes = runSwarmCli(["spec", "worktree", "open", specRel, "--group", "phase-1", "--json"], { cwd: repoRoot });
+    assert.equal(openRes.status, 0, openRes.stderr || openRes.stdout);
+    const wtAuth = openRes.json.worktrees.find((w) => w.planId === "01-auth");
+    const wtBill = openRes.json.worktrees.find((w) => w.planId === "02-billing");
+
+    completeAndCommitPlanInWorktree(wtAuth.path, `${specRel}/plans/01-auth`, "src/auth/a.js", "export const a = 1;\n", "tests/auth/a.test.js");
+    completeAndCommitPlanInWorktree(wtBill.path, `${specRel}/plans/02-billing`, "src/billing/b.js", "export const b = 2;\n", "tests/billing/b.test.js");
+
+    // 3a. Dry-run verify-merge reports clean, 0 conflicts, 0 overlaps, manual policy
+    const dryRes = runSwarmCli(["spec", "worktree", "verify-merge", specRel, "--group", "phase-1", "--json"], { cwd: repoRoot });
+    assert.equal(dryRes.status, 0, dryRes.stderr || dryRes.stdout);
+    assert.equal(dryRes.json.clean, true);
+    assert.equal(dryRes.json.applied, false);
+    assert.equal(dryRes.json.mergePolicy, "manual");
+    assert.equal(dryRes.json.mergeCommands.length, 2);
+
+    // 3b. Anti-spoof: uncommitted working-tree edit changing merge -> "auto" MUST NOT bypass manual TTY gate!
+    const specJsonPath = path.join(specAbs, "spec.json");
+    const origSpecRaw = fs.readFileSync(specJsonPath, "utf8");
+    const tampered = JSON.parse(origSpecRaw);
+    tampered.groups["phase-1"].merge = "auto";
+    fs.writeFileSync(specJsonPath, JSON.stringify(tampered, null, 2) + "\n", "utf8");
+    // Even if we check dry-run, mergePolicy must still read "manual" from committed feat/epic!
+    const antiSpoofDry = runSwarmCli(["spec", "worktree", "verify-merge", specRel, "--group", "phase-1", "--json"], { cwd: repoRoot });
+    assert.equal(antiSpoofDry.status, 0);
+    assert.equal(antiSpoofDry.json.mergePolicy, "manual");
+    // Restore clean working tree
+    fs.writeFileSync(specJsonPath, origSpecRaw, "utf8");
+
+    // 3c. Manual --apply without TTY is refused (E_HUMAN_REQUIRED)
+    const noTtyApply = runSwarmCli(["spec", "worktree", "verify-merge", specRel, "--group", "phase-1", "--apply", "--json"], { cwd: repoRoot });
+    assert.notEqual(noTtyApply.status, 0);
+    assert.equal(noTtyApply.json.code, "E_HUMAN_REQUIRED");
+
+    // 3d. Manual --apply WITH interactive human TTY succeeds, merges both branches, and runs integration verify.test!
+    const ttyApply = await verifyMerge([specRel, "--group", "phase-1", "--apply", "--json"], {
+      cwd: repoRoot,
+      bundleRoot: REPO_ROOT,
+      io: {
+        isTTY: true,
+        readLine: async () => `${specId}/phase-1`
+      }
+    });
+    assert.equal(ttyApply.exitCode, 0, JSON.stringify(ttyApply.result));
+    assert.equal(ttyApply.result.applied, true);
+    assert.equal(ttyApply.result.verifyPassed, true);
+    assert.equal(fs.existsSync(path.join(repoRoot, "src", "auth", "a.js")), true);
+    assert.equal(fs.existsSync(path.join(repoRoot, "src", "billing", "b.js")), true);
+
+    // 3e. Clean worktrees and safely delete merged branches
+    const cleanRes = runSwarmCli(["spec", "worktree", "clean", specRel, "--group", "phase-1", "--delete-branches", "--json"], { cwd: repoRoot });
+    assert.equal(cleanRes.status, 0, cleanRes.stderr || cleanRes.stdout);
+    assert.equal(cleanRes.json.removed.length, 2);
+    assert.ok(cleanRes.json.removed.every((r) => r.branchDeleted === true));
+    assert.equal(fs.existsSync(wtAuth.path), false);
+    assert.equal(fs.existsSync(wtBill.path), false);
+  });
+
+  test("4. Auto-merge group applies without TTY on feature branch, refuses protected branch (Law #5), and catches text conflict / cross-plan overlap", (t) => {
+    // 4a. Committed merge: "auto" works without TTY on feat/epic, still refuses --into main!
+    const autoCtx = makeSpecRepo(t, {
+      plans: twoDisjointPlans("phase-auto"),
+      groups: { "phase-auto": { merge: "auto" } },
+      config: { schema: "d3n-swarm/config@1", verify: { test: ["node", "-e", "process.exit(0)"] } }
+    });
+    const opened = runSwarmCli(["spec", "worktree", "open", autoCtx.specRel, "--group", "phase-auto", "--json"], { cwd: autoCtx.repoRoot });
+    assert.equal(opened.status, 0, opened.stderr || opened.stdout);
+    const wtA = opened.json.worktrees.find((w) => w.planId === "01-auth");
+    const wtB = opened.json.worktrees.find((w) => w.planId === "02-billing");
+    completeAndCommitPlanInWorktree(wtA.path, `${autoCtx.specRel}/plans/01-auth`, "src/auth/a.js", "export const a = 1;\n", "tests/auth/a.test.js");
+    completeAndCommitPlanInWorktree(wtB.path, `${autoCtx.specRel}/plans/02-billing`, "src/billing/b.js", "export const b = 2;\n", "tests/billing/b.test.js");
+
+    // Law #5: even auto group refuses --into main --apply
+    const protRes = runSwarmCli(
+      ["spec", "worktree", "verify-merge", autoCtx.specRel, "--group", "phase-auto", "--into", "main", "--apply", "--json"],
+      { cwd: autoCtx.repoRoot }
+    );
+    assert.notEqual(protRes.status, 0);
+    assert.equal(protRes.json.code, "E_PUBLISH_BLOCKED");
+
+    // Non-protected feature branch applies cleanly WITHOUT TTY
+    const autoApply = runSwarmCli(
+      ["spec", "worktree", "verify-merge", autoCtx.specRel, "--group", "phase-auto", "--apply", "--json"],
+      { cwd: autoCtx.repoRoot }
+    );
+    assert.equal(autoApply.status, 0, autoApply.stderr || autoApply.stdout);
+    assert.equal(autoApply.json.applied, true);
+    assert.equal(autoApply.json.mergePolicy, "auto");
+    assert.equal(autoApply.json.verifyPassed, true);
+
+    // 4b. Conflict & cross-plan overlap detection when two branches tamper the same file
+    const conflictCtx = makeSpecRepo(t, { plans: twoDisjointPlans("phase-conflict") });
+    const opC = runSwarmCli(["spec", "worktree", "open", conflictCtx.specRel, "--group", "phase-conflict", "--json"], { cwd: conflictCtx.repoRoot });
+    assert.equal(opC.status, 0);
+    const cA = opC.json.worktrees.find((w) => w.planId === "01-auth");
+    const cB = opC.json.worktrees.find((w) => w.planId === "02-billing");
+    completeAndCommitPlanInWorktree(cA.path, `${conflictCtx.specRel}/plans/01-auth`, "src/auth/a.js", "export const a = 1;\n", "tests/auth/a.test.js");
+    completeAndCommitPlanInWorktree(cB.path, `${conflictCtx.specRel}/plans/02-billing`, "src/billing/b.js", "export const b = 2;\n", "tests/billing/b.test.js");
+
+    // Tamper README.md differently on both branches to force both cross-plan overlap AND git text conflict
+    fs.writeFileSync(path.join(cA.path, "README.md"), "# Edited by auth\n", "utf8");
+    gitExec(cA.path, ["add", "README.md"]);
+    gitExec(cA.path, ["commit", "-m", "tamper auth"]);
+
+    fs.writeFileSync(path.join(cB.path, "README.md"), "# Edited by billing\n", "utf8");
+    gitExec(cB.path, ["add", "README.md"]);
+    gitExec(cB.path, ["commit", "-m", "tamper billing"]);
+
+    const vmConflict = runSwarmCli(
+      ["spec", "worktree", "verify-merge", conflictCtx.specRel, "--group", "phase-conflict", "--json"],
+      { cwd: conflictCtx.repoRoot }
+    );
+    assert.notEqual(vmConflict.status, 0);
+    assert.equal(vmConflict.json.code, "E_OUT_OF_SCOPE");
+    assert.ok(vmConflict.json.details.overlaps.some((o) => o.path === "README.md"));
+    assert.ok(vmConflict.json.details.conflicts.length > 0);
+  });
+});

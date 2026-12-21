@@ -713,7 +713,7 @@ export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs
 
 export function specStatus(
   specDir,
-  { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs: fsOverride, run = null } = {}
+  { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs: fsOverride, run = null, runs = null } = {}
 ) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const activeSchemas = schemas ?? getDefaultSchemas();
@@ -750,16 +750,29 @@ export function specStatus(
   }
 
   let runSummary = null;
-  let activePlanId = null;
-  let activeStatus = null;
+  const activeByPlan = new Map();
   if (run && typeof run === "object") {
     if (run.corrupt === true) {
       runSummary = { corrupt: true };
     } else if (typeof run.planId === "string" && typeof run.status === "string") {
       runSummary = { planId: run.planId, status: run.status };
       if (run.specId === specId) {
-        activePlanId = run.planId;
-        activeStatus = run.status;
+        activeByPlan.set(run.planId, { status: run.status, worktree: run.worktree ?? null, branch: run.branch ?? null });
+      }
+    }
+  }
+  const activeRuns = [];
+  if (Array.isArray(runs)) {
+    for (const r of runs) {
+      if (!r || typeof r !== "object" || r.corrupt === true) continue;
+      if (r.specId === specId && typeof r.planId === "string" && typeof r.status === "string") {
+        activeByPlan.set(r.planId, { status: r.status, worktree: r.worktree ?? null, branch: r.branch ?? null });
+        activeRuns.push({
+          planId: r.planId,
+          status: r.status,
+          worktree: r.worktree ?? null,
+          branch: r.branch ?? null
+        });
       }
     }
   }
@@ -772,11 +785,12 @@ export function specStatus(
   const planRows = [];
   for (const p of specObj.plans) {
     const deps = Array.isArray(p.deps) ? [...p.deps] : [];
+    const activeInfo = activeByPlan.get(p.id) ?? null;
     let status;
     if (closedMap.get(p.id)) {
       status = "CLOSED";
-    } else if (activePlanId === p.id) {
-      status = activeStatus;
+    } else if (activeInfo) {
+      status = activeInfo.status;
     } else if (inCycle.has(p.id) || hasUnknownDep.has(p.id)) {
       status = "INVALID";
     } else {
@@ -793,7 +807,11 @@ export function specStatus(
         status = "READY";
       }
     }
-    planRows.push({ id: p.id, status, deps, wave: null });
+    const row = { id: p.id, status, deps, wave: null };
+    if (p.group) row.group = p.group;
+    if (activeInfo?.worktree) row.worktree = activeInfo.worktree;
+    if (activeInfo?.branch) row.branch = activeInfo.branch;
+    planRows.push(row);
   }
 
   // Kahn levels (0-based) over non-INVALID plans
@@ -850,6 +868,7 @@ export function specStatus(
     specId,
     plans: planRows,
     waves,
-    run: runSummary
+    run: runSummary,
+    ...(activeRuns.length > 0 ? { runs: activeRuns } : {})
   };
 }

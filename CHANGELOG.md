@@ -4,6 +4,20 @@ All notable changes to `agent-swarm` are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-21
+
+### Added
+- **Tier 1 Parallel Subagent Isolation (`sessionId -> taskId` + Shell Lane Guard):**
+  - Hooks automatically extract `# Task Brief: <id>` on subagent spawn across Antigravity (`PostToolUse` `invoke_subagent`), Claude Code (`PostToolUse` `Agent|Task`, wired via `sync-adapters.mjs`), and Codex (`SWARM_TASK`), validating task-to-role ownership before persisting `taskId` into `sessions.json`.
+  - `allowedWrite()` enforces strict per-task globs when pinned, and applies a **hybrid fail-closed** policy when `>= 2` same-role tasks run concurrently without `taskId` binding (falling back by role when only 1 task of that role is running).
+  - Active worker shell commands now enforce lane isolation on resolved write targets (tracking `cd <subdir>`, allowing `mkdir` on glob ancestor directories and non-repo paths like `/tmp`, and blocking mutating `git worktree` subcommands while keeping `git worktree list` allowed).
+- **Configurable Escalation Caps (`config.retries`):**
+  - Added optional `retries: { maxAttempts, maxReopens, maxReviewStarts, maxQuotaRetries }` in `.swarm/config.json` (defaults `2, 2, 3, 6`) with independent per-task (`attempts`, `reopens`, `quotaRetries`) and per-review-kind (`reviews[kind].attempts`) counters that trigger `E_ATTEMPTS_EXHAUSTED` and reset on `plan amend`.
+- **Tier 2 Parallel Spec Worktrees (`d3n-swarm spec worktree`):**
+  - Added `d3n-swarm spec worktree open|list|verify-merge|clean` backed by linked git worktrees (default outside repo at `../.swarm-worktrees/<repo>/<specId>/<planId>`, configurable via `config.worktree.{dir,bootstrap,bootstrapTimeoutSec,copyFiles}`), with `readConfig()` linked-worktree fallback to primary `.swarm/config.json`.
+  - Added optional `spec.json` `groups.<name>.merge` (`"manual"` default with human TTY confirmation, or `"auto"` for non-protected feature branches, read strictly from committed `spec.json` on the target branch to prevent agent spoofing) plus read-only `git merge-tree` conflict & cross-plan diff overlap checks and post-merge integration `verify.test` on `--apply`.
+  - Upgraded `d3n-swarm spec status` to aggregate live `ACTIVE`/`PAUSED` runs across all linked worktrees.
+
 ## [3.1.0] - 2026-12-21
 
 ### Added

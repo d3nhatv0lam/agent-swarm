@@ -3,7 +3,7 @@ name: agent-swarm
 description: Execute an enforced multi-agent swarm (/agent-swarm) from a READY plan directory using the d3n-swarm CLI, lane isolation, green verification, and independent reviews.
 ---
 
-# Agent Swarm (`agent-swarm` v3.1)
+# Agent Swarm (`agent-swarm` v3.2)
 
 Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` hooks active.
 
@@ -11,7 +11,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 
 ## 1. Check Status & Validate Plan
 1. Run `d3n-swarm status --json`. If a run already exists (`ACTIVE` or `PAUSED`), resume from its current state without re-running completed tasks.
-2. For a spec directory (`docs/specs/<spec-id>/`), run `d3n-swarm spec status <specDir>` and `d3n-swarm spec check <specDir>` to pick the next ready plan.
+2. For a spec directory (`docs/specs/<spec-id>/`), run `d3n-swarm spec status <specDir>` and `d3n-swarm spec check <specDir>` to pick the next ready plan. For parallel `group`s, open isolated linked worktrees with `d3n-swarm spec worktree open <specDir> --group <group>`, track them with `spec status` / `spec worktree list`, verify merges with `spec worktree verify-merge`, and clean up with `spec worktree clean`.
 3. For a plan directory, run `d3n-swarm plan check <planDir>` (exit `0` ok, `2` refused — including unresolved `[NEEDS CLARIFICATION]` or `## Open Questions`). If no plan exists yet, run `skills/brainstorm/SKILL.md` (for large/ambiguous work) and/or `skills/plan-intake/SKILL.md`.
 4. Confirm a clean working tree on a non-`main`/`master` branch, read `docs/LESSONS.md` (if present) and `.swarm/config.json` (if present).
 
@@ -19,10 +19,10 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 1. Start the run: `d3n-swarm start <planDir> --as <harness> --json`. Keep the returned `--token` in memory.
 2. Dispatch tasks in dependency waves:
    - `d3n-swarm task start <id> --model <m> --token <t>`
-   - `d3n-swarm task brief <id>` (injects `contractNotes` + `testFiles`) → pass brief to `invoke_subagent(TypeName="<role>")`.
+   - `d3n-swarm task brief <id>` (includes `# Task Brief: <id>`, `contractNotes`, and `testFiles`) → pass verbatim to `invoke_subagent(TypeName="<role>")` so hooks pin `sessionId -> taskId` for parallel same-role tasks.
    - Finish each task with `d3n-swarm task done <id> --token <t>` (locks `task.files`, unlocks downstream `deps`), or record failures via `d3n-swarm task fail <id> ...`.
 3. Run `d3n-swarm verify --token <t>` once implementation and tests are complete to record fresh green suite evidence.
-4. Escalation cap (`N = 2`): after 2 consecutive failed fix attempts, stop and escalate to the human.
+4. Escalation caps (`config.retries`, defaults `maxAttempts=2`, `maxReopens=2`, `maxReviewStarts=3`, `maxQuotaRetries=6`): when any task or review kind hits `E_ATTEMPTS_EXHAUSTED`, stop and escalate to the human.
 5. Mid-run changes: use `d3n-swarm plan amend` (human TTY required for risky changes). Pause/resume/abort/takeover are human-run commands (`d3n-swarm pause|resume|abort|takeover`).
 
 ## 3. Reviews, Handover & Close

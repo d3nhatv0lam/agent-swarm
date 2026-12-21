@@ -355,9 +355,37 @@ export function validate(schema, value, { schemas = {} } = {}) {
   return { ok: errors.length === 0, errors };
 }
 
+function primaryConfigFileForLinkedWorktree(paths, fsImpl) {
+  const repoRoot = paths?.repoRoot;
+  if (!repoRoot) return null;
+  const dotGit = path.join(repoRoot, ".git");
+  try {
+    const st = fsImpl.lstatSync(dotGit);
+    if (!st.isFile()) return null;
+    const text = fsImpl.readFileSync(dotGit, "utf8");
+    const m = /^gitdir:\s*(.+)$/m.exec(text);
+    if (!m) return null;
+    const gitDir = path.resolve(repoRoot, m[1].trim());
+    const commondirFile = path.join(gitDir, "commondir");
+    let commonGitDir = null;
+    try {
+      const rel = fsImpl.readFileSync(commondirFile, "utf8").trim();
+      if (rel) commonGitDir = path.resolve(gitDir, rel);
+    } catch {}
+    if (!commonGitDir) return null;
+    const primaryRoot = path.dirname(commonGitDir);
+    if (path.resolve(primaryRoot) === path.resolve(repoRoot)) return null;
+    const relConfig = path.relative(repoRoot, paths.configFile);
+    if (!relConfig || relConfig.startsWith("..") || path.isAbsolute(relConfig)) return null;
+    return path.join(primaryRoot, relConfig);
+  } catch {
+    return null;
+  }
+}
+
 export function readConfig(paths, { bundleRoot = DEFAULT_BUNDLE_ROOT, schemas, fs: fsOverride } = {}) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
-  const configFile = paths?.configFile;
+  let configFile = paths?.configFile;
   if (!configFile) {
     return { status: "missing", config: null, errors: [] };
   }
@@ -367,13 +395,31 @@ export function readConfig(paths, { bundleRoot = DEFAULT_BUNDLE_ROOT, schemas, f
     st = fsImpl.lstatSync(configFile);
   } catch (err) {
     if (err?.code === "ENOENT" || err?.code === "ENOTDIR") {
-      return { status: "missing", config: null, errors: [] };
+      const fallback = primaryConfigFileForLinkedWorktree(paths, fsImpl);
+      if (fallback) {
+        try {
+          st = fsImpl.lstatSync(fallback);
+          configFile = fallback;
+        } catch (fbErr) {
+          if (fbErr?.code === "ENOENT" || fbErr?.code === "ENOTDIR") {
+            return { status: "missing", config: null, errors: [] };
+          }
+          return {
+            status: "invalid",
+            config: null,
+            errors: [{ path: "$", message: `config.json unreadable (${fbErr?.code ?? "stat failed"})` }]
+          };
+        }
+      } else {
+        return { status: "missing", config: null, errors: [] };
+      }
+    } else {
+      return {
+        status: "invalid",
+        config: null,
+        errors: [{ path: "$", message: `config.json unreadable (${err?.code ?? "stat failed"})` }]
+      };
     }
-    return {
-      status: "invalid",
-      config: null,
-      errors: [{ path: "$", message: `config.json unreadable (${err?.code ?? "stat failed"})` }]
-    };
   }
 
   if (st.isSymbolicLink() || !st.isFile()) {
