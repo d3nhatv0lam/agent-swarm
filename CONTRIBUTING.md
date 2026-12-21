@@ -4,7 +4,7 @@ Thanks for taking the time to contribute.
 
 ## Prerequisites
 
-- Node.js `>= 22` (the project has zero runtime dependencies)
+- Node.js `>= 22` (the `d3n-swarm` runtime CLI and hooks have zero dependencies; the interactive installer uses `@clack/prompts`)
 - Git
 
 ## Local Setup & Tests
@@ -12,6 +12,7 @@ Thanks for taking the time to contribute.
 ```bash
 git clone https://github.com/d3nhatv0lam/agent-swarm.git
 cd agent-swarm
+npm install
 npm test
 ```
 
