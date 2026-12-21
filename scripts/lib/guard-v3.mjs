@@ -9,7 +9,7 @@ import { loadRoleDefaults } from "./agents.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
 import { inspect, scan } from "./hook-rules.mjs";
-import { allowedWrite, resolveV3Role, specDirOf } from "./perm.mjs";
+import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { publishDecision } from "./publish.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
 
@@ -162,7 +162,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const inspected = cmdEntries.map((entry) => {
     const entryCwd = entry.cwd ? normAbs(entry.cwd) : repoReal;
     const res = inspect(entry.command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd });
-    return { cwd: entryCwd, hits: res.hits, writes: res.writes };
+    return { cwd: entryCwd, hits: res.hits, writes: res.writes, writeEntries: res.writeEntries ?? [] };
   });
   const findHit = (...groups) => {
     for (const item of inspected) {
@@ -295,12 +295,13 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     const roleDefaults = loadRoleDefaults(bundleRoot);
     const workerRoles = new Set(Object.keys(roleDefaults).filter((r) => r !== "orchestrator"));
     const sessions = readV3Sessions(paths);
-    const role = resolveV3Role(ctx, { run, sessions, env, workerRoles });
+    const { role, taskId } = resolveV3Session(ctx, { run, sessions, env, workerRoles });
+    const specDir = specDirOf(run);
+    const ambiguousUnpinned = isAmbiguousUnpinned(run, role, taskId);
 
     if (editPaths.length > 0) {
       const currentReal = normAbs(paths.currentDir);
       const orchDirReal = normAbs(path.join(paths.currentDir, "orchestrator"));
-      const specDir = specDirOf(run);
       for (const p of editPaths) {
         const real = normAbs(p);
         if (repoReal === null || !isSameOrInside(real, repoReal)) {
@@ -322,7 +323,12 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
           if (!role) {
             return deny("[E_ROLE_UNKNOWN] Unmapped session cannot edit files during an active run.");
           }
-          if (!allowedWrite(run, role, p, { paths, specDir })) {
+          if (!allowedWrite(run, role, p, { paths, specDir, taskId })) {
+            if (ambiguousUnpinned) {
+              return deny(
+                `[E_OUT_OF_SCOPE] Multiple "${role}" tasks are running concurrently without taskId binding; pass "# Task Brief: <id>" or SWARM_TASK: ${p}`
+              );
+            }
             return deny(`[E_OUT_OF_SCOPE] Role "${role}" is not allowed to write: ${p}`);
           }
         }
@@ -339,6 +345,41 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef }, inspected);
         if (roleCmdErr !== null) {
           return deny(`[E_OUT_OF_SCOPE] ${roleCmdErr}`);
+        }
+        if (role !== "orchestrator" && !roleDef.readOnly && repoReal !== null) {
+          for (const item of inspected) {
+            const base = item.cwd ?? repoReal;
+            for (const entry of item.writeEntries) {
+              const tok = entry?.target;
+              if (
+                typeof tok !== "string" ||
+                tok.length === 0 ||
+                /^(~|\$HOME|\$\{HOME\})/.test(tok) ||
+                tok.includes("$") ||
+                tok === "/dev/null"
+              ) {
+                continue;
+              }
+              const abs = path.isAbsolute(tok) ? tok : path.resolve(base, tok);
+              const real = normAbs(abs);
+              if (!isSameOrInside(real, repoReal)) continue;
+              if (
+                !allowedWrite(run, role, abs, {
+                  paths,
+                  specDir,
+                  taskId,
+                  allowGlobParents: Boolean(entry.isMaker)
+                })
+              ) {
+                if (ambiguousUnpinned) {
+                  return deny(
+                    `[E_OUT_OF_SCOPE] Multiple "${role}" tasks are running concurrently without taskId binding; pass "# Task Brief: <id>" or SWARM_TASK: ${tok}`
+                  );
+                }
+                return deny(`[E_OUT_OF_SCOPE] Role "${role}" shell write outside assigned lane: ${tok}`);
+              }
+            }
+          }
         }
       }
     }

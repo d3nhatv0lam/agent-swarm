@@ -290,6 +290,9 @@ export async function amend(args = [], ctx = {}) {
           model: prev.model,
           history: Array.isArray(prev.history) ? [...prev.history] : []
         };
+        if (prev.reopens !== undefined) {
+          merged.reopens = isRisky ? 0 : prev.reopens;
+        }
         if (prev.effort !== undefined) {
           merged.effort = prev.effort;
         }
@@ -329,6 +332,8 @@ export async function amend(args = [], ctx = {}) {
       }
       task.state = "pending";
       task.attempts = 0;
+      task.quotaRetries = 0;
+      if (task.reopens !== undefined) task.reopens = 0;
       task.history = [...task.history, { at: iso, event: "reset" }];
       resetIds.push(tid);
     }

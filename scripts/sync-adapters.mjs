@@ -69,15 +69,15 @@ export function renderSkill(raw, outDir, bundleRoot = BUNDLE_ROOT, { preferAbsol
 
 export const renderPlanIntakeSkill = renderSkill;
 
-function mergePreToolUseHook(existing, scriptName, entry) {
+function mergeHookEvent(existing, eventName, scriptName, entry) {
   const next = { ...existing };
   const hooks = next.hooks && typeof next.hooks === "object" && !Array.isArray(next.hooks) ? { ...next.hooks } : {};
-  const prevPre = Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : [];
-  const kept = prevPre.filter((item) => {
+  const prev = Array.isArray(hooks[eventName]) ? hooks[eventName] : [];
+  const kept = prev.filter((item) => {
     const inner = Array.isArray(item?.hooks) ? item.hooks : [item];
     return !inner.some((h) => typeof h?.command === "string" && h.command.includes(scriptName));
   });
-  hooks.PreToolUse = [...kept, entry];
+  hooks[eventName] = [...kept, entry];
   next.hooks = hooks;
   return next;
 }
@@ -233,9 +233,14 @@ export function exportAdapters({
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".claude/skills", warn, { preferAbsolute });
     const settingsPath = path.join(outDir, ".claude", "settings.json");
     const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
-    const merged = mergePreToolUseHook(current, "hook-claude.mjs", {
+    const claudeHookCmd = hookCommandFor(outDir, "hook-claude.mjs", bundleRoot, { preferAbsolute });
+    let merged = mergeHookEvent(current, "PreToolUse", "hook-claude.mjs", {
       matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
-      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs", bundleRoot, { preferAbsolute }), timeout: 10 }]
+      hooks: [{ type: "command", command: claudeHookCmd, timeout: 10 }]
+    });
+    merged = mergeHookEvent(merged, "PostToolUse", "hook-claude.mjs", {
+      matcher: "Agent|Task",
+      hooks: [{ type: "command", command: claudeHookCmd, timeout: 10 }]
     });
     fs.writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
     return { agentsDir: agentsOut, skillsDir, skillFile, skillFiles, hookConfig: settingsPath, warnings };
@@ -259,7 +264,7 @@ export function exportAdapters({
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".agents/skills", warn, { preferAbsolute });
     const hooksPath = path.join(outDir, ".codex", "hooks.json");
     const currentHooks = readJsonOrEmpty(hooksPath, ".codex/hooks.json");
-    const mergedHooks = mergePreToolUseHook(currentHooks, "hook-codex.mjs", {
+    const mergedHooks = mergeHookEvent(currentHooks, "PreToolUse", "hook-codex.mjs", {
       matcher: "Bash|shell|local_shell|exec_command|container\\.exec|apply_patch",
       hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-codex.mjs", bundleRoot, { preferAbsolute }), timeout: 10 }]
     });

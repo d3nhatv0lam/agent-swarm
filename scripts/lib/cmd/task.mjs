@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { head } from "../git.mjs";
 import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
-import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags } from "./common.mjs";
+import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags, readRetryCaps } from "./common.mjs";
 import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -244,15 +244,16 @@ export async function fail(args = [], ctx = {}) {
       throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task must be running");
     }
 
+    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl });
     let attempts = task.attempts;
     let quotaRetries = task.quotaRetries;
     let state;
     if (exitKind === "error") {
       attempts = task.attempts + 1;
-      state = attempts >= 2 ? "blocked" : "failed";
+      state = attempts >= caps.maxAttempts ? "blocked" : "failed";
     } else {
       quotaRetries = task.quotaRetries + 1;
-      state = "failed";
+      state = quotaRetries >= caps.maxQuotaRetries ? "blocked" : "failed";
     }
 
     const histEntry = {
@@ -307,6 +308,17 @@ export async function reopen(args = [], ctx = {}) {
       throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task must be done to reopen");
     }
 
+    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl });
+    const prevReopens = typeof task.reopens === "number" ? task.reopens : 0;
+    if (prevReopens >= caps.maxReopens) {
+      throwFail(
+        "E_ATTEMPTS_EXHAUSTED",
+        { task: id, reopens: prevReopens, maxReopens: caps.maxReopens },
+        `Task "${id}" reached reopen limit (${caps.maxReopens}); escalate to human or amend plan`
+      );
+    }
+
+    const nextReopens = prevReopens + 1;
     const histEntry = {
       at: now().toISOString(),
       event: "reopen",
@@ -317,6 +329,7 @@ export async function reopen(args = [], ctx = {}) {
       const reopened = {
         ...t,
         state: "pending",
+        reopens: nextReopens,
         history: [...t.history, histEntry]
       };
       delete reopened.files;
@@ -329,6 +342,7 @@ export async function reopen(args = [], ctx = {}) {
       result: envelope({
         task: id,
         state: "pending",
+        reopens: nextReopens,
         ...(reason ? { reason } : {})
       })
     };

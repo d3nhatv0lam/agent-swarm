@@ -31,6 +31,7 @@ const VALIDATION_KEYWORDS = new Set([
   "minItems",
   "maxItems",
   "minimum",
+  "maximum",
   "minLength",
   "$ref"
 ]);
@@ -200,6 +201,9 @@ function validateNode(schema, value, p, root, schemas, errors) {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (Object.hasOwn(schema, "minimum") && value < schema.minimum) {
       errors.push({ path: p, message: `Number must be >= ${schema.minimum}` });
+    }
+    if (Object.hasOwn(schema, "maximum") && value > schema.maximum) {
+      errors.push({ path: p, message: `Number must be <= ${schema.maximum}` });
     }
   }
 
