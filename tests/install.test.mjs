@@ -848,7 +848,7 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.m
   assert.equal(pkg.bin?.["d3n-swarm"], "./scripts/swarm.mjs");
   assert.notEqual(pkg.private, true);
   assert.equal(pkg.publishConfig?.access, "public");
-  const expectedFiles = [...BUNDLE_ITEMS, "README.md", "CHANGELOG.md"].sort();
+  const expectedFiles = [...BUNDLE_ITEMS, "README.md", "CHANGELOG.md", "NOTICE"].sort();
   assert.equal(Array.isArray(pkg.files), true);
   assert.deepEqual([...pkg.files].sort(), expectedFiles);
   const repoUrl = typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url;
