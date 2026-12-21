@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
+import { SwarmError, envelope, exitFor, fail, parseFlags, readRetryCaps } from "./common.mjs";
 import { assertPlanUnchanged, loadActive, snapshotPlan } from "./guards.mjs";
 import { contentFp } from "../git.mjs";
 import { loadModels, pickEntry } from "../models.mjs";
@@ -63,6 +63,23 @@ export async function start(args = [], ctx = {}) {
       fail("E_TASKS_OPEN", { open: openTasks }, "All tasks must be done before starting a review");
     }
 
+    // 2c. Per-review-kind retry cap (prevents infinite INCONCLUSIVE / reopen review loops)
+    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl });
+    const prevReview = run.reviews?.[kind];
+    const prevAttempts =
+      typeof prevReview?.attempts === "number"
+        ? prevReview.attempts
+        : prevReview
+          ? 1
+          : 0;
+    if (prevAttempts >= caps.maxReviewStarts) {
+      fail(
+        "E_ATTEMPTS_EXHAUSTED",
+        { kind, attempts: prevAttempts, maxReviewStarts: caps.maxReviewStarts },
+        `Review "${kind}" reached start limit (${caps.maxReviewStarts}); escalate to human or amend plan`
+      );
+    }
+
     // 3. Model allowlist (AC-6)
     const models = loadModels(bundleRoot);
     const snapPlan = snapshotPlan(snapshot);
@@ -116,6 +133,7 @@ export async function start(args = [], ctx = {}) {
       ...(fsOverride ? { fs: fsImpl } : {})
     });
     const startedAt = now().toISOString();
+    const nextAttempts = prevAttempts + 1;
     const nextRun = {
       ...run,
       reviews: {
@@ -124,7 +142,8 @@ export async function start(args = [], ctx = {}) {
           planFp: run.planFp,
           contentFp: fp,
           model,
-          startedAt
+          startedAt,
+          attempts: nextAttempts
         }
       }
     };
@@ -136,7 +155,7 @@ export async function start(args = [], ctx = {}) {
 
     return {
       exitCode: 0,
-      result: envelope({ kind, contentFp: fp, warnings })
+      result: envelope({ kind, contentFp: fp, attempts: nextAttempts, warnings })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

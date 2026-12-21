@@ -3,8 +3,27 @@ import fs from "node:fs";
 import path from "node:path";
 import { MAX_FILE_BYTES, RULE_OF, SwarmError, fail } from "../errors.mjs";
 import { formatUtcStamp } from "../run.mjs";
+import { readConfig } from "../schema.mjs";
 
 export { MAX_FILE_BYTES, RULE_OF, SwarmError, fail, formatUtcStamp };
+
+export const DEFAULT_RETRIES = Object.freeze({
+  maxAttempts: 2,
+  maxReopens: 2,
+  maxReviewStarts: 3,
+  maxQuotaRetries: 6
+});
+
+export function readRetryCaps(paths, { bundleRoot, fs: fsImpl } = {}) {
+  const cfg = readConfig(paths, { bundleRoot, fs: fsImpl });
+  const r = cfg.status === "ok" && cfg.config?.retries ? cfg.config.retries : {};
+  return {
+    maxAttempts: Number.isInteger(r.maxAttempts) ? r.maxAttempts : DEFAULT_RETRIES.maxAttempts,
+    maxReopens: Number.isInteger(r.maxReopens) ? r.maxReopens : DEFAULT_RETRIES.maxReopens,
+    maxReviewStarts: Number.isInteger(r.maxReviewStarts) ? r.maxReviewStarts : DEFAULT_RETRIES.maxReviewStarts,
+    maxQuotaRetries: Number.isInteger(r.maxQuotaRetries) ? r.maxQuotaRetries : DEFAULT_RETRIES.maxQuotaRetries
+  };
+}
 
 export function parseFlags(args = [], spec = {}) {
   const valueFlags = new Set(spec.value ?? []);

@@ -39,13 +39,16 @@ export async function runArgv(
   assertAllowedCommand(argv);
   const resolved = resolveArgv(argv);
 
-  const openFlags =
-    fs.constants.O_WRONLY |
-    fs.constants.O_CREAT |
-    (append ? fs.constants.O_APPEND : fs.constants.O_TRUNC) |
-    (fs.constants.O_NOFOLLOW ?? 0);
-  const fd = fs.openSync(logFile, openFlags, 0o644);
-  let fdClosed = false;
+  let fd = null;
+  if (logFile !== undefined && logFile !== null) {
+    const openFlags =
+      fs.constants.O_WRONLY |
+      fs.constants.O_CREAT |
+      (append ? fs.constants.O_APPEND : fs.constants.O_TRUNC) |
+      (fs.constants.O_NOFOLLOW ?? 0);
+    fd = fs.openSync(logFile, openFlags, 0o644);
+  }
+  let fdClosed = fd === null;
 
   const closeFd = () => {
     if (fdClosed) return;
@@ -88,7 +91,7 @@ export async function runArgv(
         cwd,
         env,
         detached: IS_POSIX,
-        stdio: ["ignore", fd, fd]
+        stdio: fd === null ? ["ignore", "ignore", "ignore"] : ["ignore", fd, fd]
       });
     } catch (err) {
       if (err?.code === "ENOENT") {

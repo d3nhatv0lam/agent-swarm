@@ -160,6 +160,11 @@
             "type": "integer",
             "minimum": 0
           },
+          "reopens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Counts task reopen calls since start or last human plan amend."
+          },
           "model": {
             "type": [
               "string",
@@ -257,6 +262,11 @@
             "startedAt": {
               "type": "string",
               "format": "date-time"
+            },
+            "attempts": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Counts review start calls for this kind since start or last plan amend."
             }
           }
         }

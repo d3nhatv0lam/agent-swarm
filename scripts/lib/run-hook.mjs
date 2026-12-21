@@ -12,24 +12,40 @@ import { normalize, normalizeRoleName } from "./normalize.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { PASS, guardV3 } from "./guard-v3.mjs";
 import { isPidAlive } from "./lock.mjs";
-import { resolveRun } from "./run.mjs";
+import { readRun, resolveRun } from "./run.mjs";
 
 export const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const MIN_NODE_MAJOR = 22;
 
+export function extractTaskIdFromPrompt(text) {
+  if (typeof text !== "string" || !text) return null;
+  const m = /^#\s+Task Brief:\s*([a-z0-9][a-z0-9.-]{0,63})\b/mi.exec(text);
+  return m ? m[1] : null;
+}
+
 function extractChildConversationId(result) {
   if (!result) return null;
   if (typeof result === "object") {
-    const id = result.conversationId ?? result.conversation_id;
+    const id =
+      result.conversationId ??
+      result.conversation_id ??
+      result.agentId ??
+      result.agent_id ??
+      result.subagent_id;
     return typeof id === "string" && id.trim() ? id.trim() : null;
   }
   if (typeof result === "string") {
     try {
       const parsed = JSON.parse(result);
-      const id = parsed?.conversationId ?? parsed?.conversation_id;
+      const id =
+        parsed?.conversationId ??
+        parsed?.conversation_id ??
+        parsed?.agentId ??
+        parsed?.agent_id ??
+        parsed?.subagent_id;
       if (typeof id === "string" && id.trim()) return id.trim();
     } catch {}
-    const m = result.match(/"conversation(?:Id|_id)"\s*:\s*"([^"]+)"/i);
+    const m = result.match(/"(?:conversation(?:Id|_id)|(?:sub)?agent(?:Id|_id))"\s*:\s*"([^"]+)"/i);
     if (m && m[1].trim()) return m[1].trim();
   }
   return null;
@@ -114,11 +130,7 @@ function renameWithRetry(tmp, target) {
   }
 }
 
-function recordAgySubagentSession(ctx, payload, bundleRoot) {
-  if (ctx.event !== "PostToolUse" || ctx.toolName !== "invoke_subagent") return;
-  const rawType = payload?.toolCall?.args?.TypeName ?? payload?.toolCall?.args?.typeName;
-  const role = normalizeRoleName(rawType);
-  const childId = extractChildConversationId(payload?.result);
+function recordSubagentSession(ctx, { role, childId, prompt }, bundleRoot) {
   if (!role || !childId) return;
   if (FORBIDDEN_SESSION_KEYS.has(childId) || childId === ctx.sessionId || childId === ctx.rootSessionId) return;
 
@@ -135,6 +147,19 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
 
   const defaults = loadRoleDefaults(bundleRoot);
   if (role === "orchestrator" || !Object.hasOwn(defaults, role)) return;
+
+  // Validate taskId against active run.tasks and ensure task.role === role (anti-spoof).
+  let taskId = null;
+  const rawTaskId = extractTaskIdFromPrompt(prompt);
+  if (rawTaskId) {
+    try {
+      const { run } = readRun(v3Paths, bundleRoot ? { bundleRoot } : {});
+      if (Array.isArray(run?.tasks) && run.tasks.some((t) => t && t.id === rawTaskId && t.role === role)) {
+        taskId = rawTaskId;
+      }
+    } catch {}
+  }
+
   let swarmStat;
   try {
     swarmStat = fs.lstatSync(v3Paths.swarmDir);
@@ -190,6 +215,7 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
     if (!Object.hasOwn(existing.sessions, childId)) {
       existing.sessions[childId] = {
         role,
+        ...(taskId ? { taskId } : {}),
         parentId: ctx.sessionId ?? ctx.rootSessionId ?? null,
         ts: new Date().toISOString()
       };
@@ -213,6 +239,25 @@ function recordAgySubagentSession(ctx, payload, bundleRoot) {
   }
 }
 
+function recordAgySubagentSession(ctx, payload, bundleRoot) {
+  if (ctx.event !== "PostToolUse" || ctx.toolName !== "invoke_subagent") return;
+  const rawType = payload?.toolCall?.args?.TypeName ?? payload?.toolCall?.args?.typeName;
+  const role = normalizeRoleName(rawType);
+  const childId = extractChildConversationId(payload?.result);
+  const prompt = payload?.toolCall?.args?.Prompt ?? payload?.toolCall?.args?.prompt ?? null;
+  recordSubagentSession(ctx, { role, childId, prompt }, bundleRoot);
+}
+
+function recordClaudeSubagentSession(ctx, payload, bundleRoot) {
+  if (ctx.event !== "PostToolUse" || (ctx.toolName !== "Agent" && ctx.toolName !== "Task")) return;
+  const input = payload?.tool_input ?? {};
+  const rawType = input.subagent_type ?? input.agent_type ?? input.role;
+  const role = normalizeRoleName(rawType);
+  const childId = extractChildConversationId(payload?.tool_response ?? payload?.tool_result);
+  const prompt = typeof input.prompt === "string" ? input.prompt : null;
+  recordSubagentSession(ctx, { role, childId, prompt }, bundleRoot);
+}
+
 const ASKING_MODES = new Set(["default", "acceptEdits", "plan", "auto"]);
 
 export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_ROOT, guard = guardV3 } = {}) {
@@ -227,6 +272,10 @@ export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_RO
     ctx.canAsk = harness === "agy" || (harness === "claude" && ASKING_MODES.has(payload?.permission_mode));
     if (harness === "agy" && ctx.event === "PostToolUse") {
       recordAgySubagentSession(ctx, payload, bundleRoot);
+      return PASS;
+    }
+    if (harness === "claude" && ctx.event === "PostToolUse") {
+      recordClaudeSubagentSession(ctx, payload, bundleRoot);
       return PASS;
     }
     if (ctx.event !== "PreToolUse") {

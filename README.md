@@ -1,4 +1,4 @@
-# agent-swarm (v3.1)
+# agent-swarm (v3.2)
 
 Multi-harness agent swarm for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and **Generic `AGENTS.md`** repositories.
 
@@ -22,7 +22,7 @@ node <bundle>/scripts/swarm.mjs --help
 d3n-swarm --help
 ```
 
-## v3.1 Run Lifecycle (`d3n-swarm`)
+## v3.2 Run Lifecycle (`d3n-swarm`)
 
 All run state lives in `.swarm/current/run.json` and is mutated only through `d3n-swarm` commands:
 
@@ -36,6 +36,9 @@ All run state lives in `.swarm/current/run.json` and is mutated only through `d3
 4. **Independent reviews (after all tasks are `done`):** `d3n-swarm review start <spec|quality|security|ui> --model <m> --token <t>` (enforces `E_TASKS_OPEN` and smart harness model diversity) → reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED` with `Evidence:` for `PASS`). On `FAIL`/`INCONCLUSIVE`, run `d3n-swarm task reopen <id> [--reason <text>] --token <t>`, fix the root cause, re-run `task done` + `verify`, and re-review.
 5. **Handover & close:** Write `<planDir>/handover.md` (with `## Pitfalls & Lessons`), distil reusable rules into `docs/LESSONS.md` (or record `Lessons: none — <reason>`), and run `d3n-swarm close --token <t>` (archives `.swarm/current/` into `.swarm/archive/`).
 6. **Human controls (interactive TTY):** `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, `d3n-swarm takeover`, and risky `d3n-swarm plan amend`.
+7. **Two-tier parallel execution:**
+   - **Intra-plan (Tier 1):** Parallel same-role workers pin `sessionId -> taskId` from `# Task Brief: <id>` (or `SWARM_TASK`) with hybrid fail-closed file + shell lane guards.
+   - **Multi-plan `spec.json` `group` (Tier 2):** `d3n-swarm spec worktree open|list|verify-merge|clean` manages isolated linked worktrees outside the repo, `spec status` aggregates live runs across all linked worktrees, and `verify-merge` checks 0 conflicts + 0 cross-plan overlaps (with optional `--apply` following committed `groups.<name>.merge`: `"manual"` default or `"auto"` on non-protected feature branches + post-merge integration verification).
 
 ## Repository Configuration (`.swarm/config.json`)
 
@@ -53,6 +56,17 @@ Optional per-repo configuration (edited only by the human; agents cannot edit `.
   "publish": {
     "mode": "pr-only",
     "protectedBranches": ["main", "master"]
+  },
+  "retries": {
+    "maxAttempts": 2,
+    "maxReopens": 2,
+    "maxReviewStarts": 3,
+    "maxQuotaRetries": 6
+  },
+  "worktree": {
+    "dir": "../.swarm-worktrees",
+    "bootstrap": ["npm", "ci"],
+    "copyFiles": [".env.local"]
   }
 }
 ```

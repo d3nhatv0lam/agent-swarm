@@ -68,6 +68,64 @@
         }
       },
       "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only when the repo has a remote, else allow; protectedBranches default [\"main\",\"master\"] plus defaultBranch. Read by the hook only; humans are unaffected."
+    },
+    "retries": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 2
+        },
+        "maxReopens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 2
+        },
+        "maxReviewStarts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3
+        },
+        "maxQuotaRetries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 6
+        }
+      },
+      "description": "Per-task and per-review-kind escalation caps before E_ATTEMPTS_EXHAUSTED."
+    },
+    "worktree": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bootstrap": {
+          "$ref": "#/$defs/argv"
+        },
+        "bootstrapTimeoutSec": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "default": 300
+        },
+        "copyFiles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "description": "Linked git worktree settings for parallel spec groups."
     }
   },
   "$defs": {

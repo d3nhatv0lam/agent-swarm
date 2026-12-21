@@ -122,11 +122,12 @@
       "code": "E_OUT_OF_SCOPE",
       "enforce": [
         "hook:write",
+        "hook:shell",
         "cli:task done",
         "cli:close"
       ],
       "plan": "P2",
-      "rule": "A role writes only its own runtime dirs plus the globs of its running tasks; at done/close every changed path must map to a running/done task glob, role dir or the orchestrator's spec folder, must not match a pending task, and must not alter a file recorded by a done task."
+      "rule": "A role writes only its own runtime dirs plus the globs of its pinned running task (hybrid fail-closed when >=2 same-role tasks run concurrently without taskId binding), across both file tools and shell writes; at done/close every changed path must map to a running/done task glob, role dir or the orchestrator's spec folder, must not match a pending task, and must not alter a file recorded by a done task."
     },
     {
       "id": "R-021",
@@ -273,10 +274,12 @@
       "class": "STUCK",
       "code": "E_ATTEMPTS_EXHAUSTED",
       "enforce": [
-        "cli:task start"
+        "cli:task start",
+        "cli:task reopen",
+        "cli:review start"
       ],
       "plan": "P2",
-      "rule": "After 2 failed attempts (exit `error`) a task is blocked until amended or aborted; `quota` and `model-unavailable` exits do not count."
+      "rule": "Per-task and per-review-kind escalation caps (`config.retries`: maxAttempts=2, maxReopens=2, maxReviewStarts=3, maxQuotaRetries=6 by default) block further retries until human plan amend or abort."
     },
     {
       "id": "R-041",

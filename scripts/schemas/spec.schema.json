@@ -45,10 +45,27 @@
           },
           "group": {
             "type": "string",
-            "description": "Plans in one group may run in parallel worktrees later (§9 draft)."
+            "description": "Plans in one group may run in parallel git worktrees with disjoint globs."
           }
         }
       }
+    },
+    "groups": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "merge": {
+            "enum": [
+              "manual",
+              "auto"
+            ],
+            "default": "manual"
+          }
+        }
+      },
+      "description": "Optional per-group merge policy for spec worktree verify-merge --apply (default manual; auto only applies to non-protected feature branches and is read from committed spec.json)."
     }
   },
   "x-derivedStatus": {

@@ -34,12 +34,12 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
 ## 2. Task Execution & Verify Flow
 1. For each task wave in dependency order:
    - Dispatch via `d3n-swarm task start <id> --model <m> --token <t>` (model chosen from `models.json` via `dispatch` payload).
-   - Generate the worker brief with `d3n-swarm task brief <id>` (includes `contractNotes` and `testFiles`) and pass it to `invoke_subagent(TypeName="<role>")`.
+   - Generate the worker brief with `d3n-swarm task brief <id>` (includes `# Task Brief: <id>`, `contractNotes`, and `testFiles`) and pass it verbatim to `invoke_subagent(TypeName="<role>")` so the hook pins the session to `<id>` (Codex workers receive `SWARM_TASK=<id>`).
    - Finish each completed task with `d3n-swarm task done <id> --token <t>` (locks `task.files` and unlocks dependent tasks), or record failures with `d3n-swarm task fail <id> ...`.
 2. After implementation and tests finish, run `d3n-swarm verify --token <t>` to record fresh green suite evidence.
-3. Escalation cap: after 2 consecutive failed fix attempts (`N = 2`), stop and escalate to the human.
-4. For scope/contract changes mid-run, use `d3n-swarm plan amend` (human TTY required for risky amendments).
-5. For pausing/resuming/aborting/takeover, ask the human to run `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, or `d3n-swarm takeover` in their own terminal.
+3. Escalation caps (`config.retries`, defaults `maxAttempts=2`, `maxReopens=2`, `maxReviewStarts=3`, `maxQuotaRetries=6`): when any task or review kind hits `E_ATTEMPTS_EXHAUSTED`, stop and escalate to the human.
+4. For multi-plan parallel `group`s in `spec.json`, coordinate linked worktrees with `d3n-swarm spec worktree open|list|verify-merge|clean` (default merge policy `"manual"` requires human TTY; `"auto"` groups merge only into non-protected feature branches and run integration verification).
+5. For scope/contract changes mid-run, use `d3n-swarm plan amend` (human TTY required for risky amendments). For pause/resume/abort/takeover, ask the human to run `d3n-swarm pause|resume|abort|takeover` in their own terminal.
 
 ## 3. Reviews & Close
 1. After **all** tasks are `done` (`review start` enforces `E_TASKS_OPEN`), run required reviews (`spec` first, then `quality` after `spec = PASS`; `security` / `ui` when required):

@@ -1,4 +1,4 @@
-# Agent Swarm Specification (`SWARM_SPEC` v3.1)
+# Agent Swarm Specification (`SWARM_SPEC` v3.2)
 
 ## 1. Roles & Permissions
 
@@ -27,3 +27,8 @@ Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|
 4. **Human Controls (interactive TTY):** `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, `d3n-swarm takeover`, and risky `d3n-swarm plan amend`.
 5. **Reviews (after all tasks are `done`):** `d3n-swarm review start <kind> --model <m> --token <t>` enforces `E_TASKS_OPEN` and binds `planFp` + `contentFp`; the matching reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED`, with `Evidence:` required for `PASS`).
 6. **Close:** Write `<planDir>/handover.md` with `## Pitfalls & Lessons`, update `docs/LESSONS.md` (or record `Lessons: none — <reason>`), and run `d3n-swarm close --token <t>`, which verifies all gates and archives `.swarm/current/` to `.swarm/archive/<specId>/<runId>/`.
+
+## 3. Two-Tier Parallel Execution & Configurable Escalation
+- **Tier 1 (Intra-Plan):** Subagent sessions pin `sessionId -> taskId` from `# Task Brief: <id>` (Antigravity `PostToolUse`, Claude `PostToolUse` on `Agent|Task`, or Codex `SWARM_TASK`). When `>= 2` same-role tasks run concurrently, unpinned sessions fail closed; both file tools and shell writes enforce the pinned task's globs.
+- **Tier 2 (Inter-Plan `spec.json` `group`):** `d3n-swarm spec worktree open|list|verify-merge|clean` provisions isolated linked worktrees (default `../.swarm-worktrees/<repo>/<specId>/<planId>`, configurable via `config.worktree`), `spec status` aggregates live runs across all linked worktrees, and `verify-merge` performs read-only `git merge-tree` + cross-plan diff overlap checks (with optional `--apply` governed by committed `spec.json` `groups.<name>.merge`: `"manual"` TTY default or `"auto"` on non-protected feature branches + post-merge integration `verify.test`).
+- **Escalation Caps (`config.retries`):** Independent per-task (`maxAttempts=2`, `maxReopens=2`, `maxQuotaRetries=6`) and per-review-kind (`maxReviewStarts=3`) caps trigger `E_ATTEMPTS_EXHAUSTED` until human `plan amend` or `abort`.

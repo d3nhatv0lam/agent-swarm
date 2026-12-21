@@ -182,6 +182,7 @@ function gitGroup(args) {
   if (sub === "stash") return /^(list|show)$/.test(rest[0] ?? "") ? null : "lose";
   if (sub === "restore") return rest.some((a) => /^(--staged|-S)$/.test(a)) && !rest.includes("--worktree") ? null : "lose";
   if (sub === "reset" && rest.includes("--hard")) return "lose";
+  if (sub === "worktree") return !rest[0] || rest[0] === "list" ? null : "history";
   return HISTORY.has(sub) ? "history" : null;
 }
 
@@ -240,14 +241,11 @@ function targetsOf(argv) {
   return MAKERS.has(prog) ? plain.filter((p) => !isHookDir(p)) : plain;
 }
 
-/**
- * @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[]}}
- * group: publish | optIn | deploy | deps | history | lose | state | bundle | hookConfig | installer
- */
+/** @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[]}} */
 export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null } = {}) {
-  const hits = [], writes = [], opts = { repoRoot, protectedRoots };
+  const hits = [], writes = [], writeEntries = [], opts = { repoRoot, protectedRoots };
   const keepBase = (p) => (p && !/^(~|\$HOME)/.test(p) && (PROTECTED_DIR.test(p) || protectedRoots.some((r) => inRoot(p, r))) ? p : "");
-  // True once the command may have changed directory or branch; a later push without a branch name is then unreadable.
+  const normDir = (p) => (p ? path.posix.normalize(p.replace(/\\/g, "/")).replace(/(.)\/$/, "$1") : "");
   let moved = false;
   const moves = (prog, args) => {
     if (/^(cd|pushd|popd|chdir|set-location)$/.test(prog) || (prog === "gh" && args[0] === "pr" && args[1] === "checkout")) return true;
@@ -255,34 +253,35 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
     const [sub, rest] = gitSub(args);
     return sub === "switch" || (sub === "checkout" && !(rest.includes("--") && rest.at(-1) !== "--"));
   };
-  const visit = (segs, depth, base) => {
-    const write = (target, argv) => {
+  const visit = (segs, depth, base, curDir) => {
+    const write = (target, argv, isMaker = false) => {
       let full = base && !/^[/~$]/.test(target) ? `${base}/${target}` : target;
       if (cwd && !moved && path.posix.normalize(full).startsWith("../")) full = path.posix.resolve(cwd, full);
       writes.push(full);
+      writeEntries.push({ target: curDir && !/^[/~$]/.test(target) && !/^[A-Za-z]:[/\\]/.test(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
       const group = protectedGroup(full, opts);
       if (group) hits.push({ group, argv });
     };
     for (const seg of segs) {
       const argv = argvOf(seg.words);
       if (seg.words.slice(0, seg.words.length - argv.length + 1).some((w) => OPT_IN.test(w)) || (/^(export|declare|typeset|setx?)$/.test(argv[0]) && argv.slice(1).some((w) => /^AGENT_SWARM_ALLOW_PUBLISH(=|$)/.test(w)))) hits.push({ group: "optIn", argv: seg.words });
-      for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words);
+      for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words, false);
       if (!argv.length) continue;
       const prog = argv[0], args = argv.slice(1);
       moved ||= moves(prog, args);
       if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
         const to = args.find((a) => !a.startsWith("-")) ?? "~";
         base = keepBase(path.posix.normalize(base && !/^[/~$]/.test(to) ? `${base}/${to}` : to).replace(/(.)\/$/, "$1"));
+        curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(/^[/]|^[A-Za-z]:[/\\]/.test(to) || !curDir ? to : `${curDir}/${to}`);
         continue;
       }
       if (depth < 3 && (SHELLS.has(prog) || prog === "eval")) {
         const i = prog === "eval" ? 0 : argv.findIndex((a, k) => k > 0 && /^(-[a-z]*c|-command|\/c)$/i.test(a));
         const rest = argv.slice(i + 1);
         if (i >= 0 && rest.length) {
-          // One quoted script is scanned; a harness that joined an argv array leaves plain words.
           const script = prog === "eval" || prog === "cmd" ? rest.join(" ") : /\s/.test(rest[0]) ? rest[0] : null;
-          if (script !== null) visit(scan(script), depth + 1, base);
-          else base = visit([{ words: rest, redirects: [] }], depth + 1, base);
+          if (script !== null) visit(scan(script), depth + 1, base, curDir);
+          else [base, curDir] = visit([{ words: rest, redirects: [] }], depth + 1, base, curDir);
         }
         continue;
       }
@@ -290,10 +289,11 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       if (group) hits.push({ group, argv, moved });
       const at = prog === "node" ? args.findIndex((a) => !a.startsWith("-")) : -1;
       if (!args.some((a) => HARMLESS.test(a)) && (/^agent-swarm([@#].*)?$/.test(prog) || (at >= 0 && /(^|\/)(self-update|install)\.mjs$/.test(args[at]) && !args.slice(0, at).some((a) => a === "--check" || a === "-c")))) hits.push({ group: "installer", argv });
-      for (const target of targetsOf(argv)) write(target, argv);
+      for (const target of targetsOf(argv)) write(target, argv, MAKERS.has(prog));
     }
-    return base;
+    return [base, curDir];
   };
-  if (typeof command === "string") visit(scan(command), 0, keepBase(cwd ? path.posix.normalize(cwd).replace(/(.)\/$/, "$1") : ""));
-  return { hits, writes };
+  const initCwd = cwd ? normDir(cwd) : "";
+  if (typeof command === "string") visit(scan(command), 0, keepBase(initCwd), initCwd);
+  return { hits, writes, writeEntries };
 }
