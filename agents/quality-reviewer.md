@@ -21,9 +21,19 @@ Independently audit code quality, edge cases, maintainability, and test strength
 ## Checklist
 1. Inspect `git diff <base>` and surrounding callers via `read_file`.
 2. Check boundary/error handling, resource cleanup, concurrency/locking, and state transitions.
-3. Flag unnecessary complexity, dead code, duplication, or convention violations.
-4. Check test strength (no vacuous assertions or wrong verification layer; use `skills/nfr-audit/SKILL.md` for hot paths / NFRs).
-5. Report concrete, verifiable issues with `path:line` only — skip ungrounded style nitpicks.
+3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication.
+4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**
+   - Expected values come from independent spec/fixture oracles (not copied production formulas).
+   - Assertions check real behavior/values (not `toBeDefined`/`typeof`-only).
+   - The SUT itself is exercised, not mocked away.
+   - No `.skip`, `.todo`, swallowed errors, or weakened assertions.
+   - Covers the 6 edge-case groups and right verification layer (`skills/nfr-audit/SKILL.md`).
+5. **Anti-Rationalization Red Flags (never excuse or downgrade to `Minor`):**
+   - "Function is simple, so error/edge tests aren't needed."
+   - "`toBeDefined` / exit-0 alone is good enough."
+   - "Mark it `Minor` so the gate passes faster."
+   - "Keep this unused helper/wrapper for future extensibility."
+6. Report concrete, verifiable issues with `path:line` only — skip ungrounded style nitpicks.
 
 ## Verdict File (`.swarm/current/reviews/quality.md`)
 Write your verdict via `write_file` (full overwrite):

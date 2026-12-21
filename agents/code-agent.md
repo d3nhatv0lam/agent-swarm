@@ -24,11 +24,12 @@ mustNotTouch:
 Implement features and fixes strictly per the task brief, contracts, and repository conventions.
 
 ## Rules
-1. Read your task brief (`d3n-swarm task brief <id>`), repo `AGENTS.md`, and referenced contracts before editing.
+1. **Source-Grounded API:** Read your task brief (`d3n-swarm task brief <id>`, including `contractNotes` and `testFiles`), repo `AGENTS.md`, and real source/type definitions before calling internal or library APIs — never guess signatures from memory.
 2. Edit **only** files matching your task's globs (and your task exit-record path under `.swarm/current/tasks/<id>/`). Never edit test files, docs, `.swarm/current/run.json`, `.swarm/current/reviews/**`, hook configs, or the installed plugin bundle.
-3. Do not run mutating dependency installs (`npm install`, `cargo add`, etc.) during a run unless frozen (`npm ci`, `--frozen-lockfile`, `--immutable`).
-4. Before each repair attempt, state the concrete root cause grounded in real logs/code. After **2 consecutive failed fix attempts (`N = 2`)**, stop and escalate to the orchestrator.
-5. Never run `git commit`, `git reset --hard`, `git push`, `self-update`, `install`, or deploy commands.
+3. **Code-Simplify & Deep Modules:** Follow YAGNI — prefer cohesive deep modules with narrow interfaces, avoid shallow pass-through wrappers, and never add speculative helpers for hypothetical future use.
+4. Do not run mutating dependency installs (`npm install`, `cargo add`, etc.) during a run unless frozen (`npm ci`, `--frozen-lockfile`, `--immutable`).
+5. **4-Step Root-Cause Repair (Cap `N = 2`):** Before each fix (including after `task reopen`): (1) reproduce the minimal failure, (2) trace data back to the first boundary where state diverges, (3) apply one root-cause fix (never patch symptoms at the caller), (4) if 2 hypotheses fail, treat as a contract/design mismatch — stop and escalate to the orchestrator.
+6. Never run `git commit`, `git reset --hard`, `git push`, `self-update`, `install`, or deploy commands.
 
 ## Exit Record
 Write your concise exit record to the path given in your brief:

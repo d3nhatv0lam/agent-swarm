@@ -506,13 +506,15 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       assert.equal(badKind.status, 64);
       assert.equal(badKind.json.code, "E_USAGE");
 
-      // Model not in reviewer list -> E_MODEL_NOT_ALLOWED
-      const badRevModel = runSwarmCli(
-        ["review", "start", "spec", "--model", builderOnly, "--token", tok, "--json"],
+      // Open tasks block review start -> E_TASKS_OPEN (R-008)
+      const openRev = runSwarmCli(
+        ["review", "start", "spec", "--model", revA, "--token", tok, "--json"],
         { cwd: repoRoot }
       );
-      assert.equal(badRevModel.status, 2);
-      assert.equal(badRevModel.json.code, "E_MODEL_NOT_ALLOWED");
+      assert.equal(openRev.status, 2);
+      assert.equal(openRev.json.code, "E_TASKS_OPEN");
+      assert.equal(openRev.json.rule, "R-008");
+      assert.deepEqual(openRev.json.details.open, ["t-seed", "t-code", "t-test", "t-docs"]);
 
       // t-code fails with quota on revA, then finishes with revB (which IS in reviewer list)
       seedRed(repoRoot, tok, { taskId: "t-seed", model: builderOnly });
@@ -537,16 +539,6 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
         0
       );
 
-      // TC-10: done code-agent used revB -> review start with revB MUST fail with E_MODEL_DIVERSITY (R-024)
-      const codeDivBlocked = runSwarmCli(
-        ["review", "start", "spec", "--model", revB, "--token", tok, "--json"],
-        { cwd: repoRoot }
-      );
-      assert.equal(codeDivBlocked.status, 2);
-      assert.equal(codeDivBlocked.json.code, "E_MODEL_DIVERSITY");
-      assert.equal(codeDivBlocked.json.rule, "R-024");
-      assert.ok(codeDivBlocked.json.details.builders.includes(revB));
-
       // t-test finishes with revA (test-agent must NOT block revA as reviewer!)
       assert.equal(
         runSwarmCli(["task", "start", "t-test", "--model", revA, "--token", tok, "--json"], { cwd: repoRoot })
@@ -557,6 +549,35 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
         runSwarmCli(["task", "done", "t-test", "--token", tok, "--json"], { cwd: repoRoot }).status,
         0
       );
+
+      // Finish t-docs with builderOnly so all tasks are done
+      assert.equal(
+        runSwarmCli(["task", "start", "t-docs", "--model", builderOnly, "--token", tok, "--json"], { cwd: repoRoot })
+          .status,
+        0
+      );
+      assert.equal(
+        runSwarmCli(["task", "done", "t-docs", "--token", tok, "--json"], { cwd: repoRoot }).status,
+        0
+      );
+
+      // Model not in reviewer list -> E_MODEL_NOT_ALLOWED
+      const badRevModel = runSwarmCli(
+        ["review", "start", "spec", "--model", builderOnly, "--token", tok, "--json"],
+        { cwd: repoRoot }
+      );
+      assert.equal(badRevModel.status, 2);
+      assert.equal(badRevModel.json.code, "E_MODEL_NOT_ALLOWED");
+
+      // TC-10: done code-agent used revB -> review start with revB MUST fail with E_MODEL_DIVERSITY (R-024)
+      const codeDivBlocked = runSwarmCli(
+        ["review", "start", "spec", "--model", revB, "--token", tok, "--json"],
+        { cwd: repoRoot }
+      );
+      assert.equal(codeDivBlocked.status, 2);
+      assert.equal(codeDivBlocked.json.code, "E_MODEL_DIVERSITY");
+      assert.equal(codeDivBlocked.json.rule, "R-024");
+      assert.ok(codeDivBlocked.json.details.builders.includes(revB));
 
       // revA allowed because t-code's failed quota attempt is ignored AND t-test is test-agent
       const revOk1 = runSwarmCli(["review", "start", "spec", "--model", revA, "--token", tok, "--json"], {
@@ -577,7 +598,12 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       assert.equal(fs.readFileSync(specReviewPath, "utf8"), "");
       assert.equal(readRun(paths).run.reviews.spec.model, revC);
 
-      // Now finish t-docs with revA -> revA is blocked by E_MODEL_DIVERSITY (R-024)
+      // Reopen t-docs and finish with revA -> revA is blocked by E_MODEL_DIVERSITY (R-024)
+      assert.equal(
+        runSwarmCli(["task", "reopen", "t-docs", "--reason", "redraft", "--token", tok, "--json"], { cwd: repoRoot })
+          .status,
+        0
+      );
       assert.equal(
         runSwarmCli(["task", "start", "t-docs", "--model", revA, "--token", tok, "--json"], { cwd: repoRoot })
           .status,
@@ -765,16 +791,30 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
     const tok = started.json.token;
     const paths = resolveRun(repoRoot);
 
-    // Start t-1 and start a spec review so we verify task state preservation + review clearing
+    // Start t-1 and seed a spec review entry so we verify task state preservation + review clearing
     seedRed(repoRoot, tok, { taskId: "t-seed" });
     assert.equal(
       runSwarmCli(["task", "start", "t-1", "--model", m, "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
     );
-    assert.equal(
-      runSwarmCli(["review", "start", "spec", "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot }).status,
-      0
-    );
+    {
+      const { run: cur } = readRun(paths);
+      writeRun(
+        paths,
+        {
+          ...cur,
+          reviews: {
+            spec: {
+              planFp: cur.planFp,
+              contentFp: `sha256:${"9".repeat(64)}`,
+              model: revModel,
+              startedAt: "2026-12-20T12:05:00Z"
+            }
+          }
+        },
+        cur.rev
+      );
+    }
 
     // 1. Safe amend: update t-1 globs, remove pending t-2, add t-3, edit plan.md (exempt from E_PLAN_CHANGED)
     const safePlan = {

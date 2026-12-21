@@ -13,6 +13,13 @@
       {
         "model": "claude:opus",
         "effort": "high"
+      },
+      {
+        "model": "codex:gpt-5.4",
+        "effort": "high"
+      },
+      {
+        "model": "generic:default"
       }
     ],
     "normal": [
@@ -27,6 +34,17 @@
       {
         "model": "claude:sonnet",
         "effort": "medium"
+      },
+      {
+        "model": "codex:gpt-5.4",
+        "effort": "medium"
+      },
+      {
+        "model": "codex:o4-mini",
+        "effort": "high"
+      },
+      {
+        "model": "generic:default"
       }
     ],
     "light": [
@@ -41,6 +59,17 @@
       {
         "model": "claude:sonnet",
         "effort": "low"
+      },
+      {
+        "model": "codex:gpt-5.4",
+        "effort": "low"
+      },
+      {
+        "model": "codex:o4-mini",
+        "effort": "low"
+      },
+      {
+        "model": "generic:default"
       }
     ]
   },
@@ -56,6 +85,17 @@
     {
       "model": "agy:gemini-4-carbon",
       "effort": "high"
+    },
+    {
+      "model": "codex:gpt-5.4",
+      "effort": "high"
+    },
+    {
+      "model": "codex:o4-mini",
+      "effort": "high"
+    },
+    {
+      "model": "generic:default"
     }
   ],
   "orchestrator": [
@@ -64,6 +104,12 @@
     },
     {
       "model": "claude:opus"
+    },
+    {
+      "model": "codex:gpt-5.4"
+    },
+    {
+      "model": "generic:default"
     }
   ]
 }

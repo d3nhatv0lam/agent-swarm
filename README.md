@@ -1,4 +1,4 @@
-# agent-swarm (v3.0)
+# agent-swarm (v3.1)
 
 Multi-harness agent swarm for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and **Generic `AGENTS.md`** repositories.
 
@@ -22,20 +22,19 @@ node <bundle>/scripts/swarm.mjs --help
 d3n-swarm --help
 ```
 
-## v3 Run Lifecycle (`d3n-swarm`)
+## v3.1 Run Lifecycle (`d3n-swarm`)
 
 All run state lives in `.swarm/current/run.json` and is mutated only through `d3n-swarm` commands:
 
-1. **Validate plan / spec:** `d3n-swarm plan check <planDir>` · `d3n-swarm spec check <specDir>` · `d3n-swarm spec status <specDir>`
+1. **Validate plan / spec:** `d3n-swarm plan check <planDir>` · `d3n-swarm spec check <specDir>` · `d3n-swarm spec status <specDir>` (rejects unresolved `[NEEDS CLARIFICATION]` markers and non-`None.` `## Open Questions`)
 2. **Start run:** `d3n-swarm start <planDir> --as <agy|claude|codex|generic> --json` (returns a one-time `--token`, never written to disk)
-3. **Tasks & red-first verification:**
+3. **Tasks & green verification:**
    - `d3n-swarm task start <id> --model <m> --token <t>`
-   - `d3n-swarm task brief <id>`
-   - `d3n-swarm verify --red --token <t>` (verifies failing tests in a temporary worktree)
-   - `d3n-swarm verify --token <t>` (verifies green suite)
-   - `d3n-swarm task done <id> --token <t>` (or `d3n-swarm task fail <id> ...`)
-4. **Independent reviews:** `d3n-swarm review start <spec|quality|security|ui> --model <m> --token <t>` → reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED` with `Evidence:` for `PASS`).
-5. **Handover & close:** Write `<planDir>/handover.md` (with `## Pitfalls & Lessons`), distil reusable rules into `docs/LESSONS.md`, and run `d3n-swarm close --token <t>` (archives `.swarm/current/` into `.swarm/archive/`).
+   - `d3n-swarm task brief <id>` (injects `contractNotes` from `## Contracts` and `testFiles` from done `test-agent` tasks)
+   - `d3n-swarm task done <id> --token <t>` (locks `task.files` and unlocks dependent tasks; or `d3n-swarm task fail <id> ...`)
+   - `d3n-swarm verify --token <t>` (verifies green suite and records single `run.verify` evidence object)
+4. **Independent reviews (after all tasks are `done`):** `d3n-swarm review start <spec|quality|security|ui> --model <m> --token <t>` (enforces `E_TASKS_OPEN` and smart harness model diversity) → reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED` with `Evidence:` for `PASS`). On `FAIL`/`INCONCLUSIVE`, run `d3n-swarm task reopen <id> [--reason <text>] --token <t>`, fix the root cause, re-run `task done` + `verify`, and re-review.
+5. **Handover & close:** Write `<planDir>/handover.md` (with `## Pitfalls & Lessons`), distil reusable rules into `docs/LESSONS.md` (or record `Lessons: none — <reason>`), and run `d3n-swarm close --token <t>` (archives `.swarm/current/` into `.swarm/archive/`).
 6. **Human controls (interactive TTY):** `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, `d3n-swarm takeover`, and risky `d3n-swarm plan amend`.
 
 ## Repository Configuration (`.swarm/config.json`)
@@ -48,17 +47,17 @@ Optional per-repo configuration (edited only by the human; agents cannot edit `.
   "defaultBranch": "main",
   "verify": {
     "test": ["npm", "test"],
-    "testFile": ["node", "--test", "{file}"]
+    "timeoutSec": 900
   },
   "uiGlobs": ["src/**/*.css", "src/**/*.tsx", "src/**/*.vue"],
   "publish": {
-    "mode": "ask",
+    "mode": "pr-only",
     "protectedBranches": ["main", "master"]
   }
 }
 ```
 
-- `publish.mode`: `"ask"` (default — asks human on protected pushes/publish/deploy when idle, denies during a run) or `"allow"` (idle publish passes). Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
+- `publish.mode`: `"pr-only"` (default — protects `protectedBranches`, merges, publishes, and deploys by asking human when idle and denying during a run) or `"allow"` (idle publish passes). Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
 
 ## Roles, Models & Skills
 

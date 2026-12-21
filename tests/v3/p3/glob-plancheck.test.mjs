@@ -519,7 +519,7 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
     );
     assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\n", []), "NO_LESSONS_CHANGE");
     assert.equal(
-      lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none -- x\n", []),
+      lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none\n", []),
       "NO_LESSONS_CHANGE"
     );
     assert.equal(
@@ -527,6 +527,9 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
       "NO_LESSONS_CHANGE"
     );
     assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none — x\n", []), null);
+    assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none - x\n", []), null);
+    assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none -- x\n", []), null);
+    assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none: x\n", []), null);
     assert.equal(
       lessonsFailure("## Pitfalls & Lessons\r\n- hit edge case\r\nLessons: none — x\r\n", []),
       null

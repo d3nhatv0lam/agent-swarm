@@ -1,20 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  checkGreen,
-  checkRed,
-  isBuilder,
-  planAcIds,
-  readCapped,
-  redChecked,
-  splitTestFiles
-} from "../evidence.mjs";
-import { changedPaths, contentFp, head } from "../git.mjs";
-import { toPosix } from "../glob.mjs";
+import { head } from "../git.mjs";
 import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
-import { specDirOf } from "../perm.mjs";
-import { loadTestGlobs } from "../plancheck.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
 import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags } from "./common.mjs";
 import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
@@ -80,6 +67,22 @@ function parseFailArgs(args = []) {
   return { id, exitKind, token: flags.token };
 }
 
+function parseReopenArgs(args = []) {
+  const { flags, positionals } = parseFlags(args, {
+    value: ["--reason", "--token"],
+    allowEmpty: ["--token"],
+    maxPositionals: 1
+  });
+  const id = positionals[0];
+  if (!id) {
+    throwFail("E_USAGE", { arg: "id" }, "Missing required task id");
+  }
+  const reason = typeof flags.reason === "string" && flags.reason.trim().length > 0
+    ? flags.reason.trim()
+    : undefined;
+  return { id, reason, token: flags.token };
+}
+
 export async function start(args = [], ctx = {}) {
   const {
     cwd = process.cwd(),
@@ -125,27 +128,6 @@ export async function start(args = [], ctx = {}) {
         { allowed: Array.isArray(list) ? list.map((e) => e.model) : [] },
         `Model "${model}" is not allowed for weight "${task.weight}"`
       );
-    }
-
-    if (isBuilder(task)) {
-      const fsEff = fsImpl ? { ...fs, ...fsImpl } : fs;
-      const swarmRel = toPosix(path.relative(paths.repoRoot, paths.swarmDir)).replace(/\/+$/, "");
-      const specRel = toPosix(specDirOf(run)).replace(/^\.\//, "").replace(/\/+$/, "");
-      const changed = changedPaths(paths.repoRoot, run.base, gitOpts).filter((p) => {
-        if (swarmRel && (p === swarmRel || p.startsWith(`${swarmRel}/`))) return false;
-        if (specRel && specRel !== "." && (p === specRel || p.startsWith(`${specRel}/`))) return false;
-        return true;
-      });
-      const testGlobs = loadTestGlobs(paths, { fs: fsImpl });
-      const { runnable } = splitTestFiles(changed, testGlobs, (rel) =>
-        fsEff.existsSync(path.join(paths.repoRoot, rel))
-      );
-      const acIds = planAcIds(snapPlan);
-      const redFiles = redChecked(runnable, acIds, (rel) => readCapped(paths.repoRoot, rel));
-      const redErr = checkRed(run, redFiles);
-      if (redErr) {
-        throwFail(redErr.code, redErr.details, `Red test evidence required (${redErr.details.reason})`);
-      }
     }
 
     const nextEffort = entry.effort ?? null;
@@ -205,18 +187,6 @@ export async function done(args = [], ctx = {}) {
     const { strays, byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
     if (strays.length > 0) {
       throwFail("E_OUT_OF_SCOPE", { paths: strays }, "Out-of-scope or tampered paths detected");
-    }
-
-    if (isBuilder(task)) {
-      const fp = contentFp(paths.repoRoot, {
-        excludeDirs: [paths.swarmDir, specDirOf(run), "docs/LESSONS.md"],
-        ...gitOpts,
-        ...(fsImpl ? { fs: fsImpl } : {})
-      });
-      const greenErr = checkGreen(run, fp);
-      if (greenErr) {
-        throwFail(greenErr.code, greenErr.details, `Green verify evidence required (${greenErr.details.reason})`);
-      }
     }
 
     const owned = byTask[id] ?? [];
@@ -307,6 +277,60 @@ export async function fail(args = [], ctx = {}) {
     return {
       exitCode: 0,
       result: envelope({ task: id, state, attempts, quotaRetries })
+    };
+  } catch (err) {
+    if (err instanceof SwarmError) {
+      return { exitCode: exitFor(err.code), result: envelope(err) };
+    }
+    throw err;
+  }
+}
+
+export async function reopen(args = [], ctx = {}) {
+  const {
+    cwd = process.cwd(),
+    now = () => new Date(),
+    bundleRoot = DEFAULT_BUNDLE_ROOT,
+    fs: fsImpl,
+    spawn
+  } = ctx;
+  const gitOpts = spawn ? { spawn } : {};
+
+  try {
+    const { id, reason, token } = parseReopenArgs(args);
+    const paths = resolveRun(cwd, gitOpts);
+    const { run, snapshot } = loadActive(paths, token, { bundleRoot, fs: fsImpl });
+    assertPlanUnchanged(paths, run, snapshot, { fs: fsImpl });
+
+    const task = findTask(run, id);
+    if (task.state !== "done") {
+      throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task must be done to reopen");
+    }
+
+    const histEntry = {
+      at: now().toISOString(),
+      event: "reopen",
+      ...(reason ? { reason } : {})
+    };
+    const nextTasks = run.tasks.map((t) => {
+      if (t.id !== id) return t;
+      const reopened = {
+        ...t,
+        state: "pending",
+        history: [...t.history, histEntry]
+      };
+      delete reopened.files;
+      return reopened;
+    });
+
+    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
+    return {
+      exitCode: 0,
+      result: envelope({
+        task: id,
+        state: "pending",
+        ...(reason ? { reason } : {})
+      })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

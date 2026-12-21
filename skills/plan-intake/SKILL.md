@@ -18,22 +18,23 @@ Turn `docs/specs/<spec>/design.md` (from `brainstorm`) or an already-clear task 
 ## 2. Targeted Gap Interview & Plan Size Guard
 Only ask follow-up questions for unresolved gaps, walking **one question at a time**:
 - Ask one focused question per turn with a **recommended answer** and brief trade-offs when relevant.
+- Never guess hidden requirements: mark any unresolved decision with `[NEEDS CLARIFICATION]` while drafting, then resolve every marker and `## Open Questions` item to `None.` before running `plan check` (the CLI rejects unresolved markers).
 - **Mandatory NFR / Scale Question (Data Lists & UI):** Whenever the task touches data lists, tables, search/filter views, or UI interactions, explicitly establish `Expected Data Scale`, `Performance Budget`, and `Verification Layer` (fallback when undeclared: local UI `> 1000ms` = `BLOCKER`).
-- **Plan Size Guard (Multi-Plan Splitting):** Split into a spec folder (`docs/specs/<YYYY-MM-DD>-<slug>/` with `spec.json`, `contracts.md` from `<bundle>/spec/CONTRACTS.template.md`, and sequential `plans/<NN-slug>/{plan.json,plan.md}`) whenever estimated scope exceeds **any** of:
+- **Plan Size Guard & Vertical Slices:** Split into a spec folder (`docs/specs/<YYYY-MM-DD>-<slug>/` with `spec.json`, `contracts.md` from `<bundle>/spec/CONTRACTS.template.md`, and sequential **vertical-slice** `plans/<NN-slug>/{plan.json,plan.md}` that each run end-to-end) whenever estimated scope exceeds **any** of:
   - `> 15` files, OR
   - `> 10` acceptance criteria (`<= 10` ACs preferred; `11–15` warns; `> 15` fails schema), OR
   - `> 2` subsystems, OR
   - `> 1` context window.
-  Add each plan to `spec.json` `plans[]` (`{ "id", "deps", "group" }`).
+  Add each plan to `spec.json` `plans[]` (`{ "id", "deps", "group" }`). Prefer **Deep Modules** (narrow interfaces hiding deep logic) over shallow pass-through wrappers.
 - **Single Weight Table:** Present one table (`task | role | weight | one-line reason`) and confirm it in one step. Defaults: tests and contracts `heavy`, core logic `normal`, mechanical/docs `light`.
 - Resolve every required section so zero ambiguities remain:
   1. **Objective** — what changes, why, and the user-visible outcome.
-  2. **Acceptance Criteria** — verifiable EARS criteria (`SHALL`) in `plan.json` `acs[]` and markdown checkboxes (`- [ ] ...`) in `plan.md`.
+  2. **Acceptance Criteria** — verifiable EARS criteria (`SHALL`) in `plan.json` `acs[]` and markdown checkboxes (`- [ ] ...`) in `plan.md`. For brownfield changes, tag items with **Delta Specs** (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`).
   3. **Scope / Lanes** — exact repo-relative backticked paths/globs per role, keeping parallel lanes disjoint. Builder globs (any role other than `test-agent`) may use wildcards (`src/**`) but must not be test-shaped (`tests/**`, `**/*.test.*`, `**/*.spec.*`); test files belong to `test-agent` tasks.
-  4. **Contracts** — frozen interfaces shared across lanes (signatures, DTOs, CLI flags, exit codes, file formats), or `None`.
-  5. **Test Matrix** — concrete `TC-xx` seeds covering all 6 edge-case groups (`null/empty`, `inclusive/exclusive boundaries`, `concurrency / duplicate submit`, `scale / large dataset`, `malformed / untrusted input`, `I/O / error recovery`) plus Anti-False-Green NFR verification.
+  4. **Contracts (Source-Grounded)** — frozen interfaces shared across lanes (signatures, DTOs, CLI flags, exit codes, file formats), or `None`. Verify every existing internal/library signature directly in source/types (tag unverified APIs `UNVERIFIED` until checked); `d3n-swarm task brief` automatically injects `## Contracts` into worker briefs.
+  5. **Test Matrix** — concrete `TC-xx` seeds with independent expected oracles covering all 6 edge-case groups (`null/empty`, `inclusive/exclusive boundaries`, `concurrency / duplicate submit`, `scale / large dataset`, `malformed / untrusted input`, `I/O / error recovery`) plus Anti-False-Green NFR verification.
   6. **Out of Scope** — explicit exclusions so agents do not drift, plus the closing-protocol line: `Closing protocol: the close requires a handover with Pitfalls & Lessons.`
-  7. **Open Questions** — resolve every decision so this section is `None.`.
+  7. **Open Questions** — resolve every decision and remove all `[NEEDS CLARIFICATION]` markers so this section is `None.`.
 
 ## 3. Write `plan.json`, `plan.md`, and `spec.json`
 1. Save each plan to `docs/specs/<spec>/plans/<NN-slug>/plan.json` and `plan.md` (using `<bundle>/spec/PLAN.template.md` for `plan.md`), and register it in `docs/specs/<spec>/spec.json` `plans[]`. Never write outside the repo root.
@@ -63,8 +64,8 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
 node <bundle>/scripts/swarm.mjs plan check <planDir> --json
 ```
 
-- **Exit `0`:** Schema, cross-checks, disjoint globs, and non-test-shaped builder globs pass.
-- **Exit `2` (`PLAN_NOT_READY` / `E_PLAN_INVALID` / `E_TEST_GLOB_IN_BUILDER`):** Fix `errors[]` (cycles, overlaps, test-shaped builder globs, missing files) or ask the user (one question at a time, with a recommended answer), update `plan.json`/`plan.md`, and re-run until exit `0`.
+- **Exit `0`:** Schema, cross-checks, disjoint globs, non-test-shaped builder globs, and zero open questions pass.
+- **Exit `2` (`PLAN_NOT_READY` / `E_PLAN_INVALID` / `E_TEST_GLOB_IN_BUILDER`):** Fix `errors[]` (cycles, overlaps, test-shaped builder globs, `open-questions`, missing files) or ask the user (one question at a time, with a recommended answer), update `plan.json`/`plan.md`, and re-run until exit `0`.
 - **Exit `64` (`E_USAGE`):** Fix the `<planDir>` path or CLI flags and re-run.
 2. **Phase-0 `[plan-audit]`:** For multi-agent plans, dispatch `spec-reviewer` (read-only) to audit repo paths, contracts, edge cases, and NFR layers before `start`.
 3. **Draft Handover:** The orchestrator keeps a draft `<planDir>/handover.md` with a non-empty `## Pitfalls & Lessons` section so `close` passes the lessons gate.

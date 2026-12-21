@@ -144,5 +144,5 @@
       ]
     }
   ],
-  "description": "Validation covers the v3 keys only. Legacy `tiers`/`roleOverrides` may coexist until P6 (P6-AC6) removes them."
+  "description": "Validation covers the v3 keys (`schema`, `weights`, `reviewer`, `orchestrator`); optional advisory maps such as `agySubagent` are permitted."
 }

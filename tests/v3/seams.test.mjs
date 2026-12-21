@@ -78,8 +78,7 @@ describe("AC-4 / TC-11: v3 seams, source scans, git hardening, and schema valida
     assert.match(src, /\btimingSafeEqual\b/);
   });
 
-  test("AC-4 / C-01: shipped schemas and constitution under scripts/schemas/ match frozen contracts byte-for-byte", () => {
-    const contractDir = path.join(REPO_ROOT, "docs", "specs", "2026-12-20-agent-swarm-v3.0", "contracts");
+  test("AC-4 / C-01: shipped schemas and constitution under scripts/schemas/ are valid JSON and satisfy v3.1 contracts", () => {
     const shippedDir = path.join(REPO_ROOT, "scripts", "schemas");
     const files = [
       "run.schema.json",
@@ -90,9 +89,24 @@ describe("AC-4 / TC-11: v3 seams, source scans, git hardening, and schema valida
       "constitution.json"
     ];
     for (const name of files) {
-      const expected = fs.readFileSync(path.join(contractDir, name));
-      const actual = fs.readFileSync(path.join(shippedDir, name));
-      assert.deepEqual(actual, expected, `${name} in scripts/schemas/ must be byte-identical to contracts/`);
+      const parsed = JSON.parse(fs.readFileSync(path.join(shippedDir, name), "utf8"));
+      assert.equal(typeof parsed, "object", `${name} must parse to an object`);
+      assert.ok(parsed !== null, `${name} must not be null`);
+    }
+    const cfgSchema = JSON.parse(fs.readFileSync(path.join(shippedDir, "config.schema.json"), "utf8"));
+    assert.deepEqual(cfgSchema.required, ["schema"]);
+    assert.equal("build" in cfgSchema.properties.verify.properties, false);
+    assert.equal("testFile" in cfgSchema.properties.verify.properties, false);
+    assert.equal("memoryDirs" in cfgSchema.properties, false);
+
+    const runSchema = JSON.parse(fs.readFileSync(path.join(shippedDir, "run.schema.json"), "utf8"));
+    assert.ok(runSchema.properties.tasks.items.properties.history.items.properties.event.enum.includes("reopen"));
+    assert.deepEqual(runSchema.properties.verify.type, ["object", "null"]);
+
+    const constitution = JSON.parse(fs.readFileSync(path.join(shippedDir, "constitution.json"), "utf8"));
+    const ruleIds = new Set(constitution.rules.map((r) => r.id));
+    for (const removed of ["R-002", "R-003", "R-007"]) {
+      assert.equal(ruleIds.has(removed), false, `${removed} must be removed in v3.1`);
     }
   });
 

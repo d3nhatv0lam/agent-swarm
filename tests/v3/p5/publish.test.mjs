@@ -106,7 +106,7 @@ function assertRenderedVerdict(harness, res, out, wantVerdict, label) {
 function validConfig(publish, extra = {}) {
   return {
     schema: "d3n-swarm/config@1",
-    verify: { test: ["node"], testFile: ["node", "{file}"], timeoutSec: 60 },
+    verify: { test: ["node"], timeoutSec: 60 },
     publish,
     ...extra
   };

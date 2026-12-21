@@ -1,8 +1,8 @@
 {
   "name": "agent-swarm",
   "displayName": "Agent Swarm",
-  "version": "3.0.0",
-  "description": "Multi-harness agent swarm (Antigravity, Claude Code, Codex CLI, Generic) with CLI-managed JSON state, red-first verification, lane isolation, independent reviews, and thin PreToolUse safety gates.",
+  "version": "3.1.0",
+  "description": "Multi-harness agent swarm (Antigravity, Claude Code, Codex CLI, Generic) with CLI-managed JSON state, lane isolation, green verification, independent reviews, and thin PreToolUse safety gates.",
   "suggestedPrompts": [
     "/agent-swarm docs/specs/",
     "/plan-intake Create a READY v3 plan with lanes and a Test Matrix",

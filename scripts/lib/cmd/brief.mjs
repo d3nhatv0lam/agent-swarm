@@ -1,6 +1,5 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { latestEntry, planAcIds, readCapped, redChecked } from "../evidence.mjs";
 import { relativeTo, toPosix } from "../glob.mjs";
 import { specDirOf } from "../perm.mjs";
 import { resolveRun } from "../run.mjs";
@@ -10,9 +9,13 @@ import { findTask, loadActive, snapshotPlan } from "./guards.mjs";
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
 const RULES_BY_ROLE = {
-  "test-agent": ["R-002", "R-003", "R-004", "R-011", "R-020", "R-021"],
+  "test-agent": ["R-004", "R-011", "R-020", "R-021"],
   default: ["R-001", "R-004", "R-011", "R-020", "R-021"]
 };
+
+function compareCodePoint(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 function parseBriefArgs(args = []) {
   const { positionals } = parseFlags(args, { maxPositionals: 1 });
@@ -48,17 +51,31 @@ function resolveContracts(run, planObj) {
     .map((rel) => toPosix(path.posix.join(specDir, toPosix(rel))));
 }
 
-function resolveRedTests(paths, run, taskAcIds) {
-  const entry = latestEntry(run, "red");
-  if (!entry) return { redStatus: "missing", redTests: [] };
-  if (!entry.ok) return { redStatus: "failed", redTests: [] };
-
-  const files = Array.isArray(entry.files) ? entry.files : [];
-  if (taskAcIds.length === 0) {
-    return { redStatus: "ok", redTests: [...files] };
+function resolveTestFiles(run) {
+  const files = new Set();
+  for (const t of Array.isArray(run?.tasks) ? run.tasks : []) {
+    if (!t || t.role !== "test-agent" || t.state !== "done") continue;
+    if (!t.files || typeof t.files !== "object" || Array.isArray(t.files)) continue;
+    for (const [rel, hash] of Object.entries(t.files)) {
+      if (hash !== null) {
+        files.add(rel);
+      }
+    }
   }
-  const filtered = redChecked(files, taskAcIds, (rel) => readCapped(paths.repoRoot, rel));
-  return { redStatus: "ok", redTests: filtered };
+  return Array.from(files).sort(compareCodePoint);
+}
+
+export function extractContractNotes(planMd) {
+  if (typeof planMd !== "string") return "";
+  const lines = planMd.replace(/\r\n?/g, "\n").split("\n");
+  const startIdx = lines.findIndex((line) => /^##\s+Contracts\s*$/i.test(line.trim()));
+  if (startIdx === -1) return "";
+  const body = [];
+  for (let i = startIdx + 1; i < lines.length; i++) {
+    if (/^##\s+/.test(lines[i])) break;
+    body.push(lines[i]);
+  }
+  return body.join("\n").trim();
 }
 
 function oneLine(val) {
@@ -70,7 +87,8 @@ export function formatBrief(result) {
   const globs = Array.isArray(result?.globs) ? result.globs : [];
   const acs = Array.isArray(result?.acs) ? result.acs : [];
   const contracts = Array.isArray(result?.contracts) ? result.contracts : [];
-  const redTests = Array.isArray(result?.redTests) ? result.redTests : [];
+  const testFiles = Array.isArray(result?.testFiles) ? result.testFiles : [];
+  const contractNotes = typeof result?.contractNotes === "string" ? result.contractNotes.trim() : "";
   const rules = Array.isArray(result?.rules) ? result.rules : [];
 
   const lines = [
@@ -97,11 +115,11 @@ export function formatBrief(result) {
     "## contracts",
     ...(contracts.length ? contracts.map((c) => `- ${oneLine(c)}`) : ["(none)"]),
     "",
-    "## redStatus",
-    oneLine(result?.redStatus),
+    "## contractNotes",
+    ...(contractNotes ? [contractNotes] : ["(none)"]),
     "",
-    "## redTests",
-    ...(redTests.length ? redTests.map((t) => `- ${oneLine(t)}`) : ["(none)"]),
+    "## testFiles",
+    ...(testFiles.length ? testFiles.map((t) => `- ${oneLine(t)}`) : ["(none)"]),
     "",
     "## exitRecord",
     oneLine(result?.exitRecord),
@@ -133,12 +151,19 @@ export async function run(args = [], ctx = {}) {
     });
 
     const planObj = snapshotPlan(snapshot);
-    planAcIds(planObj);
+    if (!planObj || !Array.isArray(planObj.acs) || planObj.acs.length === 0) {
+      fail(
+        "E_STATE_CORRUPT",
+        { reason: "plan.snapshot.json missing or has no ACs" },
+        "plan.snapshot.json is missing, corrupt, or has no ACs"
+      );
+    }
     const task = findTask(runObj, id);
     const taskAcIds = getTaskAcIds(task, planObj);
     const acs = resolveTaskAcs(taskAcIds, planObj);
     const contracts = resolveContracts(runObj, planObj);
-    const { redStatus, redTests } = resolveRedTests(paths, runObj, taskAcIds);
+    const contractNotes = extractContractNotes(snapshot?.planMd);
+    const testFiles = resolveTestFiles(runObj);
     const exitRecord = relativeTo(path.join(paths.currentDir, "tasks", task.id, "exit.md"), paths.repoRoot);
     const rules = Object.hasOwn(RULES_BY_ROLE, task.role)
       ? RULES_BY_ROLE[task.role]
@@ -155,8 +180,8 @@ export async function run(args = [], ctx = {}) {
         globs: Array.isArray(task.globs) ? [...task.globs] : [],
         acs,
         contracts,
-        redTests,
-        redStatus,
+        contractNotes,
+        testFiles,
         exitRecord,
         rules
       })

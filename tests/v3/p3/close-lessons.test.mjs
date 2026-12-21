@@ -101,8 +101,8 @@ describe("P3 AC-8 / TC-01, TC-02, TC-03, TC-05, TC-06, TC-09: close lessons gate
     // 7. No LESSONS.md change & invalid none lines -> NO_LESSONS_CHANGE (TC-02)
     fs.writeFileSync(handoverPath, "## Pitfalls & Lessons\n- learned\n", "utf8");
     assertLessonsFail("NO_LESSONS_CHANGE", "no LESSONS.md change");
-    fs.writeFileSync(handoverPath, "## Pitfalls & Lessons\n- learned\nLessons: none -- x\n", "utf8");
-    assertLessonsFail("NO_LESSONS_CHANGE", "double hyphen instead of em-dash");
+    fs.writeFileSync(handoverPath, "## Pitfalls & Lessons\n- learned\nLessons: none\n", "utf8");
+    assertLessonsFail("NO_LESSONS_CHANGE", "none without separator or reason");
     fs.writeFileSync(handoverPath, "## Pitfalls & Lessons\n- learned\nLessons: none — \n", "utf8");
     assertLessonsFail("NO_LESSONS_CHANGE", "em-dash without reason text");
   });

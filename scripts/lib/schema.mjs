@@ -350,3 +350,69 @@ export function validate(schema, value, { schemas = {} } = {}) {
   validateNode(schema, value, "$", schema, schemas, errors);
   return { ok: errors.length === 0, errors };
 }
+
+export function readConfig(paths, { bundleRoot = DEFAULT_BUNDLE_ROOT, schemas, fs: fsOverride } = {}) {
+  const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
+  const configFile = paths?.configFile;
+  if (!configFile) {
+    return { status: "missing", config: null, errors: [] };
+  }
+
+  let st;
+  try {
+    st = fsImpl.lstatSync(configFile);
+  } catch (err) {
+    if (err?.code === "ENOENT" || err?.code === "ENOTDIR") {
+      return { status: "missing", config: null, errors: [] };
+    }
+    return {
+      status: "invalid",
+      config: null,
+      errors: [{ path: "$", message: `config.json unreadable (${err?.code ?? "stat failed"})` }]
+    };
+  }
+
+  if (st.isSymbolicLink() || !st.isFile()) {
+    return {
+      status: "invalid",
+      config: null,
+      errors: [{ path: "$", message: "config.json is not a regular file" }]
+    };
+  }
+  if (st.size > MAX_FILE_BYTES) {
+    return {
+      status: "invalid",
+      config: null,
+      errors: [{ path: "$", message: `config.json exceeds ${MAX_FILE_BYTES} bytes` }]
+    };
+  }
+
+  let raw;
+  try {
+    raw = fsImpl.readFileSync(configFile, "utf8");
+  } catch (err) {
+    return {
+      status: "invalid",
+      config: null,
+      errors: [{ path: "$", message: `config.json unreadable (${err?.code ?? "read failed"})` }]
+    };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      status: "invalid",
+      config: null,
+      errors: [{ path: "$", message: "config.json is not valid JSON" }]
+    };
+  }
+
+  const activeSchemas = schemas ?? loadSchemas(bundleRoot);
+  const res = validate(activeSchemas["config.schema.json"], parsed, { schemas: activeSchemas });
+  if (!res.ok) {
+    return { status: "invalid", config: null, errors: res.errors };
+  }
+  return { status: "ok", config: parsed, errors: [] };
+}

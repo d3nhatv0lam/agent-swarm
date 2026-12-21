@@ -4,6 +4,24 @@ All notable changes to `agent-swarm` are documented in this file.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-21
+
+### Added
+- **`d3n-swarm task reopen <id> [--reason <text>] --token <t>`:** Transitions a `done` task back to `pending`, unlocks `task.files`, and appends a `reopen` history event so review findings can be fixed cleanly without amending task ownership.
+- **Unified `readConfig()` Deep Module (`scripts/lib/schema.mjs`):** Single symlink-safe, 1 MB-capped, schema-validated `.swarm/config.json` reader replacing 6 duplicated config readers across `start`, `verify`, `plancheck`, `close`, `amend`, and `publish`.
+- **Automatic Context Engineering in `task brief`:** Injects `contractNotes` (verbatim `## Contracts` section from `plan.snapshot.json`) and `testFiles` (from completed `test-agent` tasks) directly into worker briefs.
+- **Machine Gate for Unresolved Specs (`scripts/lib/plancheck.mjs`):** Rejects `plan.md` containing `[NEEDS CLARIFICATION]` or non-`None.` `## Open Questions` (`kind: "open-questions"`) across `plan check`, `spec check`, `start`, and `plan amend`.
+- **Smart Harness Model Diversity & Expanded `models.json`:** Added `codex:gpt-5.4` (`high`/`medium`/`low`), `codex:o4-mini`, and `generic:default`. `review start` now enforces `E_TASKS_OPEN` (all tasks must be `done`), blocks `E_MODEL_DIVERSITY` when an unused `<ownerHarness>:*` reviewer model exists, and degrades to a non-blocking `warnings[]` entry when the same-harness pool is exhausted.
+- **Windows `.cmd` Runner Resolution (`scripts/lib/proc.mjs`):** Automatically resolves `npm`, `npx`, `pnpm`, and `yarn` to `.cmd` on `win32` with `shell: false`.
+
+### Changed
+- **Simplified Runtime Spine & Schemas:** Removed brittle `/tmp` worktree `verify --red`, `E_RED_REQUIRED`, `E_VACUOUS_TEST`, `E_AC_UNTESTED`, and dead config fields (`verify.build`, `verify.testFile`, `memoryDirs`); simplified `run.verify` to a single green evidence object (or `null`/optional) and made `config.verify` / `config.verify.test` optional.
+- **Multi-Wave `deps` & Lower Friction:** `task start` and `task done` no longer block on red/green verify, preserving `HEAD === base`, `diffGate`, and `task.files` locking; safe `plan amend` preserves `run.verify`; `start` and `amend` enforce `plan.snapshot.json <= 1 MB`; `lessonsFailure` accepts `-`, `--`, `–`, `—`, and `:` separators.
+- **Upgraded Prompts, Skills & Templates:** Embedded Independent Oracle TDD (`test-agent`), Source-Grounded APIs & 4-Step Root-Cause Repair (`code-agent`), 5-Point Test Audit, Deep Modules & Anti-Rationalization (`quality-reviewer`), Delta Specs (`[ADDED]`/`[MODIFIED]`/`[REMOVED]` in `spec-reviewer`, `plan-intake`, `PLAN.template.md`), and fixed v2.2 leftovers in `brainstorm`, `PLAN.template.md`, `README.md`, and `docs/LESSONS.md`.
+
+### Removed
+- Deleted dead v2.2 templates (`spec/SHARED_MEMORY.template.md`, `spec/CHECKPOINT.template.md`, `spec/TASK.template.md`), broken v2.1 `pilot-task/` scripts, and unused `V3_HISTORY_RE` export from `scripts/lib/guard-v3.mjs`.
+
 ## [3.0.0] - 2026-12-20
 
 ### Breaking Changes

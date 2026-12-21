@@ -23,9 +23,6 @@ export const HOOK_CONFIG_FILES = [
   ".agents/hooks.json"
 ];
 
-export const V3_HISTORY_RE =
-  /^git(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*\s+(commit|rebase|reset|cherry-pick|merge|am|revert|pull|switch|checkout)(?=\s|$)/i;
-
 const IS_WIN = process.platform === "win32";
 const FORBIDDEN_SESSION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 

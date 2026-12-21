@@ -186,7 +186,8 @@
                     "start",
                     "done",
                     "fail",
-                    "reset"
+                    "reset",
+                    "reopen"
                   ]
                 },
                 "model": {
@@ -198,6 +199,9 @@
                     "model-unavailable",
                     "error"
                   ]
+                },
+                "reason": {
+                  "type": "string"
                 }
               }
             }
@@ -259,47 +263,35 @@
       }
     },
     "verify": {
-      "type": "array",
-      "description": "Added in P4. Last entries are evidence for R-001/R-002.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "at",
-          "mode",
-          "exit",
-          "ok",
-          "contentFp"
-        ],
-        "properties": {
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "mode": {
-            "enum": [
-              "green",
-              "red"
-            ]
-          },
-          "exit": {
-            "type": "integer"
-          },
-          "contentFp": {
-            "$ref": "#/$defs/contentFp"
-          },
-          "ok": {
-            "type": "boolean"
-          },
-          "timedOut": {
-            "type": "boolean"
-          },
-          "files": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "description": "Latest green verify result for R-001; null or absent when unverified or cleared.",
+      "required": [
+        "at",
+        "exit",
+        "ok",
+        "timedOut",
+        "contentFp"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "exit": {
+          "type": "integer"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "timedOut": {
+          "type": "boolean"
+        },
+        "contentFp": {
+          "$ref": "#/$defs/contentFp"
         }
       }
     },
