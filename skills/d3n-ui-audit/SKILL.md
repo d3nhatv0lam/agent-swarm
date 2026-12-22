@@ -10,7 +10,7 @@ Verify visual rendering, interactive edge cases, accessibility, and runtime late
 ## 1. Activation & Artifact Hygiene
 - **Automatic activation:** Triggered during review (`ui-agent`) whenever changed files match `uiGlobs` in `.swarm/config.json`.
 - **Read-only on repo:** Never modify UI source files during audit.
-- **Artifact hygiene:** Save all temporary screenshots and browser logs strictly under `.swarm/artifacts/` (never in the repository root). Inspect screenshots inside the auditor session and return concise **text-only** findings with `file:line`.
+- **Artifact hygiene:** Save all temporary screenshots and browser logs strictly under `.swarm/current/scratch/ui/` (never in the repository root). Inspect screenshots inside the auditor session and return concise **text-only** findings with `file:line`.
 
 ## 2. Runtime Latency `BLOCKER` Gate
 - Measure real user-interaction latency (create, edit, delete, filter, search, initial/list render) in the running app/browser against the plan's `Performance Budget` (`## NFR & Performance Budget`, C-04).
@@ -36,5 +36,5 @@ Audit every changed screen, component, and form against all 7 checks:
 - **`BLOCKER`:** Latency budget overrun (or fallback `> 1000ms`), broken primary user flow, duplicate mutation on double-click, main-thread freeze on large list, or `> 0` console/uncaught errors.
 - **`MAJOR`:** Layout overflow on desktop/tablet/mobile, form reset on error, broken modal focus trap/Esc/Enter, missing error/empty state, or poor contrast/missing labels.
 - **`MINOR`:** Small spacing, alignment, or visual polish defects that do not impair usability.
-- Report findings with exact `file:line`, measured timings, and reproduction steps (or `UI_UX_PASS` when zero `BLOCKER`/`MAJOR` issues exist) in a **C-06 Output Exit Record** (`GAPS:`, `LESSONS:`, `DOWNSTREAM:`) returned to Orchestrator and appended to `.swarm/inbox.md`.
-- **C-08 Verdict File (`.swarm/reviews/ui.md`):** Record `# Review: ui`, `Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED` (`SKIPPED` only when UI review is not required per C-09), `Reason:` (required for `FAIL`/`INCONCLUSIVE`/`SKIPPED`), `Findings:` (`BLOCKER` → `[Critical]` + `Verdict: FAIL`, `MAJOR` → `[Important]` + `Verdict: FAIL`, `MINOR` → `[Minor]`), `Evidence:` (required for `PASS`: artifact paths under `.swarm/artifacts/`, measured latencies, console-error count), and `Reviewed-Diff: sha256:<hex>`. When required measurement cannot be performed, emit `Verdict: INCONCLUSIVE` with `Reason:` — never `PASS`.
+- Report findings with exact `file:line`, measured timings, and reproduction steps (or `UI_UX_PASS` when zero `BLOCKER`/`MAJOR` issues exist) in a **C-06 Output Exit Record** (`GAPS:`, `LESSONS:`, `DOWNSTREAM:`) returned to the orchestrator.
+- **C-08 Verdict File (`.swarm/current/reviews/ui.md`):** Record `# Review: ui`, `Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED` (`SKIPPED` only when UI review is not required per C-09), `Reason:` (required for `FAIL`/`INCONCLUSIVE`/`SKIPPED`), `Findings:` (`BLOCKER` → `[Critical]` + `Verdict: FAIL`, `MAJOR` → `[Important]` + `Verdict: FAIL`, `MINOR` → `[Minor]`), and `Evidence:` (required for `PASS`: file paths under `.swarm/current/scratch/ui/`, measured latencies, console-error count). When required measurement cannot be performed, emit `Verdict: INCONCLUSIVE` with `Reason:` — never `PASS`.

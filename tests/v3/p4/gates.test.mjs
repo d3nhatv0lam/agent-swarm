@@ -177,7 +177,7 @@ describe("P4 / v3.1 gates: FIX_HINTS, RULE_OF, task start/done gates, close orde
 
       for (const kind of ["spec", "quality"]) {
         assert.equal(runSwarmCli(["review", "start", kind, "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
-        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
       }
       fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- test\nLessons: none — test\n", "utf8");
 
@@ -213,7 +213,7 @@ describe("P4 / v3.1 gates: FIX_HINTS, RULE_OF, task start/done gates, close orde
       assert.equal(runSwarmCli(["task", "done", "t-test", "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
       for (const kind of ["spec", "quality"]) {
         assert.equal(runSwarmCli(["review", "start", kind, "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
-        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
       }
       fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- test\nLessons: none — test\n", "utf8");
 
@@ -258,7 +258,7 @@ describe("P4 / v3.1 gates: FIX_HINTS, RULE_OF, task start/done gates, close orde
 
       for (const kind of ["spec", "quality"]) {
         assert.equal(runSwarmCli(["review", "start", kind, "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
-        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
       }
       fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- stale test\nLessons: none — stale test\n", "utf8");
 

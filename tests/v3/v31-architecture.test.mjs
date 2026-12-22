@@ -188,7 +188,7 @@ describe("v3.1.0 Architecture & Runtime Spine", () => {
 
     for (const kind of ["spec", "quality"]) {
       assert.equal(runSwarmCli(["review", "start", kind, "--model", "claude:opus", "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
-      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
     }
     fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- 4-wave chain ok\nLessons: none - multi-wave\n", "utf8");
     const closed = runSwarmCli(["close", "--token", tok, "--json"], { cwd: repoRoot });
@@ -464,7 +464,7 @@ describe("v3.1.0 Architecture & Runtime Spine", () => {
       // Re-run reviews on amended planFp & close with ASCII hyphen "Lessons: none - reason"
       for (const kind of ["spec", "quality"]) {
         assert.equal(runSwarmCli(["review", "start", kind, "--model", "claude:opus", "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
-        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
       }
       fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- smooth\nLessons: none - no new pitfalls\n", "utf8");
       const closed = runSwarmCli(["close", "--token", tok, "--json"], { cwd: repoRoot });
@@ -550,7 +550,7 @@ test("reopening a task and its dependent together can finish, and tampering with
   run("verify");
   for (const kind of ["spec", "quality"]) {
     run("review", "start", kind, "--model", "claude:opus");
-    fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), `# Review: ${kind}\nVerdict: PASS\nEvidence: read the diff\n`, "utf8");
+    fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), `# Review: ${kind}\nVerdict: PASS\nEvidence:\n- read the diff\n`, "utf8");
   }
   fs.writeFileSync(path.join(repoRoot, planRelDir, "handover.md"), "## Pitfalls & Lessons\n- reopen\nLessons: none - test\n", "utf8");
   run("close");

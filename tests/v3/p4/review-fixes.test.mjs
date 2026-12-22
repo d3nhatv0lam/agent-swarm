@@ -142,7 +142,7 @@ describe("P4 / v3.1 review-fixes: evidence lifetime, snapshot integrity, and tim
         "--json"
       ]);
       assert.equal(revRes.status, 0, `review start ${kind} failed: ${revRes.stdout} ${revRes.stderr}`);
-      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
     }
 
     const closeRes = runCli(repoRoot, ["close", "--token", token, "--json"]);

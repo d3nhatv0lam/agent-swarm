@@ -22,9 +22,18 @@ const CLAUDE_TOOL_MAP = {
   invoke_subagent: ["Agent"]
 };
 
+/** Shared tool names in agent bodies and what Claude Code calls them. Order matters: the spawn call before the bare name. */
+const CLAUDE_BODY_NAMES = [
+  [/\binvoke_subagent\(TypeName=/g, "Agent(subagent_type="],
+  [/\binvoke_subagent\b/g, "Agent"],
+  [/\bread_file\b/g, "Read"],
+  [/\bedit_file\b/g, "Edit"],
+  [/\bwrite_file\b/g, "Write"]
+];
+
 export const GENERIC_MARKER_START = "<!-- agent-swarm:start -->";
 export const GENERIC_MARKER_END = "<!-- agent-swarm:end -->";
-export const EXPORTED_SKILLS = Object.freeze(["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit"]);
+export const EXPORTED_SKILLS = Object.freeze(["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-test-audit"]);
 /** Skill names used up to 0.1.x; our copies are removed on upgrade. */
 export const RETIRED_SKILLS = Object.freeze(["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
 /** Agent dropped in v3; older installs still have it. */
@@ -288,7 +297,7 @@ export function exportAdapters({
     for (const agent of agents) {
       const mappedTools = [...new Set(agent.tools.flatMap((t) => CLAUDE_TOOL_MAP[t] ?? []))];
       const body = rewriteBundleScriptRefs(
-        agent.body.replace(/\binvoke_subagent\b/g, "Agent"),
+        CLAUDE_BODY_NAMES.reduce((text, [from, to]) => text.replace(from, to), agent.body),
         outDir,
         bundleRoot,
         { preferAbsolute }

@@ -22,7 +22,7 @@ Independently audit repository changes against the plan's Acceptance Criteria, C
 ## Checklist
 1. Read repo `AGENTS.md`, the plan (`plan.md` / `plan.json`), contracts, and inspect all workspace changes since the run's base commit via `git status`, `git diff <base>`, and `read_file`.
 2. **Delta Spec Audit (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`):** Verify every `[ADDED]` behavior exists, every `[MODIFIED]` contract matches the new spec without breaking preserved behavior, and every `[REMOVED]` behavior/field is cleanly retired.
-3. Verify nothing is missing and nothing is out of scope across every AC and Contract.
+3. Verify nothing is missing and nothing is out of scope across every AC and Contract. Label every finding: `missing` (not done), `partial` (done in part), `contradicts` (does something else than the plan says) or `unrequested` (not in the plan).
 4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 5. Flag any weakened, skipped, commented-out, or deleted test assertions as `[Critical]`/`[Important]`.
 6. **Docs sync:** For each changed behavior, command, option, config key or public name, search `README.md`, `CHANGELOG.md` and the docs for it. Docs that are now wrong, or a user-visible change with no docs, are `[Important]`. Internal-only changes need none.
@@ -36,7 +36,7 @@ Write your verdict via `write_file` (full overwrite):
 Verdict: PASS | FAIL | INCONCLUSIVE
 Reason: <one line; required for FAIL or INCONCLUSIVE>
 Findings:
-- [Critical|Important|Minor] <path:line> — <fact>
+- [Critical|Important|Minor] <path:line> — <missing|partial|contradicts|unrequested>: <fact>
 Evidence:
 - <`cmd` -> exit N | path:line>
 ```

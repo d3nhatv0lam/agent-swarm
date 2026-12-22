@@ -302,6 +302,7 @@ Optional per-repository settings go in `.swarm/config.json`. Only humans may edi
 | `agent-swarm` | Runs a `READY` plan end-to-end through `d3n-swarm` |
 | `d3n-nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
 | `d3n-ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
+| `d3n-test-audit` | Edge cases by problem type and tests that would miss a real bug |
 
 ### Five Core Laws
 

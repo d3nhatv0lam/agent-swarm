@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { SwarmError, envelope, exitFor, fail, parseFlags, readRetryCaps } from "./common.mjs";
 import { assertPlanUnchanged, loadActive, snapshotPlan } from "./guards.mjs";
 import { contentFp } from "../git.mjs";
-import { loadModels, pickEntry } from "../models.mjs";
+import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
 import { specDirOf } from "../perm.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
 
@@ -84,13 +84,16 @@ export async function start(args = [], ctx = {}) {
     const models = loadModels(bundleRoot);
     const snapPlan = snapshotPlan(snapshot);
     const list = snapPlan?.models?.reviewer ?? models.reviewer;
-    if (pickEntry(list, model, effort) === null) {
+    const entry = pickEntry(list, model, effort);
+    if (entry === null) {
       fail(
         "E_MODEL_NOT_ALLOWED",
         { allowed: Array.isArray(list) ? list.map((e) => e.model) : [] },
         `Model "${model}" is not allowed for reviewer`
       );
     }
+    const nextEffort = entry.effort ?? null;
+    const dispatch = dispatchFor(entry, { agySubagent: models.agySubagent });
 
     // 4. Smart model diversity (R-024): block if an unused reviewer model for the owner harness exists; else warn
     const builderSet = new Set();
@@ -142,6 +145,7 @@ export async function start(args = [], ctx = {}) {
           planFp: run.planFp,
           contentFp: fp,
           model,
+          effort: nextEffort,
           startedAt,
           attempts: nextAttempts
         }
@@ -155,7 +159,7 @@ export async function start(args = [], ctx = {}) {
 
     return {
       exitCode: 0,
-      result: envelope({ kind, contentFp: fp, attempts: nextAttempts, warnings })
+      result: envelope({ kind, effort: nextEffort, dispatch, contentFp: fp, attempts: nextAttempts, warnings })
     };
   } catch (err) {
     if (err instanceof SwarmError) {
