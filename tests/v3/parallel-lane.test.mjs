@@ -305,8 +305,8 @@ describe("Tier 1: sessionId->taskId pinning, hybrid fail-closed, shell lane guar
       }
     }
     for (const role of ["spec-reviewer", "quality-reviewer"]) {
-      for (const good of [`git -C ${repoRoot} diff HEAD`, "git ls-files"]) assert.equal(verdict(good, role), "pass", `${role}: ${good}`);
-      for (const bad of [`git -C ${repoRoot} commit -m x`, `git -C ${repoRoot} diff --output=x`, "git -c diff.external=x diff", "git -C . -c diff.external=x diff"]) assert.equal(verdict(bad, role), "deny", `${role}: ${bad}`);
+      for (const good of [`git -C ${repoRoot} diff HEAD`, "git ls-files", "rtk git status --short && rtk git diff"]) assert.equal(verdict(good, role), "pass", `${role}: ${good}`);
+      for (const bad of [`git -C ${repoRoot} commit -m x`, `git -C ${repoRoot} diff --output=x`, "git -c diff.external=x diff", "git -C . -c diff.external=x diff", "rtk git commit -m x", "rtk bypass node --test", "rtk rm x"]) assert.equal(verdict(bad, role), "deny", `${role}: ${bad}`);
     }
     assert.equal(verdict("cd src", "docs-agent"), "deny", "docs-agent has no shell");
   });

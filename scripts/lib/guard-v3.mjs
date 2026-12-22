@@ -61,6 +61,7 @@ function checkRoleCommands(commands, roleEntry, inspected) {
     for (const seg of segs) {
       let i = 0;
       while (i < seg.words.length && /^\w+\+?=/.test(seg.words[i])) i++;
+      if (seg.words[i] === "rtk") i++; // the rtk plugin rewrites `git diff` to `rtk git diff` before this hook sees it
       const segText = seg.words.slice(i).join(" ");
       if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
         return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
