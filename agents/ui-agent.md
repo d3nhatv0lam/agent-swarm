@@ -14,7 +14,7 @@ owns:
   - '.swarm/current/reviews/ui.md'
 commandAllowlist:
   - '^git\s+(?:status|diff|log|show)\b'
-  - '^(?:rg|grep|find|ls|dir|cat|head|tail|curl)\b'
+  - '^(?:rg|grep|find|ls|dir|cat|read|head|tail|curl)\b'
   - '^(?:Get-Content|Get-ChildItem|Select-String|Invoke-WebRequest)\b'
   - '^(?:npm|pnpm|yarn|bun)\s+(?:start|run\s+(?:dev|start|preview))\b'
   - '^(?:npx|pnpx|bunx)\s+(?:vite|serve|http-server)\b'

@@ -10,7 +10,7 @@ tools:
 readOnly: true
 commandAllowlist:
   - '^git\s+(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
-  - '^cat\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
+  - '^(?:cat|read)\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
 owns:
   - '.swarm/current/reviews/quality.md'
 ---
