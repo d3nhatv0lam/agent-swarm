@@ -3,7 +3,7 @@
 Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories.
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -17,7 +17,7 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 - Sealed run state in `.swarm/current/run.json`, mutated only through tokenized `d3n-swarm` commands while hooks block direct edits to state, config, and bundle files.
 - Two-tier parallel execution: per-task file and shell lane isolation inside a single plan (Tier 1), and isolated linked git worktrees for parallel `spec.json` groups (Tier 2).
 - Four read-only reviewer roles (`spec`, `quality`, `security`, `ui`) that run after all tasks finish, prefer a different model from the builders, and bind verdicts to content fingerprints.
-- Publish gate (Law #5) that blocks unauthorized pushes to protected branches, PR merges, package publishes, and deploys, even when no run is active.
+- Publish gate (Law #5) that blocks unauthorized pushes to protected branches, PR merges, package publishes, and deploys. It works between runs too, once the repository has a `.swarm/` folder (created by your first run or by adding `.swarm/config.json`).
 - Configurable per-task and per-review retry caps in `.swarm/config.json` before stopping for human input.
 
 ---
@@ -29,7 +29,7 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 | **Antigravity** | `agy` | `PreToolUse` + `PostToolUse` (`deny` / `force_ask`) | Auto-pinned via `PostToolUse` (`invoke_subagent`) | Native plugin bundle |
 | **Claude Code** | `claude` | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned via `PostToolUse` (`Agent\|Task`) | `.claude/agents/*.md`, skills, `settings.json` |
 | **OpenAI Codex CLI** | `codex` | `PreToolUse` (stderr + `exit 2`) | `SWARM_TASK` / `SWARM_ROLE` env | `.codex/agents/*.toml`, `.agents/skills/`, `hooks.json` |
-| **Generic** | `generic` | CLI gates via `d3n-swarm` | Manual via `d3n-swarm` | `AGENTS.md` block + `.agent-swarm/roles/*.md` |
+| **Generic** | `generic` | CLI gates via `d3n-swarm` | Manual via `d3n-swarm` | `AGENTS.md` block, `.agent-swarm/roles/*.md`, and skills in `.agent-swarm/*.md` |
 
 See [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md) for wire formats, role binding, and live fixture capture (`scripts/hook-selftest.mjs`).
 
@@ -56,7 +56,7 @@ To upgrade later (quick 1-step sync using your saved config):
 ```bash
 npm install -g @d3nhatv0lam/agent-swarm@latest && agent-swarm --update
 # Or pin a specific version:
-npm install -g @d3nhatv0lam/agent-swarm@0.1.0
+npm install -g @d3nhatv0lam/agent-swarm@0.1.1
 ```
 
 ### Option 2: Run Once via `npx` or Let Your AI Agent Install It
@@ -86,6 +86,8 @@ Install @d3nhatv0lam/agent-swarm into this repository.
 4. Report which harnesses, hooks, skills, and files were configured.
 ```
 
+If you already have a skill or agent with the same name as one of ours, the installer keeps your file and prints a warning. Files that agent-swarm installed are replaced on every install, including any edits you made to them.
+
 Check that the CLI works:
 
 ```bash
@@ -107,6 +109,12 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 /brainstorm <describe your feature or architecture goal>
 /plan-intake <path/to/design.md>
 /agent-swarm <path/to/plan-dir>
+```
+
+`/agent-swarm` is installed only for Antigravity. In Claude Code or Codex CLI, replace the last step with a prompt such as:
+
+```text
+Act as the orchestrator described in .claude/agents/orchestrator.md (Codex: .codex/agents/orchestrator.toml) and run the plan in <path/to/plan-dir>.
 ```
 
 The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, runs verification, invokes the reviewers, and writes handover notes and lessons before closing.
@@ -222,6 +230,7 @@ flowchart LR
 | `--harness <csv\|all>` | Select harnesses: `agy`, `claude`, `codex`, `generic` (local only), or `all` |
 | `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |
 | `--project <dir>` | Target project directory for local install (default: current directory) |
+| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory |
 | `--clean-loose-skills` | Remove loose bundled skills under `.agents/skills/` before exporting |
 | `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore` |
 | `--run-tests` | Run source repository tests before promoting the bundle |
@@ -262,7 +271,7 @@ Optional per-repository settings go in `.swarm/config.json`. Only humans may edi
 }
 ```
 
-- `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. `"allow"` lets idle publish pass. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
+- `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
 - `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` or `abort`.
 - Model routing lives in [`models.json`](models.json) (`weights.heavy|normal|light`, `reviewer`, `orchestrator`) and is resolved at dispatch time by `d3n-swarm task start` and `review start`.
 

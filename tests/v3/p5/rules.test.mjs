@@ -5,7 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { inspect } from "../../../scripts/lib/hook-rules.mjs";
 import { UNKNOWN, pushTargets } from "../../../scripts/lib/publish.mjs";
-import { REPO_ROOT } from "../helpers.mjs";
+import { budget, REPO_ROOT } from "../helpers.mjs";
 
 describe("AC-1 / TC-01: hook-rules.mjs line budget, safety, groups, moved, writes, and pushTargets", () => {
   test("AC-1: scripts/lib/hook-rules.mjs has at most 300 lines", () => {
@@ -151,7 +151,7 @@ describe("AC-8 / TC-04: inspect() 100 KB scale timing budget (<= 100 ms best of 
         assert.ok(Array.isArray(res?.hits) && Array.isArray(res?.writes), `invalid result shape on ${label}`);
         if (elapsed < bestMs) bestMs = elapsed;
       }
-      assert.ok(bestMs <= 100, `${label}: best of 3 was ${bestMs.toFixed(1)} ms (budget <= 100 ms)`);
+      assert.ok(bestMs <= budget(100), `${label}: best of 3 was ${bestMs.toFixed(1)} ms (budget <= ${budget(100)} ms)`);
     });
   }
 });

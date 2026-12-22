@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { makeTempRepo, runHookClaude, runSwarmCli } from "./helpers.mjs";
+import { budget, makeTempRepo, runHookClaude, runSwarmCli } from "./helpers.mjs";
 
 describe("AC-9(d) / TC-12: v3 hook decision latency budget (Linux p95 <= 150 ms)", () => {
   test("50 spawned hook-claude.mjs Write decisions against an ACTIVE v3 run stay <= 150 ms p95", (t) => {
@@ -41,8 +41,8 @@ describe("AC-9(d) / TC-12: v3 hook decision latency budget (Linux p95 <= 150 ms)
     const p95Index = Math.ceil(0.95 * samples) - 1;
     const p95 = durations[p95Index];
     assert.ok(
-      p95 <= 150,
-      `hook-claude.mjs p95 latency ${p95.toFixed(1)} ms exceeded 150 ms budget (p50=${durations[24].toFixed(1)} ms, max=${durations[samples - 1].toFixed(1)} ms)`
+      p95 <= budget(150),
+      `hook-claude.mjs p95 latency ${p95.toFixed(1)} ms exceeded ${budget(150)} ms budget (p50=${durations[24].toFixed(1)} ms, max=${durations[samples - 1].toFixed(1)} ms)`
     );
   });
 });

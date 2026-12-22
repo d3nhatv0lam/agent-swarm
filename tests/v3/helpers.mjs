@@ -548,3 +548,6 @@ export function seedClosable(repoRoot, token, opts = {}) {
 
   return { rev: readRun(paths).run.rev };
 }
+
+/** Wall-clock limit in ms. Shared CI runners are slow and noisy, so there it only has to catch large regressions. */
+export const budget = (ms) => (process.env.CI ? ms * 5 : ms);

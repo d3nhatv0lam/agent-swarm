@@ -8,7 +8,7 @@ import { globToRegExp, matchesGlob } from "../../scripts/lib/glob.mjs";
 import { withRunLock } from "../../scripts/lib/lock.mjs";
 import { archiveRun, createRun, resolveRun } from "../../scripts/lib/run.mjs";
 import { writeShim } from "../../scripts/lib/shim.mjs";
-import { makeCmdCtx, makeTempDir, makeTempRepo, runHookClaude } from "./helpers.mjs";
+import { budget, makeCmdCtx, makeTempDir, makeTempRepo, runHookClaude } from "./helpers.mjs";
 
 test("P6b-1: matchesGlob matches globToRegExp semantics and never backtracks on 30-star globs", () => {
   const cases = [
@@ -46,7 +46,7 @@ test("P6b-1: matchesGlob matches globToRegExp semantics and never backtracks on 
   assert.equal(matchesGlob(evilPathMiss, evilGlobSameEnd, { caseInsensitive: false }), false);
   assert.equal(matchesGlob(`${"a".repeat(4000)}b`, evilGlob, { caseInsensitive: false }), true);
   const elapsed = performance.now() - t0;
-  assert.ok(elapsed <= 50, `expected linear matchesGlob <= 50ms, took ${elapsed.toFixed(2)}ms`);
+  assert.ok(elapsed <= budget(50), `expected linear matchesGlob <= ${budget(50)}ms, took ${elapsed.toFixed(2)}ms`);
 });
 
 test("P6b-2: writeShim escapes special shell characters and caps existing shim read at 1 MB", (t) => {

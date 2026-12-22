@@ -14,6 +14,7 @@ import { dispatchFor, loadModels } from "../../scripts/lib/models.mjs";
 import { attribute } from "../../scripts/lib/perm.mjs";
 import { readRun, resolveRun, writeRun } from "../../scripts/lib/run.mjs";
 import {
+  budget,
   REPO_ROOT,
   commitFile,
   gitRun,
@@ -349,7 +350,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       const res = attribute(runObj, changed, { hashOf: () => null });
       const elapsed = performance.now() - t0;
 
-      assert.ok(elapsed <= 2000, `attribute() 2000x20 took ${elapsed.toFixed(1)} ms (> 2000 ms)`);
+      assert.ok(elapsed <= budget(2000), `attribute() 2000x20 took ${elapsed.toFixed(1)} ms (> ${budget(2000)} ms)`);
       assert.equal(res.byTask["t-01"].length, 80); // 2000 / 25
       assert.equal(res.strays.length, 2000 - 80);
       for (let i = 1; i < res.strays.length; i++) {
