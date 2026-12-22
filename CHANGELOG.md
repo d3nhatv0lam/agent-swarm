@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Hooks from a `--local` install keep working after the agent runs `cd`. Before, they were not found in a subfolder, so nothing was blocked there, including `git push`.
 - Claude Code: two workers with the same role can now run in the foreground at the same time. Before, all their writes were refused.
 - The bundle is also protected when a shell command writes to it through `~/` or `$HOME/`.
+- Read-only roles can no longer write files or run programs through options of allowed commands, such as `find -delete`, `find -exec`, `curl -o`, `git diff --output`, `git branch <name>` or `rg --pre`.
 - Reviewers can run commands that start with `cd`, `git -C <dir>` and `git ls-files`, are no longer blocked when the `rtk` plugin rewrites their commands, find the `d3n-nfr-audit` checklist, and are told where to read the test results.
 - Reopening a task together with a task that depends on it no longer gets stuck. Before, `task done` refused with `E_OUT_OF_SCOPE` because of the dependent task's old files, while that task waited with `E_DEPS_OPEN`. A failed task's partial files no longer block other tasks either. Edits to a waiting task's files are still refused.
 - `task done` with thousands of changed files is now refused with a clear message. Before, it reported success and left a `run.json` too large to read, which made the run unusable. It also leaves enough room for the verify, review and reopen steps that follow.

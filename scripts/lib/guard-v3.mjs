@@ -11,6 +11,7 @@ import { relativeTo, resolveRealPath } from "./glob.mjs";
 import { inspect, scan } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { publishDecision } from "./publish.mjs";
+import { readOnlyCommandWrites } from "./readonly-rules.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
 
 export const PASS = Object.freeze({ verdict: "pass" });
@@ -68,6 +69,9 @@ function checkRoleCommands(commands, roleEntry, inspected) {
       }
       if (allow && segText && seg.words[i] !== "cd" && !allow.some((re) => re.test(segText))) {
         return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
+      }
+      if (roleEntry.readOnly && readOnlyCommandWrites(seg.words)) {
+        return `[Law #2] Read-only role "${roleEntry.role}" cannot use options that write files or run programs (${seg.words.join(" ")}).`;
       }
     }
     if (roleEntry.readOnly && (inspected[idx]?.writes?.length ?? 0) > 0) {
