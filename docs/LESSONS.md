@@ -14,6 +14,7 @@
 - Any tool a restricted role may run on a path it chooses (e.g. `--repo <dir>`) must pin that path: `git` honors repository-local config such as `core.fsmonitor`, so a planted repo turns a read-only command into code execution. — 2026-12-18-agent-swarm-v2.2
 - Mode B `claude -p` reviews must pass `--allowedTools` so non-interactive Claude does not auto-deny `Write`/`git` before the `PreToolUse` hook runs. — 2026-12-20-agent-swarm-v3.0
 - When an installed file moves, list everything that points at it before deleting the old copy: CLI shims, hooks of harnesses not selected this time, committed configs, open sessions. Test the upgrade from the released version, not only a fresh install. — PR #18
+- When the CLI returns a new field that a prompt tells agents to use, print it in the plain-text output too, or put `--json` in the documented command. A live orchestrator ran `review start` without `--json`, saw no `scope`, and guessed a full review. — 2026-12-22-review-quality
 ## [Test]
 - When a rule limits a role to "read-only" commands, test the options of each allowed command too: `find -delete`, `curl -o`, `git diff --output` and `GIT_EXTERNAL_DIFF=...` all write or execute behind an allowed name. Allowlist regexes ignore case, so `-C` also matches `-c`. — PR #18
 - Before pinning "allowed existing-test edits" for a new gate, have a test author try them on every affected test and list the exceptions; tests that index `tasks[0]` or hand-build state need their own row. — 2026-12-20-agent-swarm-v3.0
@@ -27,7 +28,10 @@
 - Installer tests running inside an ACTIVE swarm repo must copy `BUNDLE_ITEMS` into a temp `--source` dir rather than defaulting to the live repo root (`Status: ACTIVE`). — 2026-12-20-agent-swarm-v3.0
 - Check every TC-xx sentence literally against test assertions (e.g., done `code-agent` vs `docs-agent` diversity, `{}` vs missing state files) and use synthetic `harness:test-*` names in unit fixtures to preserve INV-05. — 2026-12-20-agent-swarm-v3.0
 - Get an independent review of direct edits too, before asking for a merge: in PR #18 it found two upgrade regressions that a green suite and live runs had missed. — PR #18
+- To get a real review FAIL in a live test, finish the tasks by script with code that breaks one acceptance criterion and tests that miss it, then let the live session start at the reviews. — 2026-12-22-review-quality
+- When the order of writes is a safety rule, test it by making one write fail and checking the files left behind. Finishing the command and then restoring a file does not test the order: swapping two writes kept the whole suite green. — 2026-12-22-review-quality
 ## [Plan]
+- A review of only the changed files is safe only if the previous review read everything: require reviewers to finish their scope before PASS or FAIL, and check that the stored file list matches the recorded fingerprint. — 2026-12-22-review-quality
 - Before choosing an install location, check it against the rules that protect it: a bundle inside the repo made `start` refuse every `--local` install. Run the installed copy through `start`, not only the installer. — PR #18
 - Evidence must be bound to everything it proves (content, command, plan, base): clear or refuse it when any of them changes, and re-check all of them before writing a long-running result. — 2026-12-20-agent-swarm-v3.0
 - An empty work list must not pass a gate by default: when the schema guarantees at least one item, an empty list is damaged state and must be refused. — 2026-12-20-agent-swarm-v3.0

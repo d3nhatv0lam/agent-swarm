@@ -11,6 +11,7 @@ readOnly: true
 commandAllowlist:
   - '^git\s+(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
   - '^(?:cat|read)\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
+  - '^(?:cat|read)\s+(?:\./)?\.swarm/current/reviews/spec\.prev\.md$'
 owns:
   - '.swarm/current/reviews/spec.md'
 ---
@@ -18,6 +19,14 @@ owns:
 # Spec Compliance Reviewer (Read-Only)
 
 Independently audit repository changes against the plan's Acceptance Criteria, Contracts, Delta Specs, Scope, and Out of Scope boundaries. Always runs first before `quality-reviewer` (never `SKIPPED`).
+
+## Scope
+Your prompt carries the `scope` that `review start` returned. Without one, treat it as full.
+- **Full:** audit everything in the checklist.
+- **Delta:** the checklist applies only to what changed since your last verdict. Read that verdict (`.swarm/current/reviews/spec.prev.md`) and check every `Critical` or `Important` finding in it, then audit every path in `scope.changed` and its direct callers. For a deleted path, use `git show HEAD:<path>`; if that fails, the file was created and deleted in this run, so skip it. Write a complete new verdict, not only the differences.
+- Finish the whole scope before writing `PASS` or `FAIL`, even when the first file already fails: the next review does not return to files you left unread. If you cannot finish, write `INCONCLUSIVE` and say what is left.
+- List what you checked for `FAIL` too: a plain `Evidence:` line, then `- ` bullets without `<` `>`. Without it, the next review starts over in full.
+- Copy every unresolved `Critical` or `Important` finding into the new verdict.
 
 ## Checklist
 1. Read repo `AGENTS.md`, the plan (`plan.md` / `plan.json`), contracts, and inspect all workspace changes since the run's base commit via `git status`, `git diff <base>`, and `read_file`.

@@ -26,6 +26,14 @@ commandAllowlist:
 
 Inspect visual rendering, browser console health, responsiveness, accessibility, and interaction latency (`readOnly: true` on repo files).
 
+## Scope
+Your prompt carries the `scope` that `review start` returned. Without one, treat it as full.
+- **Full:** audit everything in the checklist.
+- **Delta:** the checklist applies only to what changed since your last verdict. Read that verdict (`.swarm/current/reviews/ui.prev.md`) and check every `Critical` or `Important` finding in it, then audit every path in `scope.changed` and its direct callers. For a deleted path, use `git show HEAD:<path>`; if that fails, the file was created and deleted in this run, so skip it. Write a complete new verdict, not only the differences.
+- Finish the whole scope before writing `PASS` or `FAIL`, even when the first file already fails: the next review does not return to files you left unread. If you cannot finish, write `INCONCLUSIVE` and say what is left.
+- List what you checked for `FAIL` too: a plain `Evidence:` line, then `- ` bullets without `<` `>`. Without it, the next review starts over in full.
+- Copy every unresolved `Critical` or `Important` finding into the new verdict.
+
 ## Checklist
 1. Store temporary screenshots and logs under `.swarm/current/scratch/ui/` (never in the repo root). Save them with the browser or file tools: shell commands that write files, such as `curl -o`, are denied. Inspect images in your own session and return text-only findings with `file:line`.
 2. Activate `<bundle>/skills/d3n-ui-audit/SKILL.md` whenever changed files match `config.uiGlobs`.

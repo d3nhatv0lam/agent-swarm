@@ -13,7 +13,7 @@ Reduce repeated reading after a fix while keeping both reviews bound to the curr
 
 ## Acceptance Criteria
 
-- [ ] AC-1 [ADDED] WHEN a review of the same kind starts again after FAIL or an evidenced PASS, with a valid snapshot and changed files, review start SHALL return delta scope with every added, modified and deleted path and the previous verdict file.
+- [ ] AC-1 [ADDED] WHEN a review of the same kind starts again after an evidenced FAIL or PASS, with a valid snapshot and changed files, review start SHALL return delta scope with every added, modified and deleted path and the previous verdict file.
 - [ ] AC-2 [ADDED] IF any full-scope condition in contract C-04 applies, THEN review start SHALL return full scope with the first matching reason.
 - [ ] AC-3 [ADDED] WHEN --full is passed, review start SHALL return full scope with reason requested.
 - [ ] AC-4 [MODIFIED] WHILE scope is delta, reviewer prompts SHALL require checking every earlier Critical or Important finding, each changed file and its direct callers, and writing a complete new verdict.
@@ -50,7 +50,7 @@ Reduce repeated reading after a fix while keeping both reviews bound to the curr
 - `skills/agent-swarm/SKILL.md` repeats the orchestrator's review loop. Update it for `scope` and `--full`; plan 02 already added `dispatch`.
 - The orchestrator passes `scope` to the reviewer, and uses `--full` when a fix touches shared contracts or widely used helpers.
 - In `spec-reviewer.md` and `quality-reviewer.md`, add one anchored `commandAllowlist` entry for the role's own file, in the style of the `verify-green.log` entry: `^(?:cat|read)\s+(?:\./)?\.swarm/current/reviews/<kind>\.prev\.md$`. `security-agent` and `ui-agent` already allow `cat`.
-- For a deleted path in `changed`, reviewers use `git show <base>:<path>`, which the hook allows.
+- For a deleted path in `changed`, reviewers use `git show HEAD:<path>`, which the hook allows.
 - Docs for plans 01–03 land here (INV-06). `CHANGELOG.md` gets an upgrade note: finish active runs first, because older versions reject the new `effort` field and a PASS now needs an `Evidence:` list.
 - Existing assertions in `tests/templates.test.mjs` stay; add new ones only.
 

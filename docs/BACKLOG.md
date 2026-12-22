@@ -5,10 +5,14 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 ## Token & Quota Optimization
 
 - **Delta Re-Review on `contentFp` mismatch** *(2026-12-22)*
-  - **Status:** planned in [`2026-12-22-review-quality`](specs/2026-12-22-review-quality/design.md), plan `04-delta-review`.
+  - **Status:** done in [`2026-12-22-review-quality`](specs/2026-12-22-review-quality/design.md), plan `04-delta-review`. Still open: measure tokens saved.
   - **Context:** Currently, `d3n-swarm review start` resets `reviews/<kind>.md` and binds a new run-wide `contentFp` (`scripts/lib/cmd/review.mjs:130-152`), so any hash change triggers a full re-review. (`d3n-swarm verify` also runs the full `verify.test` command, which costs wall-clock time rather than tokens; affected-only test selection is best delegated to the repo's own test runner via `.swarm/config.json`.)
   - **Idea:** Snapshot changed files / diff from the prior review attempt. On re-review after a reopen/fix, pass only the **open `FAIL` findings + new diff** (and direct callers when needed) so reviewers verify the fix without re-reading the entire repo/plan.
   - **Trade-off to check:** Guard against cross-file side effects when shared helpers change (fallback to full review if shared/core files are touched).
+
+- **`contentFp` misses some changes** *(2026-12-22, found in the review-quality review)*
+  - **Problem:** `hashFiles` (`scripts/lib/git.mjs`) hashes only path and content. It does not see `chmod`, a file replaced by a symlink whose target equals the file's text, a file name containing `\`, or a nested git repo. `close` accepts a `chmod` made after the reviews, and a delta `scope` does not list it.
+  - **To check:** adding the file mode changes every fingerprint, so active runs need `verify` and reviews again after an upgrade.
 
 - **Medium-task `lite` execution profile & quota routing** *(2026-12-21)*
   - See proposal: [`docs/plans/2026-12-21-lite-profile-proposal.md`](plans/2026-12-21-lite-profile-proposal.md) (covers Option A `lite` profile, Option B role-based effort tuning, and Option C planner vs dispatcher split).

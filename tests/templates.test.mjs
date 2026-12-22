@@ -176,3 +176,41 @@ test("ui-agent uses any browser its harness provides and is INCONCLUSIVE without
   assert.match(raw, /whatever browser tool or subagent your harness provides/i);
   assert.match(raw, /no browser[^\n]*`Verdict: INCONCLUSIVE`[^\n]*reason[^\n]*never `PASS`/i);
 });
+
+test("all four reviewers finish their scope, handle delta scope and carry findings forward", () => {
+  for (const [file, kind] of [["spec-reviewer.md", "spec"], ["quality-reviewer.md", "quality"], ["security-agent.md", "security"], ["ui-agent.md", "ui"]]) {
+    const raw = readRepo("agents", file);
+    for (const re of [
+      /finish the whole scope before writing `PASS` or `FAIL`/i,
+      /cannot finish[^\n]*`INCONCLUSIVE`/i,
+      /copy every unresolved `Critical` or `Important` finding/i,
+      /every `Critical` or `Important` finding in it/i,
+      /every path in `scope\.changed` and its direct callers/i,
+      /complete new verdict/i,
+      /git show HEAD:<path>/
+    ]) {
+      assert.match(raw, re, file);
+    }
+    assert.ok(raw.includes(`.swarm/current/reviews/${kind}.prev.md`), file);
+  }
+});
+
+test("the orchestrator prompt and the agent-swarm skill pass scope on and say when to use --full", () => {
+  for (const raw of [readRepo("agents", "orchestrator.md"), readRepo("skills", "agent-swarm", "SKILL.md")]) {
+    assert.match(raw, /pass the returned `scope`/i);
+    assert.match(raw, /On `INCONCLUSIVE`[^\n]*do not reopen[^\n]*ask the human/i);
+    for (const line of raw.split("\n").filter((l) => l.includes("task reopen <id> --reason"))) assert.doesNotMatch(line, /INCONCLUSIVE/);
+    assert.match(raw, /`--full`[^\n]*shared contract[^\n]*widely used helper/i);
+  }
+});
+
+test("CHANGELOG, README and the spec document the review-quality changes", () => {
+  const changelog = readRepo("CHANGELOG.md");
+  for (const item of ["ac-untested", "MISSING_EVIDENCE", "`effort`", "`scope`", "`--full`", "d3n-test-audit"]) {
+    assert.ok(changelog.includes(item), `CHANGELOG.md: ${item}`);
+  }
+  for (const file of [["README.md"], ["spec", "SWARM_SPEC.md"]]) {
+    const raw = readRepo(...file);
+    for (const item of ["--full", "MISSING_EVIDENCE", "ac-untested"]) assert.ok(raw.includes(item), `${file.join("/")}: ${item}`);
+  }
+});

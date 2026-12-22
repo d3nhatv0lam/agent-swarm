@@ -5,7 +5,7 @@
   "acs": [
     {
       "id": "AC-1",
-      "ears": "WHEN a review of the same kind starts again after FAIL or an evidenced PASS, with a valid snapshot and changed files, review start SHALL return delta scope with every added, modified and deleted path and the previous verdict file."
+      "ears": "WHEN a review of the same kind starts again after an evidenced FAIL or PASS, with a valid snapshot and changed files, review start SHALL return delta scope with every added, modified and deleted path and the previous verdict file."
     },
     {
       "id": "AC-2",

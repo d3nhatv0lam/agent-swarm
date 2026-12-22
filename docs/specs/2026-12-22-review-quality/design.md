@@ -1,6 +1,6 @@
 # Design: Stronger review quality, less re-reading
 
-> Status: DRAFT, awaiting user approval. Replaces the direction of `docs/plans/2026-12-21-lite-profile-proposal.md`: keep both reviewers and cut repeated reading instead of cutting reviews.
+> Status: APPROVED on 2026-12-22, implemented in plans 01–04. The evaluation below has not been run. Replaces the direction of `docs/plans/2026-12-21-lite-profile-proposal.md`: keep both reviewers and cut repeated reading instead of cutting reviews.
 
 > Re-checked on 2026-12-22 against `main` at `263551e` (PR #17 and #18).
 

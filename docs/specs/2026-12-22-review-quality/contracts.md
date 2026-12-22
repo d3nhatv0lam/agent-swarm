@@ -36,13 +36,14 @@
   1. `requested`: `--full` was passed.
   2. `first`: `run.json` has no earlier review of this kind, including after an amendment.
   3. `inconclusive`: the earlier verdict is INCONCLUSIVE, absent or invalid.
-  4. `no-evidence`: the earlier verdict is PASS without C-02 evidence.
-  5. `no-snapshot`: the snapshot is missing, malformed, over `MAX_FILE_BYTES`, or bound to a different `contentFp` than the recorded review.
+  4. `no-evidence`: the earlier verdict is PASS or FAIL without C-02 evidence.
+  5. `no-snapshot`: the snapshot is missing, malformed, over `MAX_FILE_BYTES`, or bound to a different `contentFp` than the recorded review. The fingerprint is recomputed from `files`, so a missing or edited entry counts too.
   6. `no-changes`: nothing changed since the earlier review.
 - Snapshot: `.swarm/current/reviews/<kind>.files.json` = `{ "contentFp": "sha256:<hex>", "files": { "<path>": "<bare hex>" } }`. At about 1 MiB, roughly 8,000 files, reviews stay full.
 - `changed` contains added, modified and deleted paths, sorted, using the same exclusions as `contentFp`.
 - `spec-reviewer` and `quality-reviewer` may read their own `<kind>.prev.md` through the shell. Today the hook denies it, and Codex has no other way to read files.
-- Order in `review start`: read the earlier verdict and snapshot, write `<kind>.prev.md`, write the new snapshot, clear `<kind>.md`, write `run.json`.
+- `<kind>.prev.md` exists only while the current review is a delta; a full review removes it.
+- Order in `review start`: read the earlier verdict and snapshot, write the new snapshot, clear `<kind>.md`, write `run.json`, then write or remove `<kind>.prev.md`. A start that loses the `rev` check leaves `<kind>.prev.md` alone.
 
 ### C-05 — Agent tool names in the Claude export (plan 03)
 - In exported `.claude/agents/*.md` bodies: `read_file` → `Read`, `edit_file` → `Edit`, `write_file` → `Write`, `invoke_subagent(TypeName=` → `Agent(subagent_type=`.

@@ -139,7 +139,8 @@ d3n-swarm verify --token <token>
 
 # 5. Start independent reviews once all tasks are done
 d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --token <token>
-# If a review fails, reopen the task, fix it, re-verify, and re-review:
+# If a review fails, reopen the task, fix it, re-verify, and re-review.
+# The repeated review covers only what changed; add --full to review everything again:
 # d3n-swarm task reopen <task-id> --reason "<reason>" --token <token>
 
 # 6. Close the run after writing handover.md and updating docs/LESSONS.md
@@ -202,7 +203,7 @@ flowchart LR
 | Command | Description |
 | :--- | :--- |
 | `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
-| `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions |
+| `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers |
 | `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
 | `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans |
 | `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees |
@@ -218,8 +219,8 @@ flowchart LR
 | `d3n-swarm task fail <id> --exit <quota\|model-unavailable\|error> --token <token>` | Record a task failure (quota/model-unavailable and error exits use separate caps) |
 | `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`) |
 | `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
-| `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks |
-| `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run |
+| `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort) and `scope`: a repeated review lists only the files changed since the last one, unless `--full` is given |
+| `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
 | `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
 
 #### Installer Options (`agent-swarm` / `npx @d3nhatv0lam/agent-swarm`)
