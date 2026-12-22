@@ -1,0 +1,32 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-22-review-quality",
+  "title": "Stronger review quality, less re-reading",
+  "plans": [
+    {
+      "id": "01-ac-coverage",
+      "group": "foundation"
+    },
+    {
+      "id": "02-review-gate",
+      "group": "foundation"
+    },
+    {
+      "id": "03-test-audit",
+      "group": "foundation"
+    },
+    {
+      "id": "04-delta-review",
+      "deps": [
+        "01-ac-coverage",
+        "02-review-gate",
+        "03-test-audit"
+      ]
+    }
+  ],
+  "groups": {
+    "foundation": {
+      "merge": "manual"
+    }
+  }
+}
