@@ -23,7 +23,7 @@ Independently audit code quality, edge cases, maintainability, and test strength
 1. Inspect `git diff <base>` and surrounding callers via `read_file`. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 2. Check boundary/error handling, resource cleanup, concurrency/locking, and state transitions.
 3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication.
-4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**
+4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):** Follow `<bundle>/skills/d3n-test-audit/SKILL.md`: list the risks before reading the plan's Test Matrix, then report each as `risk → test path:line` or `GAP`.
    - Expected values come from independent spec/fixture oracles (not copied production formulas).
    - Assertions check real behavior/values (not `toBeDefined`/`typeof`-only).
    - The SUT itself is exercised, not mocked away.

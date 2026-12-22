@@ -42,4 +42,4 @@ Select only the metrics relevant to the target repository and C-04 budget:
 
 ## 7. Reporting Format
 - **Phase-0 `[plan-audit]`:** Emit `[Important]` findings with exact plan section/line references and return `NEEDS_REVISION`.
-- **Phase 2.5 (`quality-reviewer`):** Record `[Important]` findings with exact `path:line` and concrete anti-pattern impact, set `Verdict: FAIL` in `.swarm/reviews/quality.md`, and include reusable prevention rules in C-06 `LESSONS:`. Under C-08, include an `Evidence:` block (commands, `file:line`, measured timings/counts) whenever `Verdict: PASS`, and emit `Verdict: INCONCLUSIVE` with `Reason:` when required performance or scale evidence cannot be verified.
+- **Phase 2.5 (`quality-reviewer`):** Record `[Important]` findings with exact `path:line` and concrete anti-pattern impact, set `Verdict: FAIL` in `.swarm/current/reviews/quality.md`, and include reusable prevention rules in C-06 `LESSONS:`. Under C-08, include an `Evidence:` block (commands, `file:line`, measured timings/counts) whenever `Verdict: PASS`, and emit `Verdict: INCONCLUSIVE` with `Reason:` when required performance or scale evidence cannot be verified.

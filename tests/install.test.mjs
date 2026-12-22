@@ -113,7 +113,7 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
   assert.equal(BUNDLE_SOURCE_ROOT, path.resolve(repoRoot));
   assert.deepEqual(LOCAL_HARNESSES, ["claude", "codex", "generic"]);
   assert.deepEqual(GLOBAL_HARNESSES, ["agy", "claude", "codex"]);
-  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-test-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, LOOSE_SKILL_NAMES]) {
     assert.equal(Object.isFrozen(c), true);
   }
@@ -880,7 +880,7 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,d3n-plan-intake}/SKI
 });
 
 test("TC-09 (v2.2): LOOSE_SKILL_NAMES has current and retired names, local install rejects escaping .claude/skills/d3n-brainstorm symlink, and --clean-loose-skills removes all of ours while preserving unrelated siblings", async (t) => {
-  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-test-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   assert.equal(Object.isFrozen(LOOSE_SKILL_NAMES), true);
 
   const srcRepo = makeSourceRepo(t);
@@ -937,6 +937,7 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has current and retired names, local insta
     ".agents/skills/d3n-brainstorm/SKILL.md": "---\nname: d3n-brainstorm\ndescription: Stale agent-swarm skill\n---\nstale\n",
     ".agents/skills/d3n-nfr-audit/SKILL.md": "---\nname: d3n-nfr-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
     ".agents/skills/d3n-ui-audit/SKILL.md": "---\nname: d3n-ui-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/d3n-test-audit/SKILL.md": "---\nname: d3n-test-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
     ".agents/skills/custom-helper/SKILL.md": "---\nname: custom-helper\n---\nkeep sibling\n"
   });
 
@@ -947,7 +948,7 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has current and retired names, local insta
   assert.equal(cleanRes.status, 0, cleanRes.stderr);
   const cleanJson = JSON.parse(cleanRes.stdout);
   assert.equal(cleanJson.ok, true);
-  assert.equal(cleanJson.cleanedLooseSkills.length, 6);
+  assert.equal(cleanJson.cleanedLooseSkills.length, 7);
   for (const name of LOOSE_SKILL_NAMES) {
     assert.equal(
       fs.existsSync(path.join(cleanProj, ".agents", "skills", name)),
@@ -1313,5 +1314,18 @@ test("install with --clean-loose-skills keeps a user's same-named skill through 
     assert.equal(fs.readFileSync(path.join(projDir, rel), "utf8"), mine, `${rel} must be kept`);
     assert.ok(`${res.stdout}${res.stderr}`.includes(`/${rel}" (not an agent-swarm file)`), `missing warning for ${rel}`);
     assert.equal(fs.existsSync(path.join(projDir, root, "skills", "d3n-plan-intake", "SKILL.md")), true);
+  }
+});
+
+test("cleanLooseSkills keeps a user's own d3n-test-audit and removes the one we ship", (t) => {
+  const mine = "---\nname: d3n-test-audit\ndescription: My own checklist\n---\nmine\n";
+  const shipped = fs.readFileSync(path.join(repoRoot, "skills", "d3n-test-audit", "SKILL.md"), "utf8");
+  for (const [text, cleaned, kept] of [[mine, [], ["d3n-test-audit"]], [shipped, ["d3n-test-audit"], []]]) {
+    const projDir = realTempDir(t, "swarm-clean-test-audit-");
+    writeTree(projDir, { ".agents/skills/d3n-test-audit/SKILL.md": text });
+    const res = cleanLooseSkills(projDir, { stderr: null });
+    assert.deepEqual([res.cleaned, res.kept], [cleaned, kept]);
+    const file = path.join(projDir, ".agents", "skills", "d3n-test-audit", "SKILL.md");
+    assert.equal(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null, kept.length ? mine : null);
   }
 });
