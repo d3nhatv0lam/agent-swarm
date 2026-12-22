@@ -3,6 +3,8 @@
 ## [NFR]
 - Wall-clock p95 tests flake when the machine is loaded: compare against base with an interleaved benchmark before blaming the change. — 2026-12-20-agent-swarm-v3.0
 ## [Infra]
+- Test hook changes in a live session on each harness, with the user's other plugins on: another plugin may rewrite a command before our hook sees it (`git diff` becomes `rtk git diff`), and session events arrive in a different order per harness. Unit tests with hand-built payloads miss both. — PR #18
+- Test a new build next to a global install without touching it: overlay the plugin directory for one process with `bwrap --bind`, and run `agy --no-server` so it does not attach to a server outside the overlay. — PR #18
 - Briefs for cheap builders must quote the real signatures of the helpers to reuse; otherwise they guess them. — 2026-12-20-agent-swarm-v3.0
 - Headless CLI workers auto-deny permission prompts and `mcp` tools and may abort the run: pre-allow read-only tools, tell workers "no MCP tools, read only inside the repo", and attach agy's prompt to its flag (`agy --model … -p="<brief>"`; `-p --model` takes `--model` as the prompt). — 2026-12-20-agent-swarm-v3.0
 - Reviewers whose allowlist blocks `node` return bypass findings as reasoned-only; the Orchestrator must reproduce each one with a scratch script before dispatching a fix. — 2026-12-18-agent-swarm-v2.2
@@ -12,6 +14,7 @@
 - Any tool a restricted role may run on a path it chooses (e.g. `--repo <dir>`) must pin that path: `git` honors repository-local config such as `core.fsmonitor`, so a planted repo turns a read-only command into code execution. — 2026-12-18-agent-swarm-v2.2
 - Mode B `claude -p` reviews must pass `--allowedTools` so non-interactive Claude does not auto-deny `Write`/`git` before the `PreToolUse` hook runs. — 2026-12-20-agent-swarm-v3.0
 ## [Test]
+- When a rule limits a role to "read-only" commands, test the options of each allowed command too: `find -delete`, `curl -o`, `git diff --output` and `GIT_EXTERNAL_DIFF=...` all write or execute behind an allowed name. Allowlist regexes ignore case, so `-C` also matches `-c`. — PR #18
 - Before pinning "allowed existing-test edits" for a new gate, have a test author try them on every affected test and list the exceptions; tests that index `tasks[0]` or hand-build state need their own row. — 2026-12-20-agent-swarm-v3.0
 - A negative-match fixture must not contain the forbidden token anywhere, including its own description (an `AC-10` file that says "not AC-1"). — 2026-12-20-agent-swarm-v3.0
 - When a plan changes a rule that fixtures feed (e.g. skill ownership), grep every fixture of that rule into the Contract's allowed-test-edits list, not just the tests near the obvious ones. — 2026-12-18-agent-swarm-v2.2
@@ -23,6 +26,7 @@
 - Installer tests running inside an ACTIVE swarm repo must copy `BUNDLE_ITEMS` into a temp `--source` dir rather than defaulting to the live repo root (`Status: ACTIVE`). — 2026-12-20-agent-swarm-v3.0
 - Check every TC-xx sentence literally against test assertions (e.g., done `code-agent` vs `docs-agent` diversity, `{}` vs missing state files) and use synthetic `harness:test-*` names in unit fixtures to preserve INV-05. — 2026-12-20-agent-swarm-v3.0
 ## [Plan]
+- Before choosing an install location, check it against the rules that protect it: a bundle inside the repo made `start` refuse every `--local` install. Run the installed copy through `start`, not only the installer. — PR #18
 - Evidence must be bound to everything it proves (content, command, plan, base): clear or refuse it when any of them changes, and re-check all of them before writing a long-running result. — 2026-12-20-agent-swarm-v3.0
 - An empty work list must not pass a gate by default: when the schema guarantees at least one item, an empty list is damaged state and must be refused. — 2026-12-20-agent-swarm-v3.0
 - Security guards must list only data-only positions where literals may be stripped, inspect everything else raw, and fail closed on any unmodeled shell construct (comments, `$'…'`, heredocs inside `$( )`, partly quoted delimiters); prefer exact-shape allowlists tested against bash quote removal. — 2026-12-18-agent-swarm-v2.2
