@@ -396,6 +396,14 @@ function checkPlanInternal(planDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, f
     }
 
     const tasks = Array.isArray(planObj.tasks) ? planObj.tasks : [];
+    const testedAcs = new Set(
+      tasks.filter((t) => t?.role === "test-agent" && Array.isArray(t.acs)).flatMap((t) => t.acs)
+    );
+    const untestedAcs = [...acIds].filter((id) => !testedAcs.has(id));
+    if (untestedAcs.length > 0 && tasks.some((t) => t?.role === "code-agent")) {
+      warnings.push({ kind: "ac-untested", acs: untestedAcs });
+    }
+
     const taskIds = new Set();
     const dupTasks = new Set();
     for (const t of tasks) {

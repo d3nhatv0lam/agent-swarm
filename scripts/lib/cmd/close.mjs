@@ -15,7 +15,7 @@ import {
   readJsonCapped
 } from "./common.mjs";
 import { diffGate, resolveContractPaths } from "./guards.mjs";
-import { checkGreen } from "../evidence.mjs";
+import { checkGreen, readReviewVerdict } from "../evidence.mjs";
 import { contentFp, head, planFp } from "../git.mjs";
 import { matchesAny, toPosix } from "../glob.mjs";
 import { specDirOf } from "../perm.mjs";
@@ -32,27 +32,6 @@ function parseArgs(args) {
     maxPositionals: 0
   });
   return { token: flags.token, json: flags.json };
-}
-
-function readReviewVerdict(fsImpl, currentDir, kind) {
-  const filePath = path.join(currentDir, "reviews", `${kind}.md`);
-  let st;
-  try {
-    st = fsImpl.lstatSync(filePath);
-  } catch {
-    return null;
-  }
-  if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) {
-    return null;
-  }
-  let text;
-  try {
-    text = fsImpl.readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
-  const m = /^Verdict: (PASS|FAIL|INCONCLUSIVE)\s*$/m.exec(text);
-  return m ? m[1] : null;
 }
 
 export async function run(args = [], ctx = {}) {
@@ -149,15 +128,15 @@ export async function run(args = [], ctx = {}) {
     });
     for (const kind of requiredKinds) {
       const snap = runObj.reviews?.[kind];
-      const verdict = readReviewVerdict(fsImpl, paths.currentDir, kind);
-      if (!snap || verdict === null) {
+      const review = readReviewVerdict(fsImpl, paths.currentDir, kind);
+      if (!snap || review === null) {
         failures.push({
           code: "E_REVIEW_INVALID",
           rule: RULE_OF.E_REVIEW_INVALID,
           kind,
           reason: "MISSING"
         });
-      } else if (verdict !== "PASS") {
+      } else if (review.verdict !== "PASS") {
         failures.push({
           code: "E_REVIEW_INVALID",
           rule: RULE_OF.E_REVIEW_INVALID,
@@ -170,6 +149,13 @@ export async function run(args = [], ctx = {}) {
           rule: RULE_OF.E_REVIEW_INVALID,
           kind,
           reason: "STALE"
+        });
+      } else if (!review.hasEvidence) {
+        failures.push({
+          code: "E_REVIEW_INVALID",
+          rule: RULE_OF.E_REVIEW_INVALID,
+          kind,
+          reason: "MISSING_EVIDENCE"
         });
       }
     }

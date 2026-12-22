@@ -394,7 +394,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
           cwd: repoRoot
         });
         assert.equal(revRes.status, 0, revRes.stdout || revRes.stderr);
-        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+        fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
       }
 
       fs.writeFileSync(
@@ -702,7 +702,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       );
       fs.writeFileSync(specFile, "Notes\nVerdict: FAIL\nVerdict: PASS\n", "utf8");
       fs.writeFileSync(qualFile, "Verdict: INCONCLUSIVE\n", "utf8");
-      fs.writeFileSync(uiFile, "Verdict: PASS \r\n", "utf8");
+      fs.writeFileSync(uiFile, "Verdict: PASS \r\nEvidence:\r\n- src/app.js:1\r\n", "utf8");
 
       const c2 = runSwarmCli(["close", "--token", tok, "--json"], { cwd: repoRoot });
       assert.equal(c2.status, 2);
@@ -715,8 +715,8 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
       );
 
       // Fix spec and quality with trailing space / CRLF; edit specDir & run git add -> NOT stale!
-      fs.writeFileSync(specFile, "Looks good\nVerdict: PASS  \n", "utf8");
-      fs.writeFileSync(qualFile, "Verdict: PASS \r\n", "utf8");
+      fs.writeFileSync(specFile, "Looks good\nVerdict: PASS  \nEvidence:\n- src/app.js:1\n", "utf8");
+      fs.writeFileSync(qualFile, "Verdict: PASS \r\nEvidence:\r\n- src/app.js:1\r\n", "utf8");
       fs.writeFileSync(path.join(specDir, "design.md"), "# Orchestrator edit after review\n", "utf8");
       gitRun(repoRoot, ["add", "src/ui/button.js"]);
 

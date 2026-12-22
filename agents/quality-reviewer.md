@@ -11,6 +11,7 @@ readOnly: true
 commandAllowlist:
   - '^git\s+(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
   - '^(?:cat|read)\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
+  - '^(?:cat|read)\s+(?:\./)?\.swarm/current/reviews/quality\.prev\.md$'
 owns:
   - '.swarm/current/reviews/quality.md'
 ---
@@ -19,11 +20,19 @@ owns:
 
 Independently audit code quality, edge cases, maintainability, and test strength after `spec-reviewer` records `PASS`.
 
+## Scope
+Your prompt carries the `scope` that `review start` returned. Without one, treat it as full.
+- **Full:** audit everything in the checklist.
+- **Delta:** the checklist applies only to what changed since your last verdict. Read that verdict (`.swarm/current/reviews/quality.prev.md`) and check every `Critical` or `Important` finding in it, then audit every path in `scope.changed` and its direct callers. For a deleted path, use `git show HEAD:<path>`; if that fails, the file was created and deleted in this run, so skip it. Write a complete new verdict, not only the differences.
+- Finish the whole scope before writing `PASS` or `FAIL`, even when the first file already fails: the next review does not return to files you left unread. If you cannot finish, write `INCONCLUSIVE` and say what is left.
+- List what you checked for `FAIL` too: a plain `Evidence:` line, then `- ` bullets without `<` `>`. Without it, the next review starts over in full.
+- Copy every unresolved `Critical` or `Important` finding into the new verdict.
+
 ## Checklist
 1. Inspect `git diff <base>` and surrounding callers via `read_file`. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 2. Check boundary/error handling, resource cleanup, concurrency/locking, and state transitions.
 3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication.
-4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**
+4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):** Follow `<bundle>/skills/d3n-test-audit/SKILL.md`: list the risks before reading the plan's Test Matrix, then report each as `risk → test path:line` or `GAP`.
    - Expected values come from independent spec/fixture oracles (not copied production formulas).
    - Assertions check real behavior/values (not `toBeDefined`/`typeof`-only).
    - The SUT itself is exercised, not mocked away.

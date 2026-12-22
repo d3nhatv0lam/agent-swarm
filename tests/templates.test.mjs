@@ -56,13 +56,14 @@ test("TC-04: all 8 v3 agents/*.md are concise (<= 90 lines) and review prompts d
   }
 });
 
-test("TC-05: all 5 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in d3n-plan-intake", () => {
+test("TC-05: all 6 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in d3n-plan-intake", () => {
   for (const { name, maxLines } of [
     { name: "agent-swarm", maxLines: 80 },
     { name: "d3n-plan-intake", maxLines: null },
     { name: "d3n-brainstorm", maxLines: 80 },
     { name: "d3n-nfr-audit", maxLines: 120 },
-    { name: "d3n-ui-audit", maxLines: 120 }
+    { name: "d3n-ui-audit", maxLines: 120 },
+    { name: "d3n-test-audit", maxLines: 90 }
   ]) {
     const raw = fs.readFileSync(path.join(repoRoot, "skills", name, "SKILL.md"), "utf8");
     const fm = raw.match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]*)$/);
@@ -86,4 +87,130 @@ test("TC-15: generic AGENTS.md export references v3 review paths and ui-agent", 
   assert.ok(genericAgents.includes("`ui-agent`"));
   assert.ok(genericAgents.includes(".swarm/current/reviews/<kind>.md"));
   assert.doesNotMatch(genericAgents, /run-locked|detect-presets|fast-executor/);
+});
+
+const readRepo = (...parts) => fs.readFileSync(path.join(repoRoot, ...parts), "utf8").replace(/\r\n/g, "\n");
+
+test("d3n-test-audit has the 8 problem types, the strength check, requirement questions and the GAP report", () => {
+  const raw = readRepo("skills", "d3n-test-audit", "SKILL.md");
+  assert.match(raw, /^description:.*agent-swarm/m, "loose-skill cleanup recognizes our skill by this word");
+  const types = [...raw.matchAll(/^\| (?!Type\b|:?-)([^|]+?) \|/gm)].map((m) => m[1]);
+  assert.deepEqual(types, [
+    "Calculation, range",
+    "Many conditions",
+    "State, workflow",
+    "Parser, serialization",
+    "Concurrency",
+    "File, network, database",
+    "Permission, security",
+    "Time"
+  ]);
+  for (const re of [
+    /wrong constant/i,
+    /wrong branch/i,
+    /missing side effect/i,
+    /empty return/i,
+    /missing validation/i,
+    /tautological/i,
+    /injected exception does not prove/i,
+    /before reading the plan's Test Matrix/i,
+    /spec silence is not permission/i,
+    /measurable/i,
+    /rollback/i,
+    /risk → test path:line/,
+    /`GAP`/,
+    /\[Important\]/,
+    /\[Minor\]/
+  ]) {
+    assert.match(raw, re);
+  }
+});
+
+test("d3n-nfr-audit and d3n-ui-audit write only to paths v3 reviewers may write", () => {
+  const nfr = readRepo("skills", "d3n-nfr-audit", "SKILL.md");
+  const ui = readRepo("skills", "d3n-ui-audit", "SKILL.md");
+  for (const raw of [nfr, ui]) {
+    assert.doesNotMatch(raw, /\.swarm\/(?:reviews|artifacts)\/|\.swarm\/inbox\.md|Reviewed-Diff/);
+  }
+  assert.ok(nfr.includes(".swarm/current/reviews/quality.md"));
+  assert.ok(ui.includes(".swarm/current/reviews/ui.md"));
+  assert.ok(ui.includes(".swarm/current/scratch/ui/"));
+});
+
+test("spec-reviewer labels findings as missing, partial, contradicts or unrequested", () => {
+  const raw = readRepo("agents", "spec-reviewer.md");
+  for (const label of ["missing", "partial", "contradicts", "unrequested"]) {
+    assert.ok(raw.includes(`\`${label}\``), label);
+  }
+});
+
+test("code-agent checks callers, runs related tests while editing, and leaves the full suite to verify", () => {
+  const raw = readRepo("agents", "code-agent.md");
+  for (const re of [
+    /before changing an exported or shared function, search the repo for its callers and related tests/i,
+    /hooks, config and child-process/i,
+    /while editing, run the related tests with the repo's own runner/i,
+    /unclear, say so and run the full suite/i,
+    /never close evidence/i,
+    /`d3n-swarm verify`[^.]*full command/i,
+    /`PROOF:`.*callers checked/i
+  ]) {
+    assert.match(raw, re);
+  }
+});
+
+test("docs-agent reads its brief from the prompt, stops without one, and never uses a shell", () => {
+  const raw = readRepo("agents", "docs-agent.md");
+  assert.equal(raw.includes("d3n-swarm task brief"), false);
+  assert.match(raw, /brief is the prompt you receive/i);
+  assert.ok(raw.includes("# Task Brief: <id>"));
+  assert.match(raw, /brief is missing, stop and report/i);
+  assert.match(raw, /never run a shell command/i);
+});
+
+test("ui-agent uses any browser its harness provides and is INCONCLUSIVE without one", () => {
+  const raw = readRepo("agents", "ui-agent.md");
+  const browserLines = raw.split("\n").filter((line) => line.includes("`browser`"));
+  assert.ok(browserLines.length > 0);
+  for (const line of browserLines) assert.match(line, /Antigravity/);
+  assert.match(raw, /whatever browser tool or subagent your harness provides/i);
+  assert.match(raw, /no browser[^\n]*`Verdict: INCONCLUSIVE`[^\n]*reason[^\n]*never `PASS`/i);
+});
+
+test("all four reviewers finish their scope, handle delta scope and carry findings forward", () => {
+  for (const [file, kind] of [["spec-reviewer.md", "spec"], ["quality-reviewer.md", "quality"], ["security-agent.md", "security"], ["ui-agent.md", "ui"]]) {
+    const raw = readRepo("agents", file);
+    for (const re of [
+      /finish the whole scope before writing `PASS` or `FAIL`/i,
+      /cannot finish[^\n]*`INCONCLUSIVE`/i,
+      /copy every unresolved `Critical` or `Important` finding/i,
+      /every `Critical` or `Important` finding in it/i,
+      /every path in `scope\.changed` and its direct callers/i,
+      /complete new verdict/i,
+      /git show HEAD:<path>/
+    ]) {
+      assert.match(raw, re, file);
+    }
+    assert.ok(raw.includes(`.swarm/current/reviews/${kind}.prev.md`), file);
+  }
+});
+
+test("the orchestrator prompt and the agent-swarm skill pass scope on and say when to use --full", () => {
+  for (const raw of [readRepo("agents", "orchestrator.md"), readRepo("skills", "agent-swarm", "SKILL.md")]) {
+    assert.match(raw, /pass the returned `scope`/i);
+    assert.match(raw, /On `INCONCLUSIVE`[^\n]*do not reopen[^\n]*ask the human/i);
+    for (const line of raw.split("\n").filter((l) => l.includes("task reopen <id> --reason"))) assert.doesNotMatch(line, /INCONCLUSIVE/);
+    assert.match(raw, /`--full`[^\n]*shared contract[^\n]*widely used helper/i);
+  }
+});
+
+test("CHANGELOG, README and the spec document the review-quality changes", () => {
+  const changelog = readRepo("CHANGELOG.md");
+  for (const item of ["ac-untested", "MISSING_EVIDENCE", "`effort`", "`scope`", "`--full`", "d3n-test-audit"]) {
+    assert.ok(changelog.includes(item), `CHANGELOG.md: ${item}`);
+  }
+  for (const file of [["README.md"], ["spec", "SWARM_SPEC.md"]]) {
+    const raw = readRepo(...file);
+    for (const item of ["--full", "MISSING_EVIDENCE", "ac-untested"]) assert.ok(raw.includes(item), `${file.join("/")}: ${item}`);
+  }
 });

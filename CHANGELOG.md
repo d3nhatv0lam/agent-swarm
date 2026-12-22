@@ -9,13 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - Runs now check that docs match the code: plans add a docs task for user-visible changes, the orchestrator checks docs before `verify`, and `spec-reviewer` fails the review when docs are wrong or missing. On Antigravity, the rule also covers small edits outside a run.
 - `/agent-swarm`, the skill that runs a plan, is now installed for Claude Code, Codex CLI and generic repositories. Before, only Antigravity had it.
+- A repeated review covers only what changed. `review start` returns a `scope` with the files changed since the last review of that kind and that reviewer's last verdict. It asks for a full review when the last one did not finish or cannot be trusted, and `--full` forces one.
+- `review start` returns the reviewer's model and `effort` in `dispatch`, and records the effort in `run.json`.
+- `plan check`, `spec check` and `start` warn with `ac-untested` when no `test-agent` task covers an acceptance criterion.
+- New skill `d3n-test-audit`: picks edge cases that fit the kind of problem and finds tests that would still pass if the code were wrong. `d3n-plan-intake`, `test-agent` and `quality-reviewer` use it.
 
 ### Changed
+- **Breaking:** `close` refuses a review that says `PASS` without at least one bullet under `Evidence:` (`E_REVIEW_INVALID`, reason `MISSING_EVIDENCE`).
+- Reviewers finish everything they were asked to check before writing `PASS` or `FAIL`, and write `INCONCLUSIVE` otherwise. `spec-reviewer` labels each finding `missing`, `partial`, `contradicts` or `unrequested`.
+- When a review is `INCONCLUSIVE`, the orchestrator repeats it or asks you, instead of reopening a task that has no defect.
+- `code-agent` looks for callers and related tests before changing a shared function, and runs those tests while editing. `verify` still runs the full command.
+- `ui-agent` writes `INCONCLUSIVE` when it has no browser. This blocks `close` when a `ui` review is required.
 - **Breaking:** the skills are now `d3n-brainstorm`, `d3n-plan-intake`, `d3n-nfr-audit` and `d3n-ui-audit`, so they no longer clash with other skills. Type `/d3n-brainstorm` instead of `/brainstorm`. Reinstalling removes our copies under the old names, including any edits you made to them, and keeps your own skills.
 - **Breaking:** `--local` now puts the bundle in `~/.agent-swarm/<project>-<hash>` instead of `.agents/plugins/agent-swarm` in your project. Reinstalling removes the old in-project copy, unless a harness you did not select still uses it, and updates a `d3n-swarm` shim that ran it. If you committed it, commit the deletion too.
 - **Breaking:** `--local` no longer accepts `agy`; install Antigravity with `--global`. An old local copy that Antigravity loads is kept, with a warning.
 
 ### Fixed
+- Without `--json`, `task start` and `review start` now print `dispatch`, and warnings are shown in full. Before, only their number was printed.
+- Claude Code: agent prompts use Claude's tool names, such as `Read` instead of `read_file`.
+- `docs-agent` is no longer told to run a command, which it cannot do, and `d3n-nfr-audit` and `d3n-ui-audit` name report paths that reviewers may write.
 - `start` works after a `--local` install. Before, it always refused with `E_BUNDLE_WRITE`.
 - Hooks from a `--local` install keep working after the agent runs `cd`. Before, they were not found in a subfolder, so nothing was blocked there, including `git push`.
 - Claude Code: two workers with the same role can now run in the foreground at the same time. Before, all their writes were refused.
@@ -32,7 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrade note
 - Restart open agent sessions after upgrading a `--local` install; they may still use the old hook path.
-- Finish or abort active runs before upgrading. `run.json` has a new field that older versions reject.
+- Finish or abort active runs before upgrading. `run.json` has new fields that older versions reject, and a review that says `PASS` now needs an `Evidence:` list.
 
 ### Removed
 - Reinstalling removes `fast-executor`, an agent that older versions installed and v3 no longer uses.

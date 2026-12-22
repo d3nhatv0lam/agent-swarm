@@ -17,7 +17,7 @@ Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|
 
 ## 2. Run Lifecycle (`d3n-swarm`)
 
-1. **Validate:** `d3n-swarm plan check <planDir>` (and `d3n-swarm spec check <specDir>` / `spec status <specDir>`).
+1. **Validate:** `d3n-swarm plan check <planDir>` (and `d3n-swarm spec check <specDir>` / `spec status <specDir>`). An `ac-untested` warning names acceptance criteria that no `test-agent` task lists; it does not refuse the plan.
 2. **Start:** `d3n-swarm start <planDir> --as <harness> --json` creates `.swarm/current/` (`run.json`, `plan.snapshot.json`, `tasks/`, `reviews/`, `orchestrator/`, `scratch/`) and returns a one-time `--token` (stored hashed in `run.json`).
 3. **Tasks & Verify:**
    - `d3n-swarm task start <id> --model <m> --token <t>`
@@ -25,7 +25,10 @@ Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|
    - `d3n-swarm task done <id> --token <t>` / `d3n-swarm task fail <id> ...` / `d3n-swarm task reopen <id> [--reason <text>] --token <t>`. A reopened or failed task keeps its files while it waits; other tasks can finish as long as the content of those files is not edited. If `task fail` cannot record those files, it still succeeds with a `leftover-not-recorded` warning, and other tasks are refused until that task runs again. `task done` refuses a file list that would leave less than 64 KB free in `run.json` (1 MB limit).
    - `d3n-swarm verify --token <t>` (records single green evidence object `run.verify`)
 4. **Human Controls (interactive TTY):** `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, `d3n-swarm takeover`, and risky `d3n-swarm plan amend`.
-5. **Reviews (after all tasks are `done`):** `d3n-swarm review start <kind> --model <m> --token <t>` enforces `E_TASKS_OPEN` and binds `planFp` + `contentFp`; the matching reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED`, with `Evidence:` required for `PASS`).
+5. **Reviews (after all tasks are `done`):** `d3n-swarm review start <kind> --model <m> --token <t>` enforces `E_TASKS_OPEN` and binds `planFp` + `contentFp`; the matching reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED`, with an `Evidence:` list required for `PASS`; `close` refuses a bare `PASS` with reason `MISSING_EVIDENCE`).
+   - `review start` returns `dispatch` and `effort` (also stored in `run.json`), and `scope`. `scope` is `{mode: "delta", changed, previous}` when the last review of that kind finished (`FAIL` or `PASS`, with evidence) and files changed since. Otherwise it is `{mode: "full", reason}`, with reason `requested` (`--full`), `first`, `inconclusive`, `no-evidence`, `no-snapshot` or `no-changes`.
+   - The CLI keeps the file hashes in `reviews/<kind>.files.json` and, for a delta review, the last verdict in `reviews/<kind>.prev.md`. Reviewers cannot write either file. A repository whose hash list exceeds 1 MB (about 8,000 files) always gets full reviews.
+   - A delta review still produces a complete verdict bound to the current `contentFp`. Reviewers finish their whole scope before `PASS` or `FAIL`, and write `INCONCLUSIVE` otherwise.
 6. **Close:** Write `<planDir>/handover.md` with a `Docs:` line and `## Pitfalls & Lessons` (`close` checks only the lessons; stale docs are caught by the `spec` review), update `docs/LESSONS.md` (or record `Lessons: none — <reason>`), and run `d3n-swarm close --token <t>`, which verifies all gates and archives `.swarm/current/` to `.swarm/archive/<specId>/<runId>/`.
 
 ## 3. Two-Tier Parallel Execution & Configurable Escalation

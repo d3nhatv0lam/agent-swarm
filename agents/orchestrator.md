@@ -45,8 +45,10 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
 ## 3. Reviews & Close
 1. After **all** tasks are `done` (`review start` enforces `E_TASKS_OPEN`), run required reviews (`spec` first, then `quality` after `spec = PASS`; `security` / `ui` when required):
    - Bind the diff fingerprint with `d3n-swarm review start <kind> --model <m> --token <t>` (prefer a reviewer model distinct from builder models).
-   - Dispatch the matching reviewer role (`spec-reviewer`, `quality-reviewer`, `security-agent`, `ui-agent`) to write `.swarm/current/reviews/<kind>.md`.
-   - On `FAIL` (`Critical`/`Important`) or `INCONCLUSIVE`: run `d3n-swarm task reopen <id> --reason "<finding>" --token <t>`, re-dispatch the owning worker to fix the root cause, mark `task done`, re-run `d3n-swarm verify --token <t>`, and re-run affected reviews.
+   - Dispatch the matching reviewer role (`spec-reviewer`, `quality-reviewer`, `security-agent`, `ui-agent`) with the model and effort in the returned `dispatch` payload, to write `.swarm/current/reviews/<kind>.md`. `close` refuses a `PASS` without a real `Evidence:` bullet.
+   - Pass the returned `scope` to the reviewer unchanged. A repeated review covers only what changed since that reviewer's last verdict. Add `--full` when the fix touches a shared contract or a widely used helper.
+   - On `FAIL` (`Critical`/`Important`): run `d3n-swarm task reopen <id> --reason "<finding>" --token <t>`, re-dispatch the owning worker to fix the root cause, mark `task done`, re-run `d3n-swarm verify --token <t>`, and re-run affected reviews.
+   - On `INCONCLUSIVE`: there is no defect to fix, so do not reopen a task. Run `review start` again if the reviewer can finish now. If it lacks something you cannot give it, such as a browser, stop and ask the human.
 2. Write the draft handover (`<planDir>/handover.md`) including a non-empty `## Pitfalls & Lessons` section and update `docs/LESSONS.md` with reusable prevention rules (or record `Lessons: none — <reason>`).
 3. Run `d3n-swarm close --token <t>` (exit `0` archives `.swarm/current/` into `.swarm/archive/`).
 4. **Human gate (Law #5):** Never run `git commit` during a run, and never run `git push`, `gh pr merge`, release creation, or deploy. Hand the final summary to the human for commit, optional `self-update` / `install`, and push.

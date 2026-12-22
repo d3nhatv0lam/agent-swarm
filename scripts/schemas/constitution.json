@@ -38,7 +38,7 @@
         "cli:close"
       ],
       "plan": "P2",
-      "rule": "Close requires every kind in run.requiredReviews (plus `ui` when a changed path matches config.uiGlobs) to say `Verdict: PASS` and be bound to the current {planId, planFp, contentFp}; reasons MISSING | NOT_PASS | STALE."
+      "rule": "Close requires every kind in run.requiredReviews (plus `ui` when a changed path matches config.uiGlobs) to say `Verdict: PASS`, be bound to the current {planId, planFp, contentFp}, and list at least one `Evidence:` bullet; reasons MISSING | NOT_PASS | STALE | MISSING_EVIDENCE."
     },
     {
       "id": "R-006",

@@ -201,11 +201,12 @@ export function hashFileChunked(abs, fsImpl = fs) {
   return fileHash.digest("hex");
 }
 
-export function contentFp(repoRoot, { excludeDirs = [], spawn, fs: fsOverride } = {}) {
+/** `[path, bare sha256 hex]` of every tracked or untracked file outside `excludeDirs`, sorted by path. */
+export function hashFiles(repoRoot, { excludeDirs = [], spawn, fs: fsOverride } = {}) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const files = listFiles(repoRoot, { spawn });
   const normDirs = normalizeExcludeDirs(repoRoot, excludeDirs);
-  const hash = crypto.createHash("sha256");
+  const entries = [];
 
   for (const p of files) {
     if (isExcluded(p, normDirs)) continue;
@@ -233,9 +234,22 @@ export function contentFp(repoRoot, { excludeDirs = [], spawn, fs: fsOverride } 
     } else {
       continue;
     }
-    hash.update(`${p}\0${fileHex}\n`, "utf8");
+    entries.push([p, fileHex]);
+  }
+  return entries;
+}
+
+/** The `contentFp` of `hashFiles()` entries, in any order. */
+export function fpOfFiles(entries) {
+  const hash = crypto.createHash("sha256");
+  for (const [p, hex] of [...entries].sort((a, b) => compareCodePoint(a[0], b[0]))) {
+    hash.update(`${p}\0${hex}\n`, "utf8");
   }
   return `sha256:${hash.digest("hex")}`;
+}
+
+export function contentFp(repoRoot, opts = {}) {
+  return fpOfFiles(hashFiles(repoRoot, opts));
 }
 
 export function planFp(planDir, contractPaths = []) {

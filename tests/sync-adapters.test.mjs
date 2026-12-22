@@ -653,8 +653,8 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   assert.ok(fs.readFileSync(spacedGeneric.planIntakeFile, "utf8").includes(`node "${spacedPosix}/scripts/swarm.mjs"`));
 });
 
-test("TC-06 (v2.2): EXPORTED_SKILLS is a frozen 5-skill list, exportAdapters writes all 5 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
-  assert.deepEqual(EXPORTED_SKILLS, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit"]);
+test("TC-06 (v2.2): EXPORTED_SKILLS is a frozen 6-skill list, exportAdapters writes all 6 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
+  assert.deepEqual(EXPORTED_SKILLS, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-test-audit"]);
   assert.equal(Object.isFrozen(EXPORTED_SKILLS), true);
 
   const targets = [
@@ -681,7 +681,7 @@ test("TC-06 (v2.2): EXPORTED_SKILLS is a frozen 5-skill list, exportAdapters wri
     const res = exportAdapters({ target, outDir, bundleRoot });
 
     assert.equal(Array.isArray(res.skillFiles), true, `${target} must return skillFiles array`);
-    assert.equal(res.skillFiles.length, 5, `${target} skillFiles.length`);
+    assert.equal(res.skillFiles.length, 6, `${target} skillFiles.length`);
     checkPrimary(res);
 
     const expected = expectedPaths(outDir);
@@ -744,7 +744,7 @@ test("TC-07 (v2.2): INV-09 regression — d3n-plan-intake exported bytes equal r
   assert.equal(goldenActual, goldenExpected, "exported claude d3n-plan-intake/SKILL.md must match tests/fixtures/skills/d3n-plan-intake.expected.md");
 });
 
-test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports other 4 skills, emits 1 warning naming d3n-ui-audit, and does not throw", (t) => {
+test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports other 5 skills, emits 1 warning naming d3n-ui-audit, and does not throw", (t) => {
   const scratch = tempOut(t);
   const partialBundle = path.join(scratch, "partial-bundle");
   for (const rel of [
@@ -753,7 +753,8 @@ test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports ot
     path.join("skills", "agent-swarm", "SKILL.md"),
     path.join("skills", "d3n-plan-intake", "SKILL.md"),
     path.join("skills", "d3n-brainstorm", "SKILL.md"),
-    path.join("skills", "d3n-nfr-audit", "SKILL.md")
+    path.join("skills", "d3n-nfr-audit", "SKILL.md"),
+    path.join("skills", "d3n-test-audit", "SKILL.md")
   ]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(partialBundle, rel);
@@ -764,7 +765,7 @@ test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports ot
   for (const target of ["claude", "codex", "generic"]) {
     const outDir = tempOut(t);
     const res = exportAdapters({ target, outDir, bundleRoot: partialBundle });
-    assert.equal(res.skillFiles.length, 4, `${target} should export 4 remaining skills`);
+    assert.equal(res.skillFiles.length, 5, `${target} should export 5 remaining skills`);
     const uiWarnings = res.warnings.filter((w) => /d3n-ui-audit/i.test(w));
     assert.equal(uiWarnings.length, 1, `${target} should emit exactly 1 warning naming d3n-ui-audit: ${res.warnings.join("; ")}`);
     assert.equal(res.warnings.length, 1, `${target} should emit no unexpected extra warnings: ${res.warnings.join("; ")}`);
@@ -909,5 +910,48 @@ test("export removes our retired fast-executor agent but keeps a user's agent wi
       exportAdapters({ target, outDir, bundleRoot });
       assert.equal(fs.existsSync(file), kept, `${target}: kept=${kept}`);
     }
+  }
+});
+
+test("d3n-plan-intake, test-agent and quality-reviewer point to an existing d3n-test-audit after export", (t) => {
+  for (const [target, files] of [
+    ["claude", [".claude/skills/d3n-plan-intake/SKILL.md", ".claude/agents/test-agent.md", ".claude/agents/quality-reviewer.md"]],
+    ["codex", [".agents/skills/d3n-plan-intake/SKILL.md", ".codex/agents/test_agent.toml", ".codex/agents/quality_reviewer.toml"]],
+    ["generic", [".agent-swarm/d3n-plan-intake.md", ".agent-swarm/roles/test-agent.md", ".agent-swarm/roles/quality-reviewer.md"]]
+  ]) {
+    const outDir = tempOut(t);
+    exportAdapters({ target, outDir, bundleRoot, preferAbsolute: true });
+    for (const rel of files) {
+      const refs = fs.readFileSync(path.join(outDir, rel), "utf8").match(/[^\s`"(]*skills\/d3n-test-audit\/SKILL\.md/g) ?? [];
+      assert.ok(refs.length > 0, `${target}: ${rel} must name d3n-test-audit`);
+      for (const ref of refs) assert.ok(path.isAbsolute(ref) && fs.existsSync(ref), `${target}: ${rel} -> ${ref}`);
+    }
+  }
+});
+
+test("claude agent bodies use Claude tool names; codex, generic and the agent-swarm skill keep the shared names", (t) => {
+  const readAll = (dir) => fs.readdirSync(dir).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]);
+
+  const claudeOut = tempOut(t);
+  const claude = exportAdapters({ target: "claude", outDir: claudeOut, bundleRoot });
+  const claudeAgents = new Map(readAll(claude.agentsDir));
+  assert.equal(claudeAgents.size, 8);
+  for (const [file, text] of claudeAgents) {
+    assert.doesNotMatch(text, /read_file|edit_file|write_file|invoke_subagent|TypeName/, file);
+  }
+  assert.ok(claudeAgents.get("orchestrator.md").includes('`Agent(subagent_type="<role>")`'));
+  assert.ok(claudeAgents.get("quality-reviewer.md").includes("callers via `Read`"));
+  assert.ok(claudeAgents.get("quality-reviewer.md").includes("verdict via `Write`"));
+  const claudeSkill = fs.readFileSync(path.join(claudeOut, ".claude", "skills", "agent-swarm", "SKILL.md"), "utf8");
+  assert.ok(claudeSkill.includes("invoke_subagent(TypeName="));
+
+  const codex = new Map(readAll(exportAdapters({ target: "codex", outDir: tempOut(t), bundleRoot }).agentsDir));
+  const generic = new Map(readAll(exportAdapters({ target: "generic", outDir: tempOut(t), bundleRoot }).rolesDir));
+  for (const [reviewer, orchestrator] of [
+    [codex.get("quality_reviewer.toml"), codex.get("orchestrator.toml")],
+    [generic.get("quality-reviewer.md"), generic.get("orchestrator.md")]
+  ]) {
+    assert.ok(reviewer.includes("callers via `read_file`") && reviewer.includes("verdict via `write_file`"));
+    assert.ok(orchestrator.includes("invoke_subagent(TypeName="));
   }
 });

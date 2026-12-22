@@ -46,6 +46,7 @@ function formatCliHelp() {
     "  task reopen <id> [--reason <text>] --token <t>          Reopen a done task after a failed review",
     "  verify --token <t>                                      Run configured test suite and record verification",
     "  review start <spec|quality|security|ui> --model <m>     Start an independent read-only review",
+    "    [--effort <lvl>] [--full] --token <t>                 (a repeat covers only what changed, unless --full)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
     "",
@@ -148,13 +149,15 @@ const COMMANDS = {
   verify: runVerify
 };
 
+function warningLines(warnings) {
+  return [`warnings: ${warnings.length}`, ...warnings.map((w) => `warning: ${formatErrorEntry(w)}`)];
+}
+
 async function formatHumanSuccess(subcmd, rest, result) {
   switch (subcmd) {
     case "start": {
       const lines = [`runId: ${result.runId}`, `token: ${result.token}`];
-      if (Array.isArray(result.warnings) && result.warnings.length > 0) {
-        lines.push(`warnings: ${result.warnings.length}`);
-      }
+      if (result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
       return `${lines.join("\n")}\n`;
     }
     case "status":
@@ -198,6 +201,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
       if (result.reason !== undefined) lines.push(`reason: ${result.reason}`);
       if (typeof result.attempts === "number") lines.push(`attempts: ${result.attempts}`);
       if (result.model !== undefined) lines.push(`model: ${result.model}`);
+      if (result.dispatch !== undefined) lines.push(`dispatch: ${JSON.stringify(result.dispatch)}`);
       if (typeof result.files === "number") {
         lines.push(`files: ${result.files}`);
       } else if (result.files && typeof result.files === "object") {
@@ -209,10 +213,10 @@ async function formatHumanSuccess(subcmd, rest, result) {
       const lines = [];
       if (result.kind !== undefined) lines.push(`kind: ${result.kind}`);
       if (result.model !== undefined) lines.push(`model: ${result.model}`);
+      if (result.scope !== undefined) lines.push(`scope: ${JSON.stringify(result.scope)}`);
+      if (result.dispatch !== undefined) lines.push(`dispatch: ${JSON.stringify(result.dispatch)}`);
       if (result.contentFp !== undefined) lines.push(`contentFp: ${result.contentFp}`);
-      if (Array.isArray(result.warnings) && result.warnings.length > 0) {
-        lines.push(`warnings: ${result.warnings.length}`);
-      }
+      if (result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     case "plan": {
@@ -220,7 +224,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
       if (result.planFp !== undefined) lines.push(`planFp: ${result.planFp}`);
       if (result.rev !== undefined) lines.push(`rev: ${result.rev}`);
       if (result.planId !== undefined) lines.push(`planId: ${result.planId}`);
-      if (Array.isArray(result.warnings)) lines.push(`warnings: ${result.warnings.length}`);
+      if (Array.isArray(result.warnings)) lines.push(...warningLines(result.warnings));
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     case "spec": {
@@ -274,6 +278,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
             ? "closed"
             : `ok warnings=${Array.isArray(p.warnings) ? p.warnings.length : 0}`;
           lines.push(`plan: ${p.id} ${state}`);
+          for (const w of p.warnings ?? []) lines.push(`warning: ${formatErrorEntry(w)}`);
         }
       }
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
