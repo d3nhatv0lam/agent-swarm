@@ -26,7 +26,7 @@ Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|
    - `d3n-swarm verify --token <t>` (records single green evidence object `run.verify`)
 4. **Human Controls (interactive TTY):** `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, `d3n-swarm takeover`, and risky `d3n-swarm plan amend`.
 5. **Reviews (after all tasks are `done`):** `d3n-swarm review start <kind> --model <m> --token <t>` enforces `E_TASKS_OPEN` and binds `planFp` + `contentFp`; the matching reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED`, with `Evidence:` required for `PASS`).
-6. **Close:** Write `<planDir>/handover.md` with `## Pitfalls & Lessons`, update `docs/LESSONS.md` (or record `Lessons: none — <reason>`), and run `d3n-swarm close --token <t>`, which verifies all gates and archives `.swarm/current/` to `.swarm/archive/<specId>/<runId>/`.
+6. **Close:** Write `<planDir>/handover.md` with a `Docs:` line and `## Pitfalls & Lessons` (`close` checks only the lessons; stale docs are caught by the `spec` review), update `docs/LESSONS.md` (or record `Lessons: none — <reason>`), and run `d3n-swarm close --token <t>`, which verifies all gates and archives `.swarm/current/` to `.swarm/archive/<specId>/<runId>/`.
 
 ## 3. Two-Tier Parallel Execution & Configurable Escalation
 - **Tier 1 (Intra-Plan):** Subagent sessions pin `sessionId -> taskId` from `# Task Brief: <id>` (Antigravity `PostToolUse`, Claude the worker's transcript or `PostToolUse` on `Agent|Task`, or Codex `SWARM_TASK`). When `>= 2` same-role tasks run concurrently, unpinned sessions fail closed; both file tools and shell writes enforce the pinned task's globs.

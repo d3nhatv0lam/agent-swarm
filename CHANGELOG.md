@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Runs now check that docs match the code: plans add a docs task for user-visible changes, the orchestrator checks docs before `verify`, and `spec-reviewer` fails the review when docs are wrong or missing. On Antigravity, the rule also covers small edits outside a run.
 - `/agent-swarm`, the skill that runs a plan, is now installed for Claude Code, Codex CLI and generic repositories. Before, only Antigravity had it.
 
 ### Changed
