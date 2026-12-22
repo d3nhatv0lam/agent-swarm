@@ -24,6 +24,29 @@ Run the full test suite before opening a pull request. Existing tests check arch
 - Use Conventional Commits for commit messages (for example, `feat(cli): ...`, `fix(hooks): ...`, `docs(readme): ...`).
 - Keep pull requests focused on one change and include tests for behavior changes.
 
+## Releasing (maintainers)
+
+Pushing a version tag runs `.github/workflows/release.yml`, which tests the commit and stages the package on npm. Nothing is public until a maintainer approves it with 2FA. The workflow needs an npm trusted publisher for `release.yml` that allows only `npm stage publish`. npm expires a new trusted publisher that has no successful publish within 2 days, so create it on the day of the first release.
+
+1. In a pull request, run `npm version X.Y.Z --no-git-tag-version`. Then update `plugin.json`, the `README.md` badge and pinned install command, and `CHANGELOG.md`: move the `[Unreleased]` entries into a new dated section and keep the `## [Unreleased]` heading above it. Run `npm test`.
+2. After the merge, tag the updated `main` and push only that tag. Never use `git push --tags`.
+
+   ```bash
+   git switch main && git pull --ff-only
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+3. When the workflow passes, confirm that the run is for the tag you pushed and that its commit is on `main`. Then inspect the staged version on npmjs.com and approve it with 2FA.
+
+If `Check tag` or the tests fail, nothing was staged. If `Stage on npm` fails, check the package's staged versions on npm before re-running, because the upload may have succeeded.
+
+- **`Check tag` failed because the wrong commit or version was tagged:** delete the tag with `git tag -d vX.Y.Z` and `git push origin :refs/tags/vX.Y.Z`, then tag the correct commit.
+- **Temporary failure, or a missing or expired trusted publisher, with nothing staged:** fix the cause and re-run the failed job.
+- **Code failure:** fix it in a pull request and release a new patch version. Do not move a tag that passed `Check tag`.
+
+If the staged package is wrong, reject it on npm and release a new patch version. If a bad version is already public, run `npm deprecate` on it and release a patch.
+
 ## Community Translations
 
 `README.md` in English is the canonical documentation. Community translations are welcome:
