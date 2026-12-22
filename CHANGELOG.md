@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reviewers can run commands that start with `cd`, `git -C <dir>` and `git ls-files`, are no longer blocked when the `rtk` plugin rewrites their commands, find the `d3n-nfr-audit` checklist, and are told where to read the test results.
 - Reopening a task together with a task that depends on it no longer gets stuck. Before, `task done` refused with `E_OUT_OF_SCOPE` because of the dependent task's old files, while that task waited with `E_DEPS_OPEN`. A failed task's partial files no longer block other tasks either. Edits to a waiting task's files are still refused.
 - `task done` with thousands of changed files is now refused with a clear message. Before, it reported success and left a `run.json` too large to read, which made the run unusable. It also leaves enough room for the verify, review and reopen steps that follow.
+- `task fail` now warns when it cannot record the files the task left behind.
 - `plan check` now rejects a spec name that `start` would refuse, such as a folder without a date.
 - `spec check` now rejects a spec id longer than 64 characters, as `start` does.
 
