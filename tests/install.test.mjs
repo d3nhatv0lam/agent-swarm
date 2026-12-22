@@ -17,6 +17,7 @@ import {
   findCommandOnPath,
   GLOBAL_HARNESSES,
   installBundle,
+  localBundleDir,
   isDirOnPath,
   LOCAL_HARNESSES,
   LOOSE_SKILL_NAMES,
@@ -109,7 +110,7 @@ function tryCreateDirJunction(targetDir, linkDir) {
 
 test("TC-01a: exported constants and detectInstalledHarnesses detect markers accurately without agy bias", (t) => {
   assert.equal(BUNDLE_SOURCE_ROOT, path.resolve(repoRoot));
-  assert.deepEqual(LOCAL_HARNESSES, ["agy", "claude", "codex", "generic"]);
+  assert.deepEqual(LOCAL_HARNESSES, ["claude", "codex", "generic"]);
   assert.deepEqual(GLOBAL_HARNESSES, ["agy", "claude", "codex"]);
   assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, LOOSE_SKILL_NAMES]) {
@@ -135,7 +136,7 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
     [".cursor/rules.md", ["generic"]],
     [".windsurf/rules.md", ["generic"]],
     [".github/copilot-instructions.md", ["generic"]],
-    [".agents/plugins/keep.txt", ["agy"]]
+    [".agents/plugins/keep.txt", []]
   ]) {
     const proj = realTempDir(t, "swarm-det-mk-");
     writeTree(proj, { [marker]: "x" });
@@ -152,7 +153,7 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
 
   assert.deepEqual(
     detectInstalledHarnesses({ projectRoot: genericProj, homeDir: fullHome, target: "local" }),
-    ["agy", "claude", "codex", "generic"]
+    ["claude", "codex", "generic"]
   );
   assert.deepEqual(
     detectInstalledHarnesses({ projectRoot: genericProj, homeDir: fullHome, target: "global" }),
@@ -204,7 +205,7 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + cleanLo
     assert.deepEqual(seenInitial.harnesses, ["claude"], "wizard must not hardcode agy when only .claude exists");
   }
 
-  const dest = path.join(projDir, ".agents", "plugins", "agent-swarm");
+  const dest = localBundleDir(emptyHome, projDir);
   const meta = JSON.parse(fs.readFileSync(path.join(dest, ".installed-meta.json"), "utf8"));
   assert.equal("profile" in meta, false);
   assert.deepEqual(meta.harnesses, ["claude", "codex"]);
@@ -334,7 +335,8 @@ test("TC-02: Non-interactive -y auto-detects claude without agy bias and rejects
   assert.match(zeroNonTty.stderr, /--harness/);
 
   assert.deepEqual(fs.readdirSync(emptyProj), []);
-  assert.deepEqual(fs.readdirSync(emptyHome), []);
+  assert.deepEqual(fs.readdirSync(emptyHome), [".agent-swarm"]);
+  assert.deepEqual(fs.readdirSync(path.join(emptyHome, ".agent-swarm")), [path.basename(autoJson.dest)], "only the first install may write a bundle");
 });
 
 test("TC-03: Global (-g) Antigravity vs Vendor-Neutral Global (-g --harness claude,codex -y) with zero ~/.gemini and absolute POSIX paths", async (t) => {
@@ -529,8 +531,10 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
 
   const freshPlanIntake = fs.readFileSync(path.join(skillsRoot, "d3n-plan-intake", "SKILL.md"), "utf8");
   assert.doesNotMatch(freshPlanIntake, /stale loose skill/);
-  assert.ok(freshPlanIntake.includes(".agents/plugins/agent-swarm/spec/PLAN.template.md"));
-  assert.ok(freshPlanIntake.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs"));
+  const posixDest = json.dest.replaceAll("\\", "/");
+  assert.ok(freshPlanIntake.includes(`${posixDest}/spec/PLAN.template.md`));
+  assert.ok(freshPlanIntake.includes(`node ${posixDest}/scripts/swarm.mjs`));
+  const noBundleFor = (proj) => assert.equal(fs.existsSync(localBundleDir(emptyHome, proj)), false, "bundle must not be promoted");
 
   // File symlink inside .agents/skills -> unlinked without touching external file (when OS allows file symlinks)
   const extFile = path.join(externalTarget, "loose-file.md");
@@ -553,7 +557,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     );
     assert.equal(escRes.status, 2);
     assert.equal(JSON.parse(escRes.stdout).ok, false);
-    assert.equal(fs.existsSync(path.join(escProj, ".agents", "plugins")), false, "bundle must not be promoted on escaping skills");
+    noBundleFor(escProj);
     assert.equal(fs.existsSync(path.join(outsideSkills, "agent-swarm", "SKILL.md")), true);
   }
 
@@ -564,7 +568,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     { homeDir: emptyHome }
   );
   assert.equal(fileSkillsRes.status, 2);
-  assert.equal(fs.existsSync(path.join(fileSkillsProj, ".agents", "plugins")), false);
+  noBundleFor(fileSkillsProj);
 
   // Escaping .agents/plugins junction/symlink -> exit 2 with zero writes outside projectRoot
   const escPluginsProj = realTempDir(t, "swarm-tc06-escplug-");
@@ -580,6 +584,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     assert.deepEqual(fs.readdirSync(outsidePlugins), ["sentinel.txt"]);
     assert.equal(fs.readFileSync(path.join(outsidePlugins, "sentinel.txt"), "utf8"), "untouched");
     assert.equal(fs.existsSync(path.join(escPluginsProj, ".claude")), false);
+    noBundleFor(escPluginsProj);
   }
 
   // .agents/skills symlinked/junctioned to "." (self-root) -> exit 2 with zero writes
@@ -591,7 +596,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     );
     assert.equal(selfSkillsRes.status, 2);
     assert.equal(JSON.parse(selfSkillsRes.stdout).ok, false);
-    assert.equal(fs.existsSync(path.join(selfSkillsProj, ".agents", "plugins")), false);
+    noBundleFor(selfSkillsProj);
   }
   const dotSkillsProj = realTempDir(t, "swarm-tc06-dotskills-");
   let hasDotDirSymlink = false;
@@ -609,7 +614,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     );
     assert.equal(dotSkillsRes.status, 2);
     assert.equal(JSON.parse(dotSkillsRes.stdout).ok, false);
-    assert.equal(fs.existsSync(path.join(dotSkillsProj, ".agents", "plugins")), false);
+    noBundleFor(dotSkillsProj);
   }
 
   // Global -g --harness codex --clean-loose-skills refreshes agent-swarm and d3n-plan-intake under <homeDir>/.agents/skills
@@ -735,7 +740,8 @@ test("TC-07: .gitignore idempotency, CRLF/LF preservation, --no-gitignore, --dry
 test("TC-08: parseHarnessList, CLI flag validation (exit 1), --help (exit 0), and symlinked .bin/agent-swarm execution", async (t) => {
   // 1) parseHarnessList
   assert.deepEqual(parseHarnessList("codex,claude,codex", { target: "local" }), ["claude", "codex"]);
-  assert.deepEqual(parseHarnessList("all", { target: "local" }), ["agy", "claude", "codex", "generic"]);
+  assert.deepEqual(parseHarnessList("all", { target: "local" }), ["claude", "codex", "generic"]);
+  assert.throws(() => parseHarnessList("claude,agy", { target: "local" }), /--global --harness agy/);
   assert.deepEqual(parseHarnessList("all", { target: "global" }), ["agy", "claude", "codex"]);
   for (const [raw, target] of [
     ["", "local"],
@@ -1200,6 +1206,46 @@ test("TC-12: Smart CLI PATH detection, Windows %APPDATA%\\npm default, Local-fro
   assert.equal(cliUpdateJson.ok, true);
   assert.equal(cliUpdateJson.target, "local");
   assert.deepEqual(cliUpdateJson.harnesses, ["claude", "codex"]);
+});
+
+test("--update moves an old in-repo local bundle out of the project, and keeps one that Antigravity loads", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const homeDir = realTempDir(t, "swarm-old-home-");
+  const update = async (meta, extraFiles = {}) => {
+    const proj = realTempDir(t, "swarm-old-proj-");
+    writeTree(proj, { ".agents/plugins/agent-swarm/.installed-meta.json": JSON.stringify(meta), ".agents/plugins/other/plugin.json": "{}", ...extraFiles });
+    const res = await captureInstallCli(["--update", "--source", srcRepo, "--project", proj], { homeDir, isTTY: false });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(fs.existsSync(path.join(localBundleDir(homeDir, proj), "scripts", "swarm.mjs")), true);
+    assert.equal(fs.existsSync(path.join(proj, ".agents", "plugins", "other", "plugin.json")), true);
+    return { ...res, oldKept: fs.existsSync(path.join(proj, ".agents", "plugins", "agent-swarm")), proj };
+  };
+
+  const oldHook = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "node .agents/plugins/agent-swarm/scripts/hook-claude.mjs" }] }] } };
+  const moved = await update({ name: "agent-swarm", version: "0.1.1", target: "local", harnesses: ["claude"] }, { ".claude/settings.json": JSON.stringify(oldHook) });
+  assert.equal(moved.oldKept, false);
+  assert.match(moved.stdout, /Removed old bundle/);
+  assert.doesNotMatch(fs.readFileSync(path.join(moved.proj, ".claude", "settings.json"), "utf8"), /node \.agents/, "the old relative hook must be replaced");
+
+  const agy = await update({ name: "agent-swarm", version: "0.1.1", target: "local", harnesses: ["agy", "claude"] });
+  assert.equal(agy.oldKept, true);
+  assert.match(agy.stderr, /--global --harness agy/);
+
+  const foreign = await update({ name: "someone-else", harnesses: ["claude"] });
+  assert.equal(foreign.oldKept, true);
+});
+
+test("local install refuses a --dest inside the project", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const homeDir = realTempDir(t, "swarm-indest-home-");
+  const proj = realTempDir(t, "swarm-indest-proj-");
+  const res = await captureInstallCli(
+    ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", proj, "--dest", path.join(proj, ".agents", "plugins", "agent-swarm")],
+    { homeDir }
+  );
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /outside the repository/);
+  assert.deepEqual(fs.readdirSync(proj), []);
 });
 
 test("install with --clean-loose-skills keeps a user's same-named skill through cleanup and export, and prints a warning", async (t) => {

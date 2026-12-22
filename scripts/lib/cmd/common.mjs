@@ -243,7 +243,7 @@ export const FIX_HINTS = Object.freeze({
   E_RUN_EXISTS: "run d3n-swarm status or close/abort the active run",
   E_BAD_BASE: "clean the working tree and checkout a non-default branch",
   E_PLAN_INVALID: "fix plan.json, plan.md, config.json, or contract paths and retry",
-  E_BUNDLE_WRITE: "move the bundle outside the repo and keep bundle/hook files unmodified",
+  E_BUNDLE_WRITE: "reinstall agent-swarm so the bundle is outside the repo, and keep bundle/hook files unmodified",
   E_NOT_OWNER: "run d3n-swarm resume --as <harness> or pass the current --token",
   E_TAKEOVER_REQUIRED: "run d3n-swarm takeover --as <harness> from an interactive TTY",
   E_HUMAN_REQUIRED: "run the command from an interactive TTY and type the confirmation text",

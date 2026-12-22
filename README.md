@@ -27,7 +27,7 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 | Harness | Flag | Hooks & Guardrails | Parallel Task Pinning | Adapter Export |
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | `agy` | `PreToolUse` + `PostToolUse` (`deny` / `force_ask`) | Auto-pinned via `PostToolUse` (`invoke_subagent`) | Native plugin bundle |
-| **Claude Code** | `claude` | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned via `PostToolUse` (`Agent\|Task`) | `.claude/agents/*.md`, skills, `settings.json` |
+| **Claude Code** | `claude` | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned from the worker's first prompt | `.claude/agents/*.md`, skills, `settings.json` |
 | **OpenAI Codex CLI** | `codex` | `PreToolUse` (stderr + `exit 2`) | `SWARM_TASK` / `SWARM_ROLE` env | `.codex/agents/*.toml`, `.agents/skills/`, `hooks.json` |
 | **Generic** | `generic` | CLI gates via `d3n-swarm` | Manual via `d3n-swarm` | `AGENTS.md` block, `.agent-swarm/roles/*.md`, and skills in `.agent-swarm/*.md` |
 
@@ -68,7 +68,7 @@ npx @d3nhatv0lam/agent-swarm
 # Non-interactive local install with a CLI shim
 npx @d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/bin -y
 
-# Global install (agy, claude, codex)
+# Global install (agy, claude, codex); Antigravity supports only this one
 npx @d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
 ```
 
@@ -79,12 +79,14 @@ Or paste this prompt into Antigravity, Claude Code, Codex CLI, or another coding
 ```text
 Install @d3nhatv0lam/agent-swarm into this repository.
 1. Check that Node.js >= 22 and git are available.
-2. Run a non-interactive local install (auto-detects installed harnesses; pass --harness <agy|claude|codex|generic> if needed, or --global if I asked for a global install):
+2. Run a non-interactive local install (auto-detects installed harnesses; pass --harness <claude|codex|generic> if needed; use --global instead of --local for Antigravity or if I asked for a global install):
    npx @d3nhatv0lam/agent-swarm --local --shim-dir ~/.local/bin -y
    (On Windows, omit --shim-dir or point it to a directory on PATH such as %APPDATA%\npm.)
-3. Verify the setup with `d3n-swarm --help` and `d3n-swarm status` (or `node .agents/plugins/agent-swarm/scripts/swarm.mjs status`).
+3. Verify the setup with `d3n-swarm --help` and `d3n-swarm status` (or `node <bundle>/scripts/swarm.mjs status`, where `<bundle>` is the path the installer printed).
 4. Report which harnesses, hooks, skills, and files were configured.
 ```
+
+A local install puts agents, skills and hook settings in your project, and the bundle in `~/.agent-swarm/<project>-<hash>`, because `start` refuses a bundle that workers could edit. The hook settings contain that absolute path, so every teammate runs the installer on their own machine. `start` also needs a clean working tree: commit or gitignore the installed files first.
 
 If you already have a skill or agent with the same name as one of ours, the installer keeps your file and prints a warning. Files that agent-swarm installed are replaced on every install, including any edits you made to them.
 
@@ -220,11 +222,11 @@ flowchart LR
 | Flag | Description |
 | :--- | :--- |
 | `--update` | Re-apply the existing saved installation from `.installed-meta.json` (1-step upgrade) |
-| `--local` / `-g, --global` | Install into `.agents/plugins/agent-swarm` or the global user plugin directory |
-| `--harness <csv\|all>` | Select harnesses: `agy`, `claude`, `codex`, `generic` (local only), or `all` |
+| `--local` / `-g, --global` | Install for one project (bundle in `~/.agent-swarm/`) or for your user (global plugin directory) |
+| `--harness <csv\|all>` | Select harnesses: `agy` (global only), `claude`, `codex`, `generic` (local only), or `all` |
 | `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |
 | `--project <dir>` | Target project directory for local install (default: current directory) |
-| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory |
+| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory (`--dest` must be outside the project) |
 | `--clean-loose-skills` | Remove loose bundled skills under `.agents/skills/` before exporting |
 | `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore` |
 | `--run-tests` | Run source repository tests before promoting the bundle |
