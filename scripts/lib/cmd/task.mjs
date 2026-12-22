@@ -248,8 +248,13 @@ export async function fail(args = [], ctx = {}) {
       state = quotaRetries >= caps.maxQuotaRetries ? "blocked" : "failed";
     }
 
-    const { byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
-    const leftover = Object.fromEntries((byTask[id] ?? []).map((p) => [p, hashFn(p)]));
+    // `fail` is the way out of a broken attempt, so it must work even when the diff or a file cannot be read.
+    // Without hashes, other tasks are refused until this one runs again.
+    let leftover = {};
+    try {
+      const { byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
+      leftover = Object.fromEntries((byTask[id] ?? []).map((p) => [p, hashFn(p)]));
+    } catch {}
 
     const histEntry = {
       at: now().toISOString(),
@@ -257,20 +262,26 @@ export async function fail(args = [], ctx = {}) {
       ...(typeof task.model === "string" ? { model: task.model } : {}),
       exit: exitKind
     };
-    const nextTasks = run.tasks.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            state,
-            attempts,
-            quotaRetries,
-            leftover,
-            history: [...t.history, histEntry]
-          }
-        : t
-    );
-
-    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
+    const write = (left) =>
+      writeRun(
+        paths,
+        {
+          ...run,
+          tasks: run.tasks.map((t) =>
+            t.id === id
+              ? { ...t, state, attempts, quotaRetries, leftover: left, history: [...t.history, histEntry] }
+              : t
+          )
+        },
+        run.rev,
+        { bundleRoot }
+      );
+    try {
+      write(leftover);
+    } catch (err) {
+      if (err?.code !== "E_OUT_OF_SCOPE") throw err;
+      write({}); // too many files to record
+    }
     return {
       exitCode: 0,
       result: envelope({ task: id, state, attempts, quotaRetries })

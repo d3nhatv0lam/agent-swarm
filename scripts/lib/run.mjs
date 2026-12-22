@@ -169,7 +169,16 @@ export function writeRun(paths, next, expectedRev, opts = {}) {
     }
     const updated = { ...next, rev: expectedRev + 1 };
     validateRunObject(updated, opts.bundleRoot);
-    writeFileAtomicSync(paths.runFile, `${JSON.stringify(updated, null, 2)}\n`);
+    const text = `${JSON.stringify(updated, null, 2)}\n`;
+    if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
+      // readRun refuses a larger file, so writing it would make the run unusable.
+      fail(
+        "E_OUT_OF_SCOPE",
+        { reason: "too many changed files" },
+        "The task changed too many files to record in run.json; delete or gitignore generated files and retry"
+      );
+    }
+    writeFileAtomicSync(paths.runFile, text);
     return { run: updated };
   });
 }
