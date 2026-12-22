@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `/agent-swarm`, the skill that runs a plan, is now installed for Claude Code, Codex CLI and generic repositories. Before, only Antigravity had it.
+
+### Changed
+- **Breaking:** the skills are now `d3n-brainstorm`, `d3n-plan-intake`, `d3n-nfr-audit` and `d3n-ui-audit`, so they no longer clash with other skills. Type `/d3n-brainstorm` instead of `/brainstorm`. Reinstalling removes our copies under the old names, including any edits you made to them, and keeps your own skills.
+
+### Fixed
+- Reopening a task together with a task that depends on it no longer gets stuck. Before, `task done` refused with `E_OUT_OF_SCOPE` because of the dependent task's old files, while that task waited with `E_DEPS_OPEN`. A failed task's partial files no longer block other tasks either. Edits to a waiting task's files are still refused.
+- `task done` with thousands of changed files is now refused with a clear message. Before, it reported success and left a `run.json` too large to read, which made the run unusable.
+- `plan check` now rejects a spec name that `start` would refuse, such as a folder without a date.
+- `spec check` now rejects a spec id longer than 64 characters, as `start` does.
+
+### Upgrade note
+- Finish or abort active runs before upgrading. `run.json` has a new field that older versions reject.
+
+### Removed
+- Reinstalling removes `fast-executor`, an agent that older versions installed and v3 no longer uses.
+
 ## [0.1.1] - 2026-12-22
 
 ### Fixed

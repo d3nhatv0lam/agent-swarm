@@ -232,6 +232,20 @@
               ]
             },
             "description": "path -> content hash recorded at task done (R-020); null = the task deleted the file."
+          },
+          "leftover": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/sha256"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "path -> content hash of files left by an earlier attempt, recorded at reopen or fail and dropped at done. Unchanged files are not strays while the task waits."
           }
         }
       }

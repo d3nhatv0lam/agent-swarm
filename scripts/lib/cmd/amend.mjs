@@ -299,6 +299,9 @@ export async function amend(args = [], ctx = {}) {
         if (prev.files !== undefined) {
           merged.files = prev.files;
         }
+        if (prev.leftover !== undefined) {
+          merged.leftover = prev.leftover;
+        }
         return merged;
       }
       return {

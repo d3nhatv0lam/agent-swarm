@@ -1,18 +1,18 @@
 ---
-name: plan-intake
+name: d3n-plan-intake
 description: Portable pre-plan intake skill for agent-swarm. Turns design.md or a clear request into contracts.md and validated v3 plans (plan.json + plan.md) with Plan Size Guard and NFR/scale checks.
 ---
 
-# Plan Intake (`plan-intake`)
+# Plan Intake (`d3n-plan-intake`)
 
-Turn `docs/specs/<spec>/design.md` (from `brainstorm`) or an already-clear task request into validated v3 plans (`plan.json` + `plan.md`) and frozen contracts before starting an `agent-swarm` run. Works on Antigravity, Claude Code, Codex CLI, and generic `AGENTS.md` setups.
+Turn `docs/specs/<spec>/design.md` (from `d3n-brainstorm`) or an already-clear task request into validated v3 plans (`plan.json` + `plan.md`) and frozen contracts before starting an `agent-swarm` run. Works on Antigravity, Claude Code, Codex CLI, and generic `AGENTS.md` setups.
 
 > **Loose-Skill Upgrade Bridge (`npx skills`):** If this skill was invoked as a standalone loose copy from `.agents/skills/` without the full `agent-swarm` plugin bundle installed (hooks, agents, presets, scripts), prompt the user once to upgrade via `npx @d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y` (which installs the full bundle, safely clears stale loose copies while keeping sibling skills, and exports the harness integration).
 
 ## 1. Pre-Interview Codebase & Lessons Check
 1. Inspect the repository first (`AGENTS.md`, project manifests, directory layout, `docs/specs/`, `docs/plans/`, and files relevant to the request).
 2. Read `docs/LESSONS.md` (if present) and carry relevant Prevention Rules into plan contracts, pitfalls, and test cases.
-3. If `docs/specs/<spec>/design.md` exists, use it as the primary input and skip already-settled decisions. If the request is a vague Epic/MVP with no `design.md`, run `<bundle>/skills/brainstorm/SKILL.md` first.
+3. If `docs/specs/<spec>/design.md` exists, use it as the primary input and skip already-settled decisions. If the request is a vague Epic/MVP with no `design.md`, run `.agents/plugins/agent-swarm/skills/d3n-brainstorm/SKILL.md` first.
 4. **Expansion Discovery Mode:** When asked to plan upgrades on an existing repo, inspect `README.md`, `CHANGELOG.md`, `docs/plans/`, `spec/`, and `tests/` first so plans ground in real architecture and invariants. Never ask questions the codebase already answers.
 
 ## 2. Targeted Gap Interview & Plan Size Guard
@@ -20,7 +20,7 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
 - Ask one focused question per turn with a **recommended answer** and brief trade-offs when relevant.
 - Never guess hidden requirements: mark any unresolved decision with `[NEEDS CLARIFICATION]` while drafting, then resolve every marker and `## Open Questions` item to `None.` before running `plan check` (the CLI rejects unresolved markers).
 - **Mandatory NFR / Scale Question (Data Lists & UI):** Whenever the task touches data lists, tables, search/filter views, or UI interactions, explicitly establish `Expected Data Scale`, `Performance Budget`, and `Verification Layer` (fallback when undeclared: local UI `> 1000ms` = `BLOCKER`).
-- **Plan Size Guard & Vertical Slices:** Split into a spec folder (`docs/specs/<YYYY-MM-DD>-<slug>/` with `spec.json`, `contracts.md` from `<bundle>/spec/CONTRACTS.template.md`, and sequential **vertical-slice** `plans/<NN-slug>/{plan.json,plan.md}` that each run end-to-end) whenever estimated scope exceeds **any** of:
+- **Plan Size Guard & Vertical Slices:** Split into a spec folder (`docs/specs/<YYYY-MM-DD>-<slug>/` with `spec.json`, `contracts.md` from `.agents/plugins/agent-swarm/spec/CONTRACTS.template.md`, and sequential **vertical-slice** `plans/<NN-slug>/{plan.json,plan.md}` that each run end-to-end) whenever estimated scope exceeds **any** of:
   - `> 15` files, OR
   - `> 10` acceptance criteria (`<= 10` ACs preferred; `11–15` warns; `> 15` fails schema), OR
   - `> 2` subsystems, OR
@@ -37,7 +37,7 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
   7. **Open Questions** — resolve every decision and remove all `[NEEDS CLARIFICATION]` markers so this section is `None.`.
 
 ## 3. Write `plan.json`, `plan.md`, and `spec.json`
-1. Save each plan to `docs/specs/<spec>/plans/<NN-slug>/plan.json` and `plan.md` (using `<bundle>/spec/PLAN.template.md` for `plan.md`), and register it in `docs/specs/<spec>/spec.json` `plans[]`. Never write outside the repo root.
+1. Save each plan to `docs/specs/<spec>/plans/<NN-slug>/plan.json` and `plan.md` (using `.agents/plugins/agent-swarm/spec/PLAN.template.md` for `plan.md`), and register it in `docs/specs/<spec>/spec.json` `plans[]`. Never write outside the repo root.
 2. Ensure `plan.md` includes `## Plan Metadata`, `## Objective`, `## Acceptance Criteria`, `## Scope / Lanes`, `## Contracts`, `## Test Matrix`, `## NFR & Performance Budget` (when applicable), `## Out of Scope` (with the closing-protocol line), and `## Open Questions` (`None.`).
 3. Minimal `plan.json` example:
 
@@ -61,7 +61,7 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
 1. Run `plan check` against each saved plan directory and loop until exit `0`:
 
 ```bash
-node <bundle>/scripts/swarm.mjs plan check <planDir> --json
+node .agents/plugins/agent-swarm/scripts/swarm.mjs plan check <planDir> --json
 ```
 
 - **Exit `0`:** Schema, cross-checks, disjoint globs, non-test-shaped builder globs, and zero open questions pass.
@@ -72,4 +72,4 @@ node <bundle>/scripts/swarm.mjs plan check <planDir> --json
 
 ## 5. Soft Size Gate & Hand-off
 1. If the plan is small (`<= 2` scope files and `<= 3` acceptance criteria, `SUGGEST_SINGLE_AGENT`), **ask the user** whether to run a single agent directly or proceed with a multi-agent swarm.
-2. Once `node <bundle>/scripts/swarm.mjs plan check <planDir> --json` exits `0` and the user confirms, hand off to `node <bundle>/scripts/swarm.mjs start <planDir> --as <harness>`.
+2. Once `node .agents/plugins/agent-swarm/scripts/swarm.mjs plan check <planDir> --json` exits `0` and the user confirms, hand off to `node .agents/plugins/agent-swarm/scripts/swarm.mjs start <planDir> --as <harness>`.

@@ -190,26 +190,18 @@ export async function done(args = [], ctx = {}) {
     }
 
     const owned = byTask[id] ?? [];
-    const files = {};
-    for (const p of owned) {
-      files[p] = hashFn(p);
-    }
+    const files = Object.fromEntries(owned.map((p) => [p, hashFn(p)]));
 
     const histEntry = {
       at: now().toISOString(),
       event: "done",
       ...(typeof task.model === "string" ? { model: task.model } : {})
     };
-    const nextTasks = run.tasks.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            state: "done",
-            files,
-            history: [...t.history, histEntry]
-          }
-        : t
-    );
+    const nextTasks = run.tasks.map((t) => {
+      if (t.id !== id) return t;
+      const { leftover: _used, ...rest } = t;
+      return { ...rest, state: "done", files, history: [...t.history, histEntry] };
+    });
 
     writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
     return {
@@ -256,25 +248,40 @@ export async function fail(args = [], ctx = {}) {
       state = quotaRetries >= caps.maxQuotaRetries ? "blocked" : "failed";
     }
 
+    // `fail` is the way out of a broken attempt, so it must work even when the diff or a file cannot be read.
+    // Without hashes, other tasks are refused until this one runs again.
+    let leftover = {};
+    try {
+      const { byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
+      leftover = Object.fromEntries((byTask[id] ?? []).map((p) => [p, hashFn(p)]));
+    } catch {}
+
     const histEntry = {
       at: now().toISOString(),
       event: "fail",
       ...(typeof task.model === "string" ? { model: task.model } : {}),
       exit: exitKind
     };
-    const nextTasks = run.tasks.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            state,
-            attempts,
-            quotaRetries,
-            history: [...t.history, histEntry]
-          }
-        : t
-    );
-
-    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
+    const write = (left) =>
+      writeRun(
+        paths,
+        {
+          ...run,
+          tasks: run.tasks.map((t) =>
+            t.id === id
+              ? { ...t, state, attempts, quotaRetries, leftover: left, history: [...t.history, histEntry] }
+              : t
+          )
+        },
+        run.rev,
+        { bundleRoot }
+      );
+    try {
+      write(leftover);
+    } catch (err) {
+      if (err?.code !== "E_OUT_OF_SCOPE") throw err;
+      write({}); // too many files to record
+    }
     return {
       exitCode: 0,
       result: envelope({ task: id, state, attempts, quotaRetries })
@@ -330,6 +337,7 @@ export async function reopen(args = [], ctx = {}) {
         ...t,
         state: "pending",
         reopens: nextReopens,
+        leftover: t.files ?? {},
         history: [...t.history, histEntry]
       };
       delete reopened.files;

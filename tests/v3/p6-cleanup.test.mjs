@@ -72,7 +72,9 @@ test("P6a: no TIER_ or fast-executor references remain in active prompts, rules,
   for (const d of dirs) walk(d);
 
   for (const rel of scanned) {
-    const raw = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+    let raw = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+    // The installer must name the retired agent once, to delete it on upgrade.
+    if (rel === "scripts/sync-adapters.mjs") raw = raw.replace('const RETIRED_AGENT = "fast-executor";\n', "");
     assert.doesNotMatch(raw, /\bTIER_(?:1_FRONTIER|2_SPECIALIST|2_REVIEWER|3_FAST_CHEAP)\b/, `${rel} contains TIER_`);
     assert.doesNotMatch(raw, /\bfast-executor\b/, `${rel} contains fast-executor`);
   }

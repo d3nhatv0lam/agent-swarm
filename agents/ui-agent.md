@@ -28,7 +28,7 @@ Inspect visual rendering, browser console health, responsiveness, accessibility,
 
 ## Checklist
 1. Store temporary screenshots and logs under `.swarm/current/scratch/ui/` (never in the repo root). Inspect images in your own session and return text-only findings with `file:line`.
-2. Activate `<bundle>/skills/ui-audit/SKILL.md` whenever changed files match `config.uiGlobs`.
+2. Activate `<bundle>/skills/d3n-ui-audit/SKILL.md` whenever changed files match `config.uiGlobs`.
 3. Verify large-list UX, long text, duplicate submit protection, modal focus/Esc/Enter, form preservation on error, desktop/tablet/mobile layouts, empty/loading/error/success states, and **0 console errors**.
 4. Delegate live DOM/browser checks to the `browser` subagent and verify interaction latency against the plan's budget (default `≤ 1000 ms`).
 

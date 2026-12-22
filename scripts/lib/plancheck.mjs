@@ -558,6 +558,37 @@ export function checkPlan(planDir, opts = {}) {
   return { planId, errors, warnings };
 }
 
+const SPEC_ID_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9.-]*$/;
+export const MAX_SPEC_ID_LEN = 64;
+
+export function isValidSpecId(id) {
+  return typeof id === "string" && id.length <= MAX_SPEC_ID_LEN && SPEC_ID_RE.test(id);
+}
+
+/** Errors for the spec id that `start` would use for this plan: spec.json `id`, else the spec folder name. */
+export function specIdErrors(planDir, fsOverride) {
+  const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
+  let specDir;
+  try {
+    specDir = path.resolve(fsImpl.realpathSync(planDir), "..", "..");
+  } catch {
+    return []; // checkPlan already reports a missing plan folder
+  }
+  const error = (file, path, message) => [{ kind: "schema", file, path, message }];
+  const read = readRegularCapped(fsImpl, path.join(specDir, "spec.json"));
+  const rule = `must look like YYYY-MM-DD-<slug> (lowercase, at most ${MAX_SPEC_ID_LEN} characters)`;
+  if (read.status === "missing") {
+    const name = path.basename(specDir);
+    return isValidSpecId(name) ? [] : error(name, "specId", `spec folder name "${name}" ${rule}`);
+  }
+  if (read.status === "invalid") return error("spec.json", "$", read.message);
+  try {
+    return isValidSpecId(JSON.parse(read.text)?.id) ? [] : error("spec.json", "$.id", `spec.json id ${rule}`);
+  } catch {
+    return error("spec.json", "$", "spec.json is not valid JSON");
+  }
+}
+
 export function validateSpecObject(specObj, { schemas } = {}) {
   const activeSchemas = schemas ?? getDefaultSchemas();
   const errors = [];
@@ -628,6 +659,9 @@ export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs
   const { specObj, errors, planIds, uniqueEntries } = readSpecJson(absSpecDir, activeSchemas, fsImpl);
   const specId = typeof specObj?.id === "string" && specObj.id ? specObj.id : path.basename(absSpecDir);
   const plans = [];
+  if (typeof specObj?.id === "string" && specObj.id.length > MAX_SPEC_ID_LEN) {
+    errors.push({ kind: "schema", file: "spec.json", path: "$.id", message: `longer than ${MAX_SPEC_ID_LEN} characters` });
+  }
 
   if (specObj && Array.isArray(specObj.plans)) {
     const adj = new Map();

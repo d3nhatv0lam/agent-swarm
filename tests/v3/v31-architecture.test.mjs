@@ -9,6 +9,7 @@ import {
   REPO_ROOT,
   makePlanObject,
   makeTempDir,
+  makeTempRepo,
   makeTestFirstRepo,
   runSwarmCli
 } from "./helpers.mjs";
@@ -478,5 +479,128 @@ describe("v3.1.0 Architecture & Runtime Spine", () => {
     }
     assert.deepEqual(resolveArgv(["npm.cmd", "test"], "win32"), ["npm.cmd", "test"]);
     assert.deepEqual(resolveArgv(["node", "--test"], "win32"), ["node", "--test"]);
+  });
+});
+
+test("reopening a task and its dependent together can finish, and tampering with the waiting task's files is still refused", (t) => {
+  const plan = makePlanObject({
+    id: "01-demo",
+    tasks: [
+      { id: "code", role: "code-agent", globs: ["src/**"], weight: "normal", deps: [], acs: ["AC-1"] },
+      { id: "tests", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: ["code"], acs: ["AC-1"] }
+    ],
+    verify: { test: ["node", "-e", "0"] }
+  });
+  const { repoRoot, planRelDir } = makeTempRepo(t, { plan });
+  const paths = resolveRun(repoRoot);
+  const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
+  assert.equal(started.status, 0, started.stdout);
+  const tok = started.json.token;
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(repoRoot, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, rel), text, "utf8");
+  };
+  const task = (...args) => runSwarmCli(["task", ...args, "--token", tok, "--json"], { cwd: repoRoot });
+  const ok = (...args) => {
+    const res = task(...args);
+    assert.equal(res.status, 0, `${args.join(" ")}: ${res.stdout}`);
+  };
+  const begin = (id) => ok("start", id, "--model", "claude:sonnet");
+  const find = (id) => readRun(paths).run.tasks.find((x) => x.id === id);
+
+  begin("code");
+  write("src/avg.js", "v1\n");
+  ok("done", "code");
+  begin("tests");
+  write("tests/avg.test.mjs", "// v1\n");
+  ok("done", "tests");
+
+  ok("reopen", "tests");
+  ok("reopen", "code");
+  begin("code");
+  write("src/avg.js", "v2\n");
+
+  write("tests/avg.test.mjs", "// tampered\n");
+  const refused = task("done", "code");
+  assert.equal(refused.json?.code, "E_OUT_OF_SCOPE");
+  assert.deepEqual(refused.json.details.paths, [{ path: "tests/avg.test.mjs", reason: "pending-task" }]);
+  write("tests/avg.test.mjs", "// v1\n");
+  write("tests/new.test.mjs", "// not from the earlier attempt\n");
+  assert.equal(task("done", "code").json?.code, "E_OUT_OF_SCOPE");
+  fs.rmSync(path.join(repoRoot, "tests", "new.test.mjs"));
+  ok("done", "code");
+
+  // A retry that failed halfway leaves changed files; reopening its dependency must still work.
+  begin("tests");
+  write("tests/avg.test.mjs", "// half done\n");
+  ok("fail", "tests", "--exit", "quota");
+  ok("reopen", "code");
+  begin("code");
+  ok("done", "code");
+  begin("tests");
+  write("tests/avg.test.mjs", "// v2\n");
+  ok("done", "tests");
+  assert.equal(find("tests").leftover, undefined);
+  assert.deepEqual(Object.keys(find("tests").files), ["tests/avg.test.mjs"]);
+
+  const run = (...args) => {
+    const res = runSwarmCli([...args, "--token", tok, "--json"], { cwd: repoRoot, env: VERIFY_ENV });
+    assert.equal(res.status, 0, `${args.join(" ")}: ${res.stdout}`);
+  };
+  run("verify");
+  for (const kind of ["spec", "quality"]) {
+    run("review", "start", kind, "--model", "claude:opus");
+    fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), `# Review: ${kind}\nVerdict: PASS\nEvidence: read the diff\n`, "utf8");
+  }
+  fs.writeFileSync(path.join(repoRoot, planRelDir, "handover.md"), "## Pitfalls & Lessons\n- reopen\nLessons: none - test\n", "utf8");
+  run("close");
+});
+
+describe("task fail always records the failure", () => {
+  const setup = (t) => {
+    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
+    assert.equal(started.status, 0, started.stdout);
+    const id = readRun(resolveRun(repoRoot)).run.tasks[0].id;
+    const task = (...args) => runSwarmCli(["task", ...args, "--token", started.json.token, "--json"], { cwd: repoRoot });
+    const begin = () => assert.equal(task("start", id, "--model", "claude:sonnet").status, 0);
+    const failed = () => {
+      const res = task("fail", id, "--exit", "error");
+      assert.equal(res.status, 0, res.stdout);
+      const saved = readRun(resolveRun(repoRoot)).run.tasks[0];
+      assert.equal(saved.state, "failed");
+      assert.equal(saved.attempts, 1);
+      assert.deepEqual(saved.leftover, {});
+    };
+    begin();
+    return { repoRoot, id, task, begin, failed };
+  };
+
+  test("when a changed file cannot be read", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+    const { repoRoot, failed } = setup(t);
+    const file = path.join(repoRoot, "src", "secret.js");
+    fs.writeFileSync(file, "x", { mode: 0o000 });
+    failed();
+  });
+
+  test("when git cannot produce a diff", (t) => {
+    const { repoRoot, failed } = setup(t);
+    fs.writeFileSync(path.join(repoRoot, ".git", "index"), "broken");
+    failed();
+  });
+
+  test("when too many files changed; task done then refuses and works after cleanup", (t) => {
+    const { repoRoot, id, task, begin, failed } = setup(t);
+    const dir = path.join(repoRoot, "src", "g".repeat(200), "h".repeat(200));
+    fs.mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 2500; i++) fs.writeFileSync(path.join(dir, `${i}.js`), "");
+    failed();
+    begin();
+    const done = task("done", id);
+    assert.equal(done.status, 2, done.stdout);
+    assert.equal(done.json?.code, "E_OUT_OF_SCOPE");
+    assert.match(done.json.message, /too many files/);
+    fs.rmSync(path.join(repoRoot, "src", "g".repeat(200)), { recursive: true });
+    assert.equal(task("done", id).status, 0);
   });
 });

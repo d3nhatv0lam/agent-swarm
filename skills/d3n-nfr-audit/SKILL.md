@@ -1,9 +1,9 @@
 ---
-name: nfr-audit
+name: d3n-nfr-audit
 description: Composable NFR and scale audit skill for agent-swarm covering Anti-False-Green verification layers, pagination/virtualization, hot-path static checks, and project-scoped performance budgets.
 ---
 
-# NFR & Scale Audit (`nfr-audit`)
+# NFR & Scale Audit (`d3n-nfr-audit`)
 
 Audit plans and diffs for data-scale, performance-budget, and verification-layer defects. Usable standalone or auto-activated by `spec-reviewer` (Phase-0 `[plan-audit]`) and `quality-reviewer` (Phase 2.5).
 

@@ -24,7 +24,11 @@ const CLAUDE_TOOL_MAP = {
 
 export const GENERIC_MARKER_START = "<!-- agent-swarm:start -->";
 export const GENERIC_MARKER_END = "<!-- agent-swarm:end -->";
-export const EXPORTED_SKILLS = Object.freeze(["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+export const EXPORTED_SKILLS = Object.freeze(["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit"]);
+/** Skill names used up to 0.1.x; our copies are removed on upgrade. */
+export const RETIRED_SKILLS = Object.freeze(["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+/** Agent dropped in v3; older installs still have it. */
+const RETIRED_AGENT = "fast-executor";
 
 function readJsonOrEmpty(file, label) {
   if (!fs.existsSync(file)) return {};
@@ -222,6 +226,24 @@ function writeUnlessForeign(destFile, content, isOurs, warn) {
   return true;
 }
 
+function removeOurFile(file, isOurs) {
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() || !isOurs(fs.readFileSync(file, "utf8"))) return false;
+  fs.rmSync(file);
+  return true;
+}
+
+const removeRetiredAgent = (file) => removeOurFile(file, (raw) => raw.includes("# Layer 3 — Fast & Cheap Executor") && isAgentSwarmAgent(raw));
+
+/** Deletes our own skills under their old names. Keeps user skills, extra files in the folder, and anything reached through a symlink. */
+function removeRetiredSkills(skillsOut, flat) {
+  for (const name of RETIRED_SKILLS) {
+    const dir = path.join(skillsOut, name);
+    const file = flat ? `${dir}.md` : path.join(dir, "SKILL.md");
+    if (!flat && !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+    if (removeOurFile(file, (raw) => isAgentSwarmSkill(name, raw)) && !flat && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+  }
+}
+
 function exportSkills(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute = false, flat = false } = {}) {
   const skillsOut = path.join(outDir, ...relSkillsDir.split("/"));
   let skillFile = null;
@@ -236,10 +258,11 @@ function exportSkills(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute =
     const content = renderSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute });
     if (!writeUnlessForeign(destFile, content, (raw) => isAgentSwarmSkill(name, raw), warn)) continue;
     skillFiles.push(destFile);
-    if (name === "plan-intake") {
+    if (name === "d3n-plan-intake") {
       skillFile = destFile;
     }
   }
+  removeRetiredSkills(skillsOut, flat);
   return { skillsDir: skillsOut, skillFile, skillFiles };
 }
 
@@ -273,6 +296,7 @@ export function exportAdapters({
       const lines = ["---", `name: ${agent.name}`, `description: ${JSON.stringify(agent.description)}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
       writeUnlessForeign(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), isAgentSwarmAgent, warn);
     }
+    removeRetiredAgent(path.join(agentsOut, `${RETIRED_AGENT}.md`));
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".claude/skills", warn, { preferAbsolute });
     const settingsPath = path.join(outDir, ".claude", "settings.json");
     const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
@@ -304,6 +328,7 @@ export function exportAdapters({
       ];
       writeUnlessForeign(path.join(destDir, `${safeName}.toml`), lines.join("\n"), isAgentSwarmAgent, warn);
     }
+    removeRetiredAgent(path.join(destDir, `${RETIRED_AGENT.replace(/-/g, "_")}.toml`));
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".agents/skills", warn, { preferAbsolute });
     const hooksPath = path.join(outDir, ".codex", "hooks.json");
     const currentHooks = readJsonOrEmpty(hooksPath, ".codex/hooks.json");
@@ -343,6 +368,8 @@ export function exportAdapters({
         "utf8"
       );
     }
+
+    removeRetiredAgent(path.join(rolesDir, `${RETIRED_AGENT}.md`));
 
     const { skillFile: planIntakeFile, skillFiles } = exportSkills(outDir, bundleRoot, ".agent-swarm", warn, {
       preferAbsolute,

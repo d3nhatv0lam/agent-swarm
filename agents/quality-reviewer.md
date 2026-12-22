@@ -27,7 +27,7 @@ Independently audit code quality, edge cases, maintainability, and test strength
    - Assertions check real behavior/values (not `toBeDefined`/`typeof`-only).
    - The SUT itself is exercised, not mocked away.
    - No `.skip`, `.todo`, swallowed errors, or weakened assertions.
-   - Covers the 6 edge-case groups and right verification layer (`skills/nfr-audit/SKILL.md`).
+   - Covers the 6 edge-case groups and right verification layer (`skills/d3n-nfr-audit/SKILL.md`).
 5. **Anti-Rationalization Red Flags (never excuse or downgrade to `Minor`):**
    - "Function is simple, so error/edge tests aren't needed."
    - "`toBeDefined` / exit-0 alone is good enough."

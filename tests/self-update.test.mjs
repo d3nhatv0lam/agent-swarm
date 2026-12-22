@@ -35,7 +35,7 @@ function makeBundleRepo(t, { withGit = false, dirty = false, status = null, muta
     "rules/AGENTS.md": "# Rules\n",
     "scripts/swarm.mjs": "export const ok = true;\n",
     "spec/SWARM_SPEC.md": "# Spec\n",
-    "skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: demo\n---\n",
+    "skills/d3n-plan-intake/SKILL.md": "---\nname: d3n-plan-intake\ndescription: demo\n---\n",
     ".gitignore": ".swarm/\n.agents/plugins/agent-swarm/\n",
     "tests/sample.test.mjs": "// excluded from bundle\n",
     "pilot-task/brief.md": "# excluded from bundle\n",

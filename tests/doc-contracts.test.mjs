@@ -160,9 +160,9 @@ test("TC-10: README.md documents v3 CLI, config.json, models.json, skills, and n
     ["claude", /claude/i],
     ["codex", /codex/i],
     ["agy", /agy|antigravity/i],
-    ["brainstorm", /brainstorm/],
-    ["nfr-audit", /nfr-audit/],
-    ["ui-audit", /ui-audit/]
+    ["d3n-brainstorm", /d3n-brainstorm/],
+    ["d3n-nfr-audit", /d3n-nfr-audit/],
+    ["d3n-ui-audit", /d3n-ui-audit/]
   ]) {
     assert.match(readme, re, `README.md must document ${label}`);
   }

@@ -1,6 +1,6 @@
 # Design: <title>
 
-> Status: DRAFT. Produced by `brainstorm` (optional for small 1-plan tasks; required for Epic/MVP) and approved by the user before writing plans.
+> Status: DRAFT. Produced by `d3n-brainstorm` (optional for small 1-plan tasks; required for Epic/MVP) and approved by the user before writing plans.
 
 ## Context
 

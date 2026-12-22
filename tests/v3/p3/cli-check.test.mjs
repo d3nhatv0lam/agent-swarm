@@ -608,3 +608,37 @@ describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec
     assert.match(combined, /\bt-offender\b/, `expected offending task id in human output, got:\n${combined}`);
   });
 });
+
+test("plan check and start agree on the spec id, from the folder name or from spec.json", (t) => {
+  const { repoRoot, planDir } = makeTempRepo(t);
+  const long = `2026-12-22-${"a".repeat(53)}`; // 64 characters
+  const spec = (id) => JSON.stringify({ schema: "d3n-swarm/spec@1", id, title: "Demo", plans: [{ id: "01-demo" }] });
+  const cases = [
+    ["2026-12-22-demo", null, true],
+    [long, null, true],
+    [`${long}a`, null, false],
+    ["demo", null, false],
+    ["2026-12-22-Demo", null, false],
+    ["demo", spec("2026-12-22-demo"), true],
+    ["2026-12-22-demo", spec("demo"), false],
+    ["2026-12-22-demo", spec(`${long}a`), false],
+    ["2026-12-22-demo", "{", false],
+    ["2026-12-22-demo", "null", false]
+  ];
+  cases.forEach(([folder, specJson, ok], i) => {
+    const specDir = path.join(repoRoot, "docs", `case-${i}`, folder);
+    fs.cpSync(planDir, path.join(specDir, "plans", "01-demo"), { recursive: true });
+    if (specJson !== null) fs.writeFileSync(path.join(specDir, "spec.json"), specJson, "utf8");
+    gitRun(repoRoot, ["add", "-A"]);
+    gitRun(repoRoot, ["commit", "-q", "-m", `case ${i}`]);
+    const label = `${folder} ${specJson}`;
+    const plan = path.join(specDir, "plans", "01-demo");
+    const chk = runSwarmCli(["plan", "check", plan, "--json"], { cwd: repoRoot });
+    assert.equal(chk.status, ok ? 0 : 2, `plan check ${label}: ${chk.stdout}`);
+    const start = runSwarmCli(["start", plan, "--as", "claude", "--json"], { cwd: repoRoot });
+    assert.equal(start.status, ok ? 0 : 2, `start ${label}: ${start.stdout}`);
+    if (!ok) assert.equal(start.json?.code, "E_PLAN_INVALID", label);
+    if (specJson?.includes("aaa")) assert.equal(runSwarmCli(["spec", "check", specDir, "--json"], { cwd: repoRoot }).status, 2, label);
+    fs.rmSync(path.join(repoRoot, ".swarm", "current"), { recursive: true, force: true });
+  });
+});

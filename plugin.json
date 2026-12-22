@@ -5,7 +5,7 @@
   "description": "Multi-harness agent swarm (Antigravity, Claude Code, Codex CLI, Generic) with CLI-managed JSON state, lane isolation, green verification, independent reviews, and thin PreToolUse safety gates.",
   "suggestedPrompts": [
     "/agent-swarm docs/specs/",
-    "/plan-intake Create a READY v3 plan with lanes and a Test Matrix",
-    "/brainstorm Design a new feature with ADRs and edge-case review"
+    "/d3n-plan-intake Create a READY v3 plan with lanes and a Test Matrix",
+    "/d3n-brainstorm Design a new feature with ADRs and edge-case review"
   ]
 }

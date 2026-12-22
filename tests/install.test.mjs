@@ -111,7 +111,7 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
   assert.equal(BUNDLE_SOURCE_ROOT, path.resolve(repoRoot));
   assert.deepEqual(LOCAL_HARNESSES, ["agy", "claude", "codex", "generic"]);
   assert.deepEqual(GLOBAL_HARNESSES, ["agy", "claude", "codex"]);
-  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, LOOSE_SKILL_NAMES]) {
     assert.equal(Object.isFrozen(c), true);
   }
@@ -214,9 +214,9 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + cleanLo
   assert.doesNotMatch(codeMd, /^model:/m);
   assert.doesNotMatch(codeToml, /^model(?:_reasoning_effort)? =/m);
 
-  assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "agent-swarm")), false);
+  assert.match(fs.readFileSync(path.join(projDir, ".agents", "skills", "agent-swarm", "SKILL.md"), "utf8"), /^# Agent Swarm/m, "loose copy must be replaced");
   assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "custom-user", "SKILL.md")), true);
-  assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "plan-intake", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "d3n-plan-intake", "SKILL.md")), true);
   assert.match(fs.readFileSync(path.join(projDir, ".gitignore"), "utf8"), /^\.swarm\/$/m);
   assert.equal(fs.existsSync(path.join(emptyHome, ".gemini")), false);
 
@@ -381,12 +381,12 @@ test("TC-03: Global (-g) Antigravity vs Vendor-Neutral Global (-g --harness clau
   const codexCmd = codexHooks.hooks.PreToolUse[0].hooks[0].command;
   assert.ok(codexCmd.includes(`${destPosix}/scripts/hook-codex.mjs`), `expected absolute hook path in: ${codexCmd}`);
 
-  const codexSkill = fs.readFileSync(path.join(neutralHome, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8");
+  const codexSkill = fs.readFileSync(path.join(neutralHome, ".agents", "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   assert.ok(codexSkill.includes(`${destPosix}/spec/PLAN.template.md`), "global codex skill must use absolute POSIX template path");
   assert.ok(codexSkill.includes(`${destPosix}/scripts/swarm.mjs`), "global codex skill must use absolute POSIX swarm.mjs path");
   assert.doesNotMatch(codexSkill, /(?<![/\w.-])\.agents\/plugins\/agent-swarm\//);
 
-  const claudeSkill = fs.readFileSync(path.join(neutralHome, ".claude", "skills", "plan-intake", "SKILL.md"), "utf8");
+  const claudeSkill = fs.readFileSync(path.join(neutralHome, ".claude", "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   assert.ok(claudeSkill.includes(`${destPosix}/spec/PLAN.template.md`));
   assert.ok(claudeSkill.includes(`${destPosix}/scripts/swarm.mjs`));
 
@@ -493,7 +493,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
 
   const skillsRoot = path.join(projDir, ".agents", "skills");
   writeTree(projDir, {
-    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: Stale agent-swarm skill\n---\nstale loose skill\n",
+    ".agents/skills/d3n-plan-intake/SKILL.md": "---\nname: d3n-plan-intake\ndescription: Stale agent-swarm skill\n---\nstale loose skill\n",
     ".agents/skills/custom-user/SKILL.md": "---\nname: custom-user\n---\nuser sibling skill\n"
   });
   const linkedAgentSwarm = path.join(skillsRoot, "agent-swarm");
@@ -507,9 +507,9 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
   // dryRun does not remove loose skills
   cleanLooseSkills(projDir, { dryRun: true });
   assert.equal(fs.existsSync(linkedAgentSwarm), true);
-  assert.equal(fs.readFileSync(path.join(skillsRoot, "plan-intake", "SKILL.md"), "utf8").includes("stale loose skill"), true);
+  assert.equal(fs.readFileSync(path.join(skillsRoot, "d3n-plan-intake", "SKILL.md"), "utf8").includes("stale loose skill"), true);
 
-  // Run install with --harness codex --clean-loose-skills -> cleans before exportAdapters so plan-intake is freshly written
+  // Run install with --harness codex --clean-loose-skills -> cleans before exportAdapters so d3n-plan-intake is freshly written
   const res = await captureInstallCli(
     ["--local", "--harness", "codex", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", projDir, "--json"],
     { homeDir: emptyHome }
@@ -518,14 +518,16 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
   const json = JSON.parse(res.stdout);
   assert.equal(json.ok, true);
   assert.equal(json.cleanedLooseSkills.length, 2);
-  assert.equal(fs.existsSync(linkedAgentSwarm), false, "agent-swarm loose skill/link must be removed");
+  assert.equal(fs.lstatSync(linkedAgentSwarm).isSymbolicLink(), false, "agent-swarm loose link must be removed");
+  assert.match(fs.readFileSync(path.join(linkedAgentSwarm, "SKILL.md"), "utf8"), /^# Agent Swarm/m, "a fresh copy must replace it");
+  assert.deepEqual(fs.readdirSync(externalTarget), ["keep.txt"], "nothing may be written through the old link");
   assert.equal(fs.readFileSync(path.join(externalTarget, "keep.txt"), "utf8"), "external-precious-data");
   assert.equal(
     fs.readFileSync(path.join(skillsRoot, "custom-user", "SKILL.md"), "utf8"),
     "---\nname: custom-user\n---\nuser sibling skill\n"
   );
 
-  const freshPlanIntake = fs.readFileSync(path.join(skillsRoot, "plan-intake", "SKILL.md"), "utf8");
+  const freshPlanIntake = fs.readFileSync(path.join(skillsRoot, "d3n-plan-intake", "SKILL.md"), "utf8");
   assert.doesNotMatch(freshPlanIntake, /stale loose skill/);
   assert.ok(freshPlanIntake.includes(".agents/plugins/agent-swarm/spec/PLAN.template.md"));
   assert.ok(freshPlanIntake.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs"));
@@ -610,11 +612,11 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     assert.equal(fs.existsSync(path.join(dotSkillsProj, ".agents", "plugins")), false);
   }
 
-  // Global -g --harness codex --clean-loose-skills cleans <homeDir>/.agents/skills/agent-swarm and refreshes plan-intake
+  // Global -g --harness codex --clean-loose-skills refreshes agent-swarm and d3n-plan-intake under <homeDir>/.agents/skills
   const globalHome = realTempDir(t, "swarm-tc06-ghome-");
   writeTree(globalHome, {
     ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\ndescription: Stale agent-swarm skill\n---\nloose global",
-    ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: Stale agent-swarm skill\n---\nstale global",
+    ".agents/skills/d3n-plan-intake/SKILL.md": "---\nname: d3n-plan-intake\ndescription: Stale agent-swarm skill\n---\nstale global",
     ".agents/skills/user-global/SKILL.md": "keep global"
   });
   const gRes = await captureInstallCli(
@@ -622,10 +624,10 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     { homeDir: globalHome }
   );
   assert.equal(gRes.status, 0, gRes.stderr);
-  assert.equal(fs.existsSync(path.join(globalHome, ".agents", "skills", "agent-swarm")), false);
+  assert.match(fs.readFileSync(path.join(globalHome, ".agents", "skills", "agent-swarm", "SKILL.md"), "utf8"), /^# Agent Swarm/m);
   assert.equal(fs.readFileSync(path.join(globalHome, ".agents", "skills", "user-global", "SKILL.md"), "utf8"), "keep global");
   const globalDestPosix = toPosix(path.join(globalHome, ".agents", "plugins", "agent-swarm"));
-  assert.ok(fs.readFileSync(path.join(globalHome, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8").includes(globalDestPosix));
+  assert.ok(fs.readFileSync(path.join(globalHome, ".agents", "skills", "d3n-plan-intake", "SKILL.md"), "utf8").includes(globalDestPosix));
 });
 
 test("TC-07: .gitignore idempotency, CRLF/LF preservation, --no-gitignore, --dry-run, and escaping-symlink refusal", async (t) => {
@@ -841,7 +843,7 @@ test("TC-08: parseHarnessList, CLI flag validation (exit 1), --help (exit 0), an
   assert.deepEqual(fs.readdirSync(untouchedProj), []);
 });
 
-test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.md upgrade bridge invariants", () => {
+test("TC-10a: package.json metadata and skills/{agent-swarm,d3n-plan-intake}/SKILL.md upgrade bridge invariants", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
   assert.equal(pkg.name, "@d3nhatv0lam/agent-swarm");
   assert.equal(pkg.bin?.["agent-swarm"], "./scripts/install.mjs");
@@ -854,34 +856,34 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,plan-intake}/SKILL.m
   const repoUrl = typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url;
   assert.equal(repoUrl, "https://github.com/d3nhatv0lam/agent-swarm.git");
 
-  for (const rel of ["skills/agent-swarm/SKILL.md", "skills/plan-intake/SKILL.md"]) {
+  for (const rel of ["skills/agent-swarm/SKILL.md", "skills/d3n-plan-intake/SKILL.md"]) {
     const raw = fs.readFileSync(path.join(repoRoot, rel), "utf8");
     assert.match(raw, /npx @d3nhatv0lam\/agent-swarm/, `${rel} must document npx @d3nhatv0lam/agent-swarm`);
     assert.match(raw, /--harness <current-harness> --clean-loose-skills -y/, `${rel} must document loose-skill upgrade flags`);
     assert.doesNotMatch(raw, BANNED_MODEL_NAMES, `${rel} must contain zero banned model names`);
   }
 
-  // Snapshot invariant: skills/plan-intake/SKILL.md must not add <bundle> literals outside node <bundle>/scripts/swarm.mjs, <bundle>/spec/, and <bundle>/skills/
-  const intakeRaw = fs.readFileSync(path.join(repoRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
+  // Snapshot invariant: skills/d3n-plan-intake/SKILL.md must not add <bundle> literals outside node <bundle>/scripts/swarm.mjs, <bundle>/spec/, and <bundle>/skills/
+  const intakeRaw = fs.readFileSync(path.join(repoRoot, "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   const stripped = intakeRaw
     .replace(/node <bundle>\/scripts\/swarm\.mjs/g, "")
     .replace(/<bundle>\/spec\//g, "")
     .replace(/<bundle>\/skills\//g, "");
-  assert.doesNotMatch(stripped, /<bundle>/, "plan-intake SKILL.md must not introduce new <bundle> literals");
+  assert.doesNotMatch(stripped, /<bundle>/, "d3n-plan-intake SKILL.md must not introduce new <bundle> literals");
 });
 
-test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escaping .claude/skills/brainstorm symlink, and --clean-loose-skills removes all 5 while preserving unrelated siblings", async (t) => {
-  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+test("TC-09 (v2.2): LOOSE_SKILL_NAMES has current and retired names, local install rejects escaping .claude/skills/d3n-brainstorm symlink, and --clean-loose-skills removes all of ours while preserving unrelated siblings", async (t) => {
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   assert.equal(Object.isFrozen(LOOSE_SKILL_NAMES), true);
 
   const srcRepo = makeSourceRepo(t);
   const emptyHome = realTempDir(t, "swarm-tc09v22-home-");
 
-  // 1) Local install rejects symlinked .claude/skills/brainstorm escaping the project root
+  // 1) Local install rejects symlinked .claude/skills/d3n-brainstorm escaping the project root
   const outsideDir = realTempDir(t, "swarm-tc09v22-outside-");
   writeTree(outsideDir, { "sentinel.txt": "untouched-outside" });
   const escProj = realTempDir(t, "swarm-tc09v22-esc-");
-  const escLink = path.join(escProj, ".claude", "skills", "brainstorm");
+  const escLink = path.join(escProj, ".claude", "skills", "d3n-brainstorm");
   if (tryCreateDirJunction(outsideDir, escLink)) {
     let rejected = false;
     let rejectMsg = "";
@@ -901,7 +903,7 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
       rejected = true;
       rejectMsg = String(err?.message ?? err);
     }
-    assert.equal(rejected, true, "installBundle must reject escaping .claude/skills/brainstorm symlink");
+    assert.equal(rejected, true, "installBundle must reject escaping .claude/skills/d3n-brainstorm symlink");
     assert.match(rejectMsg, /escapes|outside|symlink/i, `unexpected rejection message: ${rejectMsg}`);
     assert.equal(fs.existsSync(path.join(escProj, ".agents", "plugins")), false, "bundle must not be promoted on escaping skill symlink");
     assert.equal(fs.existsSync(path.join(outsideDir, "SKILL.md")), false, "must not write SKILL.md outside project root");
@@ -911,7 +913,7 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
       ["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", escProj, "--json"],
       { homeDir: emptyHome }
     );
-    assert.equal(cliRes.status, 2, `CLI should exit 2 on escaping brainstorm symlink: ${cliRes.stdout} ${cliRes.stderr}`);
+    assert.equal(cliRes.status, 2, `CLI should exit 2 on escaping d3n-brainstorm symlink: ${cliRes.stdout} ${cliRes.stderr}`);
     const cliJson = JSON.parse(cliRes.stdout);
     assert.equal(cliJson.ok, false);
     assert.match(String(cliJson.error ?? ""), /escapes|outside|symlink/i, `unexpected CLI rejection message: ${cliJson.error}`);
@@ -919,14 +921,15 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
     t.skip("symlinks unavailable");
   }
 
-  // 2) --clean-loose-skills removes stale loose copies of all 5 skills while preserving an unrelated sibling
+  // 2) --clean-loose-skills removes stale loose copies, current and retired names, while preserving an unrelated sibling
   const cleanProj = realTempDir(t, "swarm-tc09v22-clean-");
   writeTree(cleanProj, {
     ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/d3n-plan-intake/SKILL.md": "---\nname: d3n-plan-intake\ndescription: Stale agent-swarm skill\n---\nstale\n",
     ".agents/skills/plan-intake/SKILL.md": "---\nname: plan-intake\ndescription: Stale agent-swarm skill\n---\nstale\n",
-    ".agents/skills/brainstorm/SKILL.md": "---\nname: brainstorm\ndescription: Stale agent-swarm skill\n---\nstale\n",
-    ".agents/skills/nfr-audit/SKILL.md": "---\nname: nfr-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
-    ".agents/skills/ui-audit/SKILL.md": "---\nname: ui-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/d3n-brainstorm/SKILL.md": "---\nname: d3n-brainstorm\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/d3n-nfr-audit/SKILL.md": "---\nname: d3n-nfr-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
+    ".agents/skills/d3n-ui-audit/SKILL.md": "---\nname: d3n-ui-audit\ndescription: Stale agent-swarm skill\n---\nstale\n",
     ".agents/skills/custom-helper/SKILL.md": "---\nname: custom-helper\n---\nkeep sibling\n"
   });
 
@@ -937,7 +940,7 @@ test("TC-09 (v2.2): LOOSE_SKILL_NAMES has 5 entries, local install rejects escap
   assert.equal(cleanRes.status, 0, cleanRes.stderr);
   const cleanJson = JSON.parse(cleanRes.stdout);
   assert.equal(cleanJson.ok, true);
-  assert.equal(cleanJson.cleanedLooseSkills.length, 5);
+  assert.equal(cleanJson.cleanedLooseSkills.length, 6);
   for (const name of LOOSE_SKILL_NAMES) {
     assert.equal(
       fs.existsSync(path.join(cleanProj, ".agents", "skills", name)),
@@ -1202,8 +1205,8 @@ test("TC-12: Smart CLI PATH detection, Windows %APPDATA%\\npm default, Local-fro
 test("install with --clean-loose-skills keeps a user's same-named skill through cleanup and export, and prints a warning", async (t) => {
   const srcRepo = makeSourceRepo(t);
   const projDir = realTempDir(t, "swarm-foreign-skill-");
-  const mine = "---\nname: brainstorm\ndescription: My own notes\n---\nmine\n";
-  writeTree(projDir, { ".agents/skills/brainstorm/SKILL.md": mine, ".claude/skills/brainstorm/SKILL.md": mine });
+  const mine = "---\nname: d3n-brainstorm\ndescription: My own notes\n---\nmine\n";
+  writeTree(projDir, { ".agents/skills/d3n-brainstorm/SKILL.md": mine, ".claude/skills/d3n-brainstorm/SKILL.md": mine });
 
   const res = await captureInstallCli(
     ["--local", "--harness", "claude,codex", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", projDir],
@@ -1211,9 +1214,9 @@ test("install with --clean-loose-skills keeps a user's same-named skill through 
   );
   assert.equal(res.status, 0, res.stderr);
   for (const root of [".agents", ".claude"]) {
-    const rel = `${root}/skills/brainstorm/SKILL.md`;
+    const rel = `${root}/skills/d3n-brainstorm/SKILL.md`;
     assert.equal(fs.readFileSync(path.join(projDir, rel), "utf8"), mine, `${rel} must be kept`);
     assert.ok(`${res.stdout}${res.stderr}`.includes(`/${rel}" (not an agent-swarm file)`), `missing warning for ${rel}`);
-    assert.equal(fs.existsSync(path.join(projDir, root, "skills", "plan-intake", "SKILL.md")), true);
+    assert.equal(fs.existsSync(path.join(projDir, root, "skills", "d3n-plan-intake", "SKILL.md")), true);
   }
 });
