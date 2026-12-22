@@ -109,7 +109,7 @@ function completeAndCommitPlanInWorktree(wtPath, planRelDir, fileRel, fileConten
   assert.equal(rev.status, 0, rev.stderr || rev.stdout);
   fs.writeFileSync(
     path.join(wtPath, ".swarm", "current", "reviews", "spec.md"),
-    "Verdict: PASS\nEvidence: tests pass and lane is clean.\n",
+    "Verdict: PASS\nEvidence:\n- tests pass and lane is clean.\n",
     "utf8"
   );
 

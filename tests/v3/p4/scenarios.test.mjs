@@ -49,7 +49,7 @@ describe("P4 / v3.1 end-to-end failure-recovery scenarios", () => {
         runSwarmCli(["review", "start", kind, "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot }).status,
         0
       );
-      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
     }
     fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- ok\nLessons: none - clean run\n", "utf8");
 
@@ -80,7 +80,7 @@ describe("P4 / v3.1 end-to-end failure-recovery scenarios", () => {
 
     for (const kind of ["spec", "quality"]) {
       assert.equal(runSwarmCli(["review", "start", kind, "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
-      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
     }
     fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- fail\nLessons: none - test\n", "utf8");
 
@@ -118,7 +118,7 @@ describe("P4 / v3.1 end-to-end failure-recovery scenarios", () => {
 
     for (const kind of ["spec", "quality"]) {
       assert.equal(runSwarmCli(["review", "start", kind, "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
-      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+      fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
     }
     fs.writeFileSync(path.join(planDir, "handover.md"), "## Pitfalls & Lessons\n- edit\nLessons: none - test\n", "utf8");
 

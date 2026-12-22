@@ -273,6 +273,14 @@
             "model": {
               "type": "string"
             },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                null
+              ]
+            },
             "startedAt": {
               "type": "string",
               "format": "date-time"

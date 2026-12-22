@@ -537,7 +537,7 @@ export function seedClosable(repoRoot, token, opts = {}) {
       0,
       `seedClosable review start ${kind} failed: ${revRes.stdout} ${revRes.stderr}`
     );
-    fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\n", "utf8");
+    fs.writeFileSync(path.join(paths.currentDir, "reviews", `${kind}.md`), "Verdict: PASS\nEvidence:\n- src/app.js:1\n", "utf8");
   }
 
   fs.writeFileSync(

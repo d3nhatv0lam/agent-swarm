@@ -29,7 +29,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 ## 3. Reviews, Handover & Close
 1. After **all** tasks are `done` (`review start` enforces `E_TASKS_OPEN`), run required reviews (`spec` first, then `quality` after `spec = PASS`; `security` and `ui` when required):
    - Bind the diff fingerprint: `d3n-swarm review start <kind> --model <m> --token <t>` (distinct model from builders when available in harness pool).
-   - Dispatch the matching reviewer to write `.swarm/current/reviews/<kind>.md`.
+   - Dispatch the matching reviewer with the model and effort in the returned `dispatch` payload, to write `.swarm/current/reviews/<kind>.md`. `close` refuses a `PASS` without a real `Evidence:` bullet.
    - On `FAIL` or `INCONCLUSIVE`: run `d3n-swarm task reopen <id> --reason "<finding>" --token <t>`, re-dispatch the owning worker to fix the root cause, mark `task done`, re-run `d3n-swarm verify --token <t>`, and re-run affected reviews.
 2. Write `<planDir>/handover.md` (including a non-empty `## Pitfalls & Lessons` section) and distil reusable rules into `docs/LESSONS.md` (or record `Lessons: none — <reason>`).
 3. Close the run: `d3n-swarm close --token <t>` (archives `.swarm/current/` into `.swarm/archive/`).
