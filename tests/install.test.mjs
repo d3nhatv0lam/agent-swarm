@@ -1198,3 +1198,22 @@ test("TC-12: Smart CLI PATH detection, Windows %APPDATA%\\npm default, Local-fro
   assert.equal(cliUpdateJson.target, "local");
   assert.deepEqual(cliUpdateJson.harnesses, ["claude", "codex"]);
 });
+
+test("install with --clean-loose-skills keeps a user's same-named skill through cleanup and export, and prints a warning", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const projDir = realTempDir(t, "swarm-foreign-skill-");
+  const mine = "---\nname: brainstorm\ndescription: My own notes\n---\nmine\n";
+  writeTree(projDir, { ".agents/skills/brainstorm/SKILL.md": mine, ".claude/skills/brainstorm/SKILL.md": mine });
+
+  const res = await captureInstallCli(
+    ["--local", "--harness", "claude,codex", "--clean-loose-skills", "-y", "--source", srcRepo, "--project", projDir],
+    { homeDir: realTempDir(t, "swarm-foreign-home-") }
+  );
+  assert.equal(res.status, 0, res.stderr);
+  for (const root of [".agents", ".claude"]) {
+    const rel = `${root}/skills/brainstorm/SKILL.md`;
+    assert.equal(fs.readFileSync(path.join(projDir, rel), "utf8"), mine, `${rel} must be kept`);
+    assert.ok(`${res.stdout}${res.stderr}`.includes(`/${rel}" (not an agent-swarm file)`), `missing warning for ${rel}`);
+    assert.equal(fs.existsSync(path.join(projDir, root, "skills", "plan-intake", "SKILL.md")), true);
+  }
+});

@@ -175,6 +175,53 @@ export function renderGenericAgentsBlock(
   ].join("\n");
 }
 
+/** True when SKILL.md text is one of our skills, from any release, and not a user's skill with the same name. */
+export function isAgentSwarmSkill(skillName, raw) {
+  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/);
+  if (!fmMatch) return false;
+  const [, fmText, body = ""] = fmMatch;
+  let fmName = null;
+  let fmDesc = "";
+  let inDesc = false;
+  for (const line of fmText.split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*?)\s*$/);
+    if (kv) {
+      inDesc = false;
+      const [, key, val] = kv;
+      if (key === "name" && fmName === null) {
+        fmName = val.replace(/^(['"])(.*)\1$/, "$2").trim();
+      } else if (key === "description") {
+        fmDesc = val;
+        inDesc = true;
+      }
+    } else if (inDesc && /^\s+/.test(line)) {
+      fmDesc += ` ${line.trim()}`;
+    } else {
+      inDesc = false;
+    }
+  }
+  if (fmName !== skillName) return false;
+  return (
+    fmDesc.includes("agent-swarm") ||
+    body.includes("npx github:d3nhatv0lam/agent-swarm") ||
+    body.includes("npx @d3nhatv0lam/agent-swarm")
+  );
+}
+
+// Every agent we ever exported mentions the .swarm/ run folder.
+const isAgentSwarmAgent = (raw) => raw.includes(".swarm/");
+
+function writeUnlessForeign(destFile, content, isOurs, warn) {
+  const existing = fs.existsSync(destFile) ? fs.readFileSync(destFile, "utf8") : "";
+  if (existing.trim() !== "" && !isOurs(existing)) {
+    warn(`[agent-swarm] Warning: kept your existing "${toPosix(destFile)}" (not an agent-swarm file); rename it and reinstall to get the agent-swarm version.`);
+    return false;
+  }
+  fs.mkdirSync(path.dirname(destFile), { recursive: true });
+  fs.writeFileSync(destFile, content, "utf8");
+  return true;
+}
+
 function exportSkills(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute = false, flat = false } = {}) {
   const skillsOut = path.join(outDir, ...relSkillsDir.split("/"));
   let skillFile = null;
@@ -186,12 +233,8 @@ function exportSkills(outDir, bundleRoot, relSkillsDir, warn, { preferAbsolute =
       continue;
     }
     const destFile = flat ? path.join(skillsOut, `${name}.md`) : path.join(skillsOut, name, "SKILL.md");
-    fs.mkdirSync(path.dirname(destFile), { recursive: true });
-    fs.writeFileSync(
-      destFile,
-      renderSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute }),
-      "utf8"
-    );
+    const content = renderSkill(fs.readFileSync(skillSrc, "utf8"), outDir, bundleRoot, { preferAbsolute });
+    if (!writeUnlessForeign(destFile, content, (raw) => isAgentSwarmSkill(name, raw), warn)) continue;
     skillFiles.push(destFile);
     if (name === "plan-intake") {
       skillFile = destFile;
@@ -228,7 +271,7 @@ export function exportAdapters({
         { preferAbsolute }
       ).replace(/\n$/, "");
       const lines = ["---", `name: ${agent.name}`, `description: ${JSON.stringify(agent.description)}`, `tools: ${mappedTools.join(", ")}`, "---", "", body, ""];
-      fs.writeFileSync(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), "utf8");
+      writeUnlessForeign(path.join(agentsOut, `${agent.name}.md`), lines.join("\n"), isAgentSwarmAgent, warn);
     }
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".claude/skills", warn, { preferAbsolute });
     const settingsPath = path.join(outDir, ".claude", "settings.json");
@@ -259,7 +302,7 @@ export function exportAdapters({
         `developer_instructions = ${formatTomlMultiline(body)}`,
         ""
       ];
-      fs.writeFileSync(path.join(destDir, `${safeName}.toml`), lines.join("\n"), "utf8");
+      writeUnlessForeign(path.join(destDir, `${safeName}.toml`), lines.join("\n"), isAgentSwarmAgent, warn);
     }
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".agents/skills", warn, { preferAbsolute });
     const hooksPath = path.join(outDir, ".codex", "hooks.json");

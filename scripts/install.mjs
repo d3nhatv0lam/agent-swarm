@@ -17,7 +17,7 @@ import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 import { writeShim } from "./lib/shim.mjs";
 import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
-import { EXPORTED_SKILLS, exportAdapters } from "./sync-adapters.mjs";
+import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill } from "./sync-adapters.mjs";
 
 export const BUNDLE_SOURCE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const LOCAL_HARNESSES = Object.freeze(["agy", "claude", "codex", "generic"]);
@@ -357,35 +357,7 @@ function isAgentSwarmLooseSkillDir(skillName, skillMdPath) {
   } catch {
     return false;
   }
-  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/);
-  if (!fmMatch) return false;
-  const [, fmText, body = ""] = fmMatch;
-  let fmName = null;
-  let fmDesc = "";
-  let inDesc = false;
-  for (const line of fmText.split(/\r?\n/)) {
-    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*?)\s*$/);
-    if (kv) {
-      inDesc = false;
-      const [, key, val] = kv;
-      if (key === "name" && fmName === null) {
-        fmName = val.replace(/^(['"])(.*)\1$/, "$2").trim();
-      } else if (key === "description") {
-        fmDesc = val;
-        inDesc = true;
-      }
-    } else if (inDesc && /^\s+/.test(line)) {
-      fmDesc += ` ${line.trim()}`;
-    } else {
-      inDesc = false;
-    }
-  }
-  if (fmName !== skillName) return false;
-  return (
-    fmDesc.includes("agent-swarm") ||
-    body.includes("npx github:d3nhatv0lam/agent-swarm") ||
-    body.includes("npx @d3nhatv0lam/agent-swarm")
-  );
+  return isAgentSwarmSkill(skillName, raw);
 }
 
 export function cleanLooseSkills(scopeRoot, { dryRun = false, stderr = process.stderr } = {}) {
