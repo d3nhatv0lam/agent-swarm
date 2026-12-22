@@ -82,6 +82,12 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
   - **Codex and headless sessions cannot ask:** keep denying, and have the agent print the change for the user to apply.
   - **To check:** whether `ask` still shows a prompt when the user runs the harness with automatic approval. If not, a change to `publish` or the allowed lists could pass unseen. Validate the file against `config.schema.json` after the edit.
 
+- **Give `ui-agent` browser tools on Claude Code** *(2026-12-22, deferred from plan `03-test-audit`)*
+  - **Problem:** the exported Claude `ui-agent` gets only `Read, Glob, Grep, Write, Bash, Agent`, and Claude Code has no `browser` subagent. A required `ui` review can therefore end INCONCLUSIVE, which blocks `close`.
+  - **Decided for now:** keep INCONCLUSIVE and let the human decide. A UI that nobody has seen must not pass.
+  - **Idea:** let the export add browser tools to `ui-agent`. Tool names depend on which browser integration the user has installed, so they may need to come from `.swarm/config.json`.
+  - **To check:** test in a live Claude session that the subagent can call the tools, and that they cannot write to the repo, because the hook matches only shell and file-edit tools.
+
 ## Installer
 
 - **Leftovers from the PR #18 review** *(2026-12-22, low severity)*
