@@ -800,3 +800,48 @@ test("AC-5: renderGenericAgentsBlock with empty agents roster lists no role name
     );
   }
 });
+
+test("export keeps a user's same-named skills and agents, warns once per file, and still updates our own", (t) => {
+  const mine = "---\nname: brainstorm\ndescription: My own notes\n---\nmine\n";
+  const cases = [
+    { target: "claude", skill: (n) => `.claude/skills/${n}/SKILL.md`, agent: ".claude/agents/test-agent.md", ourAgent: ".claude/agents/code-agent.md" },
+    { target: "codex", skill: (n) => `.agents/skills/${n}/SKILL.md`, agent: ".codex/agents/test_agent.toml", ourAgent: ".codex/agents/code_agent.toml" },
+    { target: "generic", skill: (n) => `.agent-swarm/${n}.md` }
+  ];
+  for (const { target, skill, agent, ourAgent } of cases) {
+    const fresh = tempOut(t);
+    exportAdapters({ target, outDir: fresh, bundleRoot, preferAbsolute: true });
+
+    const outDir = tempOut(t);
+    const put = (rel, text) => {
+      fs.mkdirSync(path.dirname(path.join(outDir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(outDir, rel), text, "utf8");
+    };
+    const get = (rel, dir = outDir) => fs.readFileSync(path.join(dir, rel), "utf8");
+    put(skill("brainstorm"), mine);
+    put(skill("nfr-audit"), "---\r\nname: nfr-audit\r\ndescription: Old agent-swarm skill\r\n---\r\nstale\r\n");
+    put(skill("ui-audit"), "");
+    if (agent) {
+      put(agent, "my own test agent\n");
+      put(ourAgent, "old export that writes .swarm/current/tasks\n");
+    }
+
+    const res = exportAdapters({ target, outDir, bundleRoot, preferAbsolute: true });
+
+    assert.equal(get(skill("brainstorm")), mine, `${target}: user skill must be kept`);
+    for (const name of ["plan-intake", "nfr-audit", "ui-audit"]) {
+      assert.equal(get(skill(name)), get(skill(name), fresh), `${target}: ${name} must be written or updated`);
+    }
+    const kept = [skill("brainstorm")];
+    if (agent) {
+      kept.unshift(agent);
+      assert.equal(get(agent), "my own test agent\n", `${target}: user agent must be kept`);
+      assert.equal(get(ourAgent), get(ourAgent, fresh), `${target}: our old agent must be updated`);
+    } else {
+      assert.ok(!get("AGENTS.md").includes(skill("brainstorm")), "AGENTS.md must not list the user's file as ours");
+    }
+    assert.equal(res.warnings.length, kept.length, res.warnings.join("; "));
+    kept.forEach((rel, i) => assert.ok(res.warnings[i].includes(toPosix(path.join(outDir, rel))), res.warnings[i]));
+    assert.equal(res.skillFiles.length, EXPORTED_SKILLS.length - 1);
+  }
+});
