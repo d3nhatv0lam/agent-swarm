@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
-import { makeTempRepo, runHookClaude, runSwarmCli } from "../helpers.mjs";
+import { budget, makeTempRepo, runHookClaude, runSwarmCli } from "../helpers.mjs";
 
 describe("AC-8: v3 thin-hook Bash latency budget (Linux p95 <= 150 ms, best of 3 rounds)", () => {
   test("AC-8: 50 spawned hook-claude.mjs Bash decisions against an ACTIVE v3 run stay <= 150 ms p95", (t) => {
@@ -46,12 +46,12 @@ describe("AC-8: v3 thin-hook Bash latency budget (Linux p95 <= 150 ms, best of 3
       const p95 = durations[p95Index];
       roundP95s.push(p95);
       if (p95 < bestP95) bestP95 = p95;
-      if (bestP95 <= 150) break;
+      if (bestP95 <= budget(150)) break;
     }
 
     assert.ok(
-      bestP95 <= 150,
-      `hook-claude.mjs Bash p95 latency ${bestP95.toFixed(1)} ms exceeded 150 ms budget (rounds: ${roundP95s.map((v) => `${v.toFixed(1)} ms`).join(", ")})`
+      bestP95 <= budget(150),
+      `hook-claude.mjs Bash p95 latency ${bestP95.toFixed(1)} ms exceeded ${budget(150)} ms budget (rounds: ${roundP95s.map((v) => `${v.toFixed(1)} ms`).join(", ")})`
     );
   });
 });

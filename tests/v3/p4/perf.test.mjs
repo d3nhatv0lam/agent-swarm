@@ -6,6 +6,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { loadModels } from "../../../scripts/lib/models.mjs";
 import {
+  budget,
   REPO_ROOT,
   gitRun,
   makePlanObject,
@@ -183,8 +184,8 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
       return res;
     });
     assert.ok(
-      greenBench.bestMs <= 1500,
-      `green verify overhead best-of-3 took ${greenBench.bestMs.toFixed(1)} ms (> 1500 ms)`
+      greenBench.bestMs <= budget(1500),
+      `green verify overhead best-of-3 took ${greenBench.bestMs.toFixed(1)} ms (> ${budget(1500)} ms)`
     );
 
     // 2. task brief budget <= 300 ms (best of 3)
@@ -195,8 +196,8 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
       return res;
     });
     assert.ok(
-      briefBench.bestMs <= 300,
-      `task brief best-of-3 took ${briefBench.bestMs.toFixed(1)} ms (> 300 ms)`
+      briefBench.bestMs <= budget(300),
+      `task brief best-of-3 took ${briefBench.bestMs.toFixed(1)} ms (> ${budget(300)} ms)`
     );
 
     // 3. non-verify command (builder task start) budget <= 500 ms (best of 3)
@@ -210,8 +211,8 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
       return res;
     });
     assert.ok(
-      startBench.bestMs <= 500,
-      `builder task start best-of-3 took ${startBench.bestMs.toFixed(1)} ms (> 500 ms)`
+      startBench.bestMs <= budget(500),
+      `builder task start best-of-3 took ${startBench.bestMs.toFixed(1)} ms (> ${budget(500)} ms)`
     );
   });
 });

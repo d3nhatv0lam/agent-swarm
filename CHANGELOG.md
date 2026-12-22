@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-22
+
 ### Fixed
 - The installer no longer overwrites your own skills or agents that share a name with ours (for example `brainstorm` or `test-agent`). It keeps your file and prints a warning.
 

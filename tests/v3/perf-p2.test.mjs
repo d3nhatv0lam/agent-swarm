@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { loadModels } from "../../scripts/lib/models.mjs";
-import { REPO_ROOT, makeTestFirstRepo, runHookClaude, runSwarmCli, seedRed } from "./helpers.mjs";
+import { budget, REPO_ROOT, makeTestFirstRepo, runHookClaude, runSwarmCli, seedRed } from "./helpers.mjs";
 
 describe("NFR (Plan 02): v3 hook decision latency budget with role resolution (Linux p95 <= 150 ms)", () => {
   test("50 spawned hook-claude.mjs code-agent Write decisions against an ACTIVE v3 run stay <= 150 ms p95", (t) => {
@@ -53,8 +53,8 @@ describe("NFR (Plan 02): v3 hook decision latency budget with role resolution (L
     const p95Index = Math.ceil(0.95 * samples) - 1;
     const p95 = durations[p95Index];
     assert.ok(
-      p95 <= 150,
-      `hook-claude.mjs code-agent p95 latency ${p95.toFixed(1)} ms exceeded 150 ms budget (p50=${durations[24].toFixed(1)} ms, max=${durations[samples - 1].toFixed(1)} ms)`
+      p95 <= budget(150),
+      `hook-claude.mjs code-agent p95 latency ${p95.toFixed(1)} ms exceeded ${budget(150)} ms budget (p50=${durations[24].toFixed(1)} ms, max=${durations[samples - 1].toFixed(1)} ms)`
     );
   });
 });

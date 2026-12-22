@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
+  budget,
   REPO_ROOT,
   gitRun,
   makePlanObject,
@@ -121,8 +122,8 @@ describe("P3 AC-10 / TC-04, TC-10: scale budget, git spawn cap, INV-01/INV-03 sc
       durations.sort((a, b) => a - b);
       const p95 = durations[p95Index];
       assert.ok(
-        p95 <= 500,
-        `${label} p95 ${p95.toFixed(1)} ms exceeded 500 ms budget (p50=${durations[9].toFixed(1)} ms, max=${durations[samples - 1].toFixed(1)} ms)`
+        p95 <= budget(500),
+        `${label} p95 ${p95.toFixed(1)} ms exceeded ${budget(500)} ms budget (p50=${durations[9].toFixed(1)} ms, max=${durations[samples - 1].toFixed(1)} ms)`
       );
     };
 
