@@ -1,0 +1,6 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-22-npm-release",
+  "title": "Release to npm from GitHub Actions",
+  "plans": [{ "id": "01-release-workflow" }]
+}

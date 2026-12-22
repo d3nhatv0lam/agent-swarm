@@ -1,0 +1,19 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-release-workflow",
+  "title": "Stage npm releases from version tags",
+  "acs": [
+    { "id": "AC-1", "ears": "WHEN a tag matching vX.Y.Z is pushed, THE SYSTEM SHALL start the release workflow, and no other event SHALL start it." },
+    { "id": "AC-2", "ears": "IF the tag differs from the package.json version or its commit is not on main, THEN the workflow SHALL fail before the test and stage jobs." },
+    { "id": "AC-3", "ears": "WHEN the check job passes, the workflow SHALL run the existing CI jobs and stage the package only after they pass." },
+    { "id": "AC-4", "ears": "THE SYSTEM SHALL grant id-token write to the stage job only, use no npm token, install no dependencies in that job and pin release actions to commit SHAs." },
+    { "id": "AC-5", "ears": "THE SYSTEM SHALL check that package.json, package-lock.json, plugin.json, README.md and CHANGELOG.md agree on the version without hard-coding it in the test." },
+    { "id": "AC-6", "ears": "THE SYSTEM SHALL document the version bump, tag, approval and failed-release steps in CONTRIBUTING.md." }
+  ],
+  "tasks": [
+    { "id": "workflow", "role": "code-agent", "globs": [".github/workflows/release.yml", ".github/workflows/ci.yml"], "weight": "normal", "weightReason": "Small, but controls publishing.", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4"] },
+    { "id": "guide", "role": "docs-agent", "globs": ["CONTRIBUTING.md"], "weight": "light", "weightReason": "One short section.", "deps": [], "acs": ["AC-6"] },
+    { "id": "tests", "role": "test-agent", "globs": ["tests/release.test.mjs"], "weight": "normal", "weightReason": "Guards publishing permissions.", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6"] }
+  ],
+  "reviews": ["spec", "quality", "security"]
+}
