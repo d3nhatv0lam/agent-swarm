@@ -9,6 +9,7 @@ import {
   REPO_ROOT,
   makePlanObject,
   makeTempDir,
+  makeTempRepo,
   makeTestFirstRepo,
   runSwarmCli
 } from "./helpers.mjs";
@@ -479,4 +480,65 @@ describe("v3.1.0 Architecture & Runtime Spine", () => {
     assert.deepEqual(resolveArgv(["npm.cmd", "test"], "win32"), ["npm.cmd", "test"]);
     assert.deepEqual(resolveArgv(["node", "--test"], "win32"), ["node", "--test"]);
   });
+});
+
+test("reopening a task and its dependent together can finish, and tampering with the waiting task's files is still refused", (t) => {
+  const plan = makePlanObject({
+    id: "01-demo",
+    tasks: [
+      { id: "code", role: "code-agent", globs: ["src/**"], weight: "normal", deps: [], acs: ["AC-1"] },
+      { id: "tests", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: ["code"], acs: ["AC-1"] }
+    ]
+  });
+  const { repoRoot, planRelDir } = makeTempRepo(t, { plan });
+  const paths = resolveRun(repoRoot);
+  const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
+  assert.equal(started.status, 0, started.stdout);
+  const tok = started.json.token;
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(repoRoot, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, rel), text, "utf8");
+  };
+  const task = (...args) => runSwarmCli(["task", ...args, "--token", tok, "--json"], { cwd: repoRoot });
+  const ok = (...args) => {
+    const res = task(...args);
+    assert.equal(res.status, 0, `${args.join(" ")}: ${res.stdout}`);
+  };
+  const begin = (id) => ok("start", id, "--model", "claude:sonnet");
+  const find = (id) => readRun(paths).run.tasks.find((x) => x.id === id);
+
+  begin("code");
+  write("src/avg.js", "v1\n");
+  ok("done", "code");
+  begin("tests");
+  write("tests/avg.test.mjs", "// v1\n");
+  ok("done", "tests");
+
+  ok("reopen", "tests");
+  ok("reopen", "code");
+  begin("code");
+  write("src/avg.js", "v2\n");
+
+  write("tests/avg.test.mjs", "// tampered\n");
+  const refused = task("done", "code");
+  assert.equal(refused.json?.code, "E_OUT_OF_SCOPE");
+  assert.deepEqual(refused.json.details.paths, [{ path: "tests/avg.test.mjs", reason: "pending-task" }]);
+  write("tests/avg.test.mjs", "// v1\n");
+  write("tests/new.test.mjs", "// not from the earlier attempt\n");
+  assert.equal(task("done", "code").json?.code, "E_OUT_OF_SCOPE");
+  fs.rmSync(path.join(repoRoot, "tests", "new.test.mjs"));
+  ok("done", "code");
+
+  // A retry that failed halfway leaves changed files; reopening its dependency must still work.
+  begin("tests");
+  write("tests/avg.test.mjs", "// half done\n");
+  ok("fail", "tests", "--exit", "quota");
+  ok("reopen", "code");
+  begin("code");
+  ok("done", "code");
+  begin("tests");
+  write("tests/avg.test.mjs", "// v2\n");
+  ok("done", "tests");
+  assert.equal(find("tests").leftover, undefined);
+  assert.deepEqual(Object.keys(find("tests").files), ["tests/avg.test.mjs"]);
 });

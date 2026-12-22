@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** the skills are now `d3n-brainstorm`, `d3n-plan-intake`, `d3n-nfr-audit` and `d3n-ui-audit`, so they no longer clash with other skills. Type `/d3n-brainstorm` instead of `/brainstorm`. Reinstalling removes our copies under the old names, including any edits you made to them, and keeps your own skills.
 
 ### Fixed
+- Reopening a task together with a task that depends on it no longer gets stuck. Before, `task done` refused with `E_OUT_OF_SCOPE` because of the dependent task's old files, while that task waited with `E_DEPS_OPEN`. A failed task's partial files no longer block other tasks either. Files changed while their task waits are still refused.
 - `plan check` now rejects a spec name that `start` would refuse, such as a folder without a date.
 - `spec check` now rejects a spec id longer than 64 characters, as `start` does.
 

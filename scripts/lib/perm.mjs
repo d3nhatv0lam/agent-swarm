@@ -282,6 +282,10 @@ export function attribute(
       continue;
     }
 
+    // Untouched output of an earlier attempt is not a stray; otherwise two reopened tasks wait on each other forever.
+    const left = task.leftover;
+    if (left && Object.hasOwn(left, p) && typeof hashOf === "function" && hashOf(p) === left[p]) continue;
+
     strays.push({ path: p, reason: "pending-task" });
   }
 

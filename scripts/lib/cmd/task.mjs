@@ -190,26 +190,18 @@ export async function done(args = [], ctx = {}) {
     }
 
     const owned = byTask[id] ?? [];
-    const files = {};
-    for (const p of owned) {
-      files[p] = hashFn(p);
-    }
+    const files = Object.fromEntries(owned.map((p) => [p, hashFn(p)]));
 
     const histEntry = {
       at: now().toISOString(),
       event: "done",
       ...(typeof task.model === "string" ? { model: task.model } : {})
     };
-    const nextTasks = run.tasks.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            state: "done",
-            files,
-            history: [...t.history, histEntry]
-          }
-        : t
-    );
+    const nextTasks = run.tasks.map((t) => {
+      if (t.id !== id) return t;
+      const { leftover: _used, ...rest } = t;
+      return { ...rest, state: "done", files, history: [...t.history, histEntry] };
+    });
 
     writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
     return {
@@ -256,6 +248,9 @@ export async function fail(args = [], ctx = {}) {
       state = quotaRetries >= caps.maxQuotaRetries ? "blocked" : "failed";
     }
 
+    const { byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
+    const leftover = Object.fromEntries((byTask[id] ?? []).map((p) => [p, hashFn(p)]));
+
     const histEntry = {
       at: now().toISOString(),
       event: "fail",
@@ -269,6 +264,7 @@ export async function fail(args = [], ctx = {}) {
             state,
             attempts,
             quotaRetries,
+            leftover,
             history: [...t.history, histEntry]
           }
         : t
@@ -330,6 +326,7 @@ export async function reopen(args = [], ctx = {}) {
         ...t,
         state: "pending",
         reopens: nextReopens,
+        leftover: t.files ?? {},
         history: [...t.history, histEntry]
       };
       delete reopened.files;

@@ -22,7 +22,7 @@ Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|
 3. **Tasks & Verify:**
    - `d3n-swarm task start <id> --model <m> --token <t>`
    - `d3n-swarm task brief <id>` (injects `contractNotes` from `## Contracts` and `testFiles` from done `test-agent` tasks)
-   - `d3n-swarm task done <id> --token <t>` / `d3n-swarm task fail <id> ...` / `d3n-swarm task reopen <id> [--reason <text>] --token <t>`
+   - `d3n-swarm task done <id> --token <t>` / `d3n-swarm task fail <id> ...` / `d3n-swarm task reopen <id> [--reason <text>] --token <t>`. A reopened or failed task keeps its files while it waits; other tasks can finish as long as those files stay unchanged.
    - `d3n-swarm verify --token <t>` (records single green evidence object `run.verify`)
 4. **Human Controls (interactive TTY):** `d3n-swarm pause`, `d3n-swarm resume`, `d3n-swarm abort`, `d3n-swarm takeover`, and risky `d3n-swarm plan amend`.
 5. **Reviews (after all tasks are `done`):** `d3n-swarm review start <kind> --model <m> --token <t>` enforces `E_TASKS_OPEN` and binds `planFp` + `contentFp`; the matching reviewer writes `.swarm/current/reviews/<kind>.md` (`Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED`, with `Evidence:` required for `PASS`).
