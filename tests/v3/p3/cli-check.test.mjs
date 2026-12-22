@@ -33,11 +33,23 @@ function writePlan(specDir, id, planObj, { planMd = "# Plan\n" } = {}) {
   return dir;
 }
 
+function withTestTask(planObj) {
+  const testTask = {
+    id: "t-tests",
+    role: "test-agent",
+    globs: ["tests/**"],
+    weight: "normal",
+    deps: [],
+    acs: planObj.acs.map((ac) => ac.id)
+  };
+  return { ...planObj, tasks: [...planObj.tasks, testTask] };
+}
+
 describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec status, start, and R-004 CLI", () => {
   test("AC-1, AC-2, AC-3 / TC-02, TC-08: plan check exits 0/2, warns 11-15 ACs, rejects 16, and separates E_TEST_GLOB_IN_BUILDER", async (t) => {
     // 1. Valid plan (builder src/**) -> exit 0, {ok: true, planId, warnings: []}
     {
-      const { repoRoot, planRelDir } = makeTempRepo(t);
+      const { repoRoot, planRelDir } = makeTempRepo(t, { plan: withTestTask(makePlanObject()) });
       const res = runSwarmCli(["plan", "check", planRelDir, "--json"], { cwd: repoRoot });
       assert.equal(res.status, 0, res.stdout || res.stderr);
       assert.equal(res.json?.ok, true);
@@ -52,7 +64,7 @@ describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec
         ears: `WHEN event ${i + 1} occurs THE SYSTEM SHALL satisfy AC-${i + 1}.`
       }));
       const { repoRoot, planRelDir } = makeTempRepo(t, {
-        plan: makePlanObject({ id: "01-demo", acs })
+        plan: withTestTask(makePlanObject({ id: "01-demo", acs }))
       });
       const res = runSwarmCli(["plan", "check", planRelDir, "--json"], { cwd: repoRoot });
       if (count <= 10) {
@@ -125,6 +137,24 @@ describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec
       assert.equal(chkBadCfg.status, 2);
       assert.equal(chkBadCfg.json?.code, "E_PLAN_INVALID");
     }
+  });
+
+  test("ac-untested: plan check, spec check and start return the same warning and still accept the plan", (t) => {
+    const { repoRoot, specDir, planRelDir } = makeTempRepo(t, { withSpecJson: true });
+    const expected = [{ kind: "ac-untested", acs: ["AC-1"] }];
+
+    const plan = runSwarmCli(["plan", "check", planRelDir, "--json"], { cwd: repoRoot });
+    assert.equal(plan.status, 0, plan.stdout || plan.stderr);
+    assert.deepEqual(plan.json?.warnings, expected);
+
+    const specRel = toPosix(path.relative(repoRoot, specDir));
+    const spec = runSwarmCli(["spec", "check", specRel, "--json"], { cwd: repoRoot });
+    assert.equal(spec.status, 0, spec.stdout || spec.stderr);
+    assert.deepEqual(spec.json?.plans?.find((p) => p.id === "01-demo")?.warnings, expected);
+
+    const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
+    assert.equal(started.status, 0, started.stdout || started.stderr);
+    assert.deepEqual(started.json?.warnings, expected);
   });
 
   test("AC-1 / TC-01, TC-03: spec check validates spec.json, detects group overlap, and skips CLOSED plans", async (t) => {
@@ -354,7 +384,7 @@ describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec
         ears: `WHEN event ${i + 1} THE SYSTEM SHALL satisfy AC-${i + 1}.`
       }));
       const { repoRoot, planRelDir } = makeTempRepo(t, {
-        plan: makePlanObject({ id: "01-demo", acs: acs11 })
+        plan: withTestTask(makePlanObject({ id: "01-demo", acs: acs11 }))
       });
       const res = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(res.status, 0, res.stdout || res.stderr);

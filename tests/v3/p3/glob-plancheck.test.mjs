@@ -54,6 +54,11 @@ function makePlanFixture(dir, planObj, { planMd = "# Plan\n" } = {}) {
   }
 }
 
+function withTestTask(planObj, acs = planObj.acs.map((ac) => ac.id)) {
+  const testTask = { id: "t-tests", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: [], acs };
+  return { ...planObj, tasks: [...planObj.tasks, testTask] };
+}
+
 describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck, specStatus, lessons, attribution", () => {
   test("AC-1, AC-2 / TC-02: globsIntersect exact NFA semantics and symmetry", () => {
     const cases = [
@@ -196,7 +201,7 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
         id: `AC-${i + 1}`,
         ears: `WHEN event ${i + 1} occurs THE SYSTEM SHALL satisfy AC-${i + 1}.`
       }));
-      makePlanFixture(pDir, makePlanObject({ id, acs }));
+      makePlanFixture(pDir, withTestTask(makePlanObject({ id, acs })));
       const res = checkPlan(pDir, opts);
       if (count <= 10) {
         assert.deepEqual(res.errors, []);
@@ -724,5 +729,68 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
       false,
       `expected no test-glob error for over-long glob, got ${JSON.stringify(res.errors)}`
     );
+  });
+
+  test("ac-untested: checkPlan names every AC that no test-agent task lists, in plan order", (t) => {
+    const root = makeTempDir(t, "swarm-p3-untested-");
+    const opts = { schemas: loadSchemas(REPO_ROOT), testGlobs: DEFAULT_TEST_GLOBS, fs };
+    const acList = (...nums) => nums.map((n) => ({ id: `AC-${n}`, ears: `WHEN event ${n} occurs THE SYSTEM SHALL react.` }));
+    const task = (id, role, acs) => ({
+      id,
+      role,
+      globs: [`${role === "test-agent" ? "tests" : "src"}/${id}/**`],
+      weight: "normal",
+      deps: [],
+      acs
+    });
+    const check = (id, overrides) => {
+      const pDir = path.join(root, "2026-12-20-demo", "plans", id);
+      makePlanFixture(pDir, makePlanObject({ id, ...overrides }));
+      return checkPlan(pDir, opts);
+    };
+    const build = task("build", "code-agent", ["AC-1"]);
+
+    const cases = [
+      ["01-partial", acList(1, 2), [build, task("a", "test-agent", ["AC-1"])], [{ kind: "ac-untested", acs: ["AC-2"] }]],
+      // Plan order, not id order
+      ["01-no-tests", acList(3, 1, 2), [build], [{ kind: "ac-untested", acs: ["AC-3", "AC-1", "AC-2"] }]],
+      ["01-split", acList(1, 2), [build, task("a", "test-agent", ["AC-1"]), task("b", "test-agent", ["AC-2"])], []],
+      ["01-docs-only", acList(1, 2), [task("docs", "docs-agent", ["AC-1"])], []],
+      [
+        "01-many",
+        acList(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
+        [build, task("a", "test-agent", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `AC-${n}`))],
+        [
+          { kind: "ac-count", count: 11 },
+          { kind: "ac-untested", acs: ["AC-11"] }
+        ]
+      ]
+    ];
+    for (const [id, acs, tasks, expected] of cases) {
+      const res = check(id, { acs, tasks });
+      assert.deepEqual(res.errors, [], id);
+      assert.deepEqual(res.warnings, expected, id);
+    }
+
+    // Missing acs is valid; malformed acs stays a schema error. Neither counts as coverage, even a bare "AC-1" string.
+    for (const [id, badAcs, errorKinds] of [
+      ["01-acs-missing", undefined, []],
+      ["01-acs-string", "AC-1", ["schema"]],
+      ["01-acs-null", null, ["schema"]]
+    ]) {
+      const res = check(id, { acs: acList(1), tasks: [build, task("a", "test-agent", badAcs)] });
+      assert.deepEqual(res.errors.map((e) => e.kind), errorKinds, id);
+      assert.deepEqual(res.warnings, [{ kind: "ac-untested", acs: ["AC-1"] }], id);
+    }
+  });
+
+  test("ac-untested: the existing v3.0 plans emit no such warning", () => {
+    const plansDir = path.join(REPO_ROOT, "docs", "specs", "2026-12-20-agent-swarm-v3.0", "plans");
+    const ids = fs.readdirSync(plansDir).filter((id) => fs.existsSync(path.join(plansDir, id, "plan.json")));
+    assert.equal(ids.length, 6);
+    for (const id of ids) {
+      const { warnings } = checkPlan(path.join(plansDir, id));
+      assert.deepEqual(warnings.filter((w) => w.kind === "ac-untested"), [], id);
+    }
   });
 });
