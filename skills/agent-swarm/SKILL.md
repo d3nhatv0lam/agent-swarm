@@ -22,6 +22,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
    - `d3n-swarm task brief <id>` (includes `# Task Brief: <id>`, `contractNotes`, and `testFiles`) → pass verbatim as the prompt of a `<role>` subagent (Antigravity `invoke_subagent(TypeName="<role>")`, Claude Code `Agent(subagent_type="<role>")`, Codex the `<role>` agent with `-` written as `_` and `SWARM_TASK=<id>` set) so hooks pin `sessionId -> taskId` for parallel same-role tasks.
    - Finish each task with `d3n-swarm task done <id> --token <t>` (locks `task.files`, unlocks downstream `deps`), or record failures via `d3n-swarm task fail <id> ...`.
 3. Run `d3n-swarm verify --token <t>` once implementation and tests are complete to record fresh green suite evidence.
+   - **Docs sync, before `verify`:** list the changed files and search the docs for what changed. If docs are stale, reopen the task that owns them; if no task owns them, use `d3n-swarm plan amend`. Record `Docs: <updated files>` or `Docs: none — <reason>` in the handover. Editing docs after `verify` makes its evidence stale.
 4. Escalation caps (`config.retries`, defaults `maxAttempts=2`, `maxReopens=2`, `maxReviewStarts=3`, `maxQuotaRetries=6`): when any task or review kind hits `E_ATTEMPTS_EXHAUSTED`, stop and escalate to the human.
 5. Mid-run changes: use `d3n-swarm plan amend` (human TTY required for risky changes). Pause/resume/abort/takeover are human-run commands (`d3n-swarm pause|resume|abort|takeover`).
 

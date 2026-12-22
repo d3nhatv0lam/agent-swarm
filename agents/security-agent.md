@@ -12,7 +12,7 @@ owns:
   - '.swarm/current/reviews/security.md'
 commandAllowlist:
   - '^git\s+(?:status|diff|log|show|grep|ls-files|rev-parse|branch)\b'
-  - '^(?:rg|grep|find|ls|dir|cat|head|tail|wc|pwd)\b'
+  - '^(?:rg|grep|find|ls|dir|cat|read|head|tail|wc|pwd)\b'
   - '^(?:Get-Content|Get-ChildItem|Select-String|Test-Path|Resolve-Path)\b'
   - '^(?:npm|pnpm|yarn)\s+(?:npm\s+)?audit\b'
   - '^dotnet\s+list\b.*--vulnerable\b'

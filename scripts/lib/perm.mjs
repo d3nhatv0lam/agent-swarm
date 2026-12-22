@@ -85,6 +85,8 @@ export function resolveV3Session(ctx, { run, sessions, env = {}, workerRoles } =
   let candidateTaskId = null;
   if (sessionEntry && normalizeRoleName(sessionEntry?.role) === role && typeof sessionEntry?.taskId === "string") {
     candidateTaskId = sessionEntry.taskId;
+  } else if (ctx?.promptTaskId) {
+    candidateTaskId = ctx.promptTaskId;
   } else if (typeof env?.SWARM_TASK === "string" && env.SWARM_TASK.length > 0) {
     candidateTaskId = env.SWARM_TASK.trim();
   }

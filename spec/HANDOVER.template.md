@@ -13,6 +13,8 @@
 
 - <Lane / AC> — `<path:line>` | `<cmd>` -> exit `<code>`
 
+- Docs: <updated files> | none — <reason>
+
 ## Frozen Contracts & Invariants
 
 - <INV-xx / C-xx that must remain intact in subsequent lanes or plans>

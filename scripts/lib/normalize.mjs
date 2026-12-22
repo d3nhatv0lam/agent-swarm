@@ -19,7 +19,7 @@ const str = (v) => (typeof v === "string" && v.length > 0 ? v : null);
 export function normalizeRoleName(raw) {
   const s = str(raw)?.trim();
   if (!s) return null;
-  const cleaned = s.replace(/^@/, "").replace(/^agent-swarm:/i, "").toLowerCase();
+  const cleaned = s.replace(/^@/, "").replace(/^agent-swarm:/i, "").toLowerCase().replaceAll("_", "-"); // Codex agents are exported as code_agent
   return cleaned || null;
 }
 

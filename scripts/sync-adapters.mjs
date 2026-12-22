@@ -300,7 +300,8 @@ export function exportAdapters({
     const { skillsDir, skillFile, skillFiles } = exportSkills(outDir, bundleRoot, ".claude/skills", warn, { preferAbsolute });
     const settingsPath = path.join(outDir, ".claude", "settings.json");
     const current = readJsonOrEmpty(settingsPath, ".claude/settings.json");
-    const claudeHookCmd = hookCommandFor(outDir, "hook-claude.mjs", bundleRoot, { preferAbsolute });
+    // Absolute: hooks run in the session's current directory, and a hook that is not found lets everything through.
+    const claudeHookCmd = hookCommandFor(outDir, "hook-claude.mjs", bundleRoot, { preferAbsolute: true });
     let merged = mergeHookEvent(current, "PreToolUse", "hook-claude.mjs", {
       matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
       hooks: [{ type: "command", command: claudeHookCmd, timeout: 10 }]
@@ -334,7 +335,7 @@ export function exportAdapters({
     const currentHooks = readJsonOrEmpty(hooksPath, ".codex/hooks.json");
     const mergedHooks = mergeHookEvent(currentHooks, "PreToolUse", "hook-codex.mjs", {
       matcher: "Bash|shell|local_shell|exec_command|container\\.exec|apply_patch",
-      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-codex.mjs", bundleRoot, { preferAbsolute }), timeout: 10 }]
+      hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-codex.mjs", bundleRoot, { preferAbsolute: true }), timeout: 10 }]
     });
     fs.writeFileSync(hooksPath, `${JSON.stringify(mergedHooks, null, 2)}\n`, "utf8");
     return {

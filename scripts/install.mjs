@@ -7,6 +7,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,13 +15,13 @@ import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SwarmError } from "./lib/errors.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
-import { writeShim } from "./lib/shim.mjs";
+import { repointShim, writeShim } from "./lib/shim.mjs";
 import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
 import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill, RETIRED_SKILLS } from "./sync-adapters.mjs";
 
 export const BUNDLE_SOURCE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
-export const LOCAL_HARNESSES = Object.freeze(["agy", "claude", "codex", "generic"]);
+export const LOCAL_HARNESSES = Object.freeze(["claude", "codex", "generic"]);
 export const GLOBAL_HARNESSES = Object.freeze(["agy", "claude", "codex"]);
 export const LOOSE_SKILL_NAMES = Object.freeze([...EXPORTED_SKILLS, ...RETIRED_SKILLS]);
 
@@ -37,6 +38,16 @@ const foreignShimFailures = new WeakSet();
 function sameResolvedPath(a, b) {
   return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
+
+/** Outside the project, because `start` refuses a bundle that workers could edit. */
+export function localBundleDir(homeReal, projReal) {
+  const key = process.platform === "win32" ? projReal.toLowerCase() : projReal;
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 12);
+  return path.join(homeReal, ".agent-swarm", `${path.basename(projReal).replace(/[^\w.-]/g, "_")}-${hash}`);
+}
+
+/** Where local installs put the bundle up to 0.1.x. */
+const oldLocalBundleDir = (projReal) => path.join(projReal, ".agents", "plugins", "agent-swarm");
 
 function lstatOrNull(targetPath) {
   try {
@@ -93,6 +104,9 @@ export function parseHarnessList(raw, { target = "local" } = {}) {
     if (token === "generic" && target === "global") {
       throw new Error('Harness "generic" is only supported for local installs (per-repository AGENTS.md); omit -g/--global.');
     }
+    if (token === "agy" && target === "local") {
+      throw new Error('Harness "agy" is only supported for global installs (Antigravity loads plugins from the repository or the global directory, and a run needs the bundle outside the repository); use -g/--global --harness agy.');
+    }
     if (!canonical.includes(token)) {
       throw new Error(`Unknown harness "${token}". Expected: ${canonical.join(", ")}, or all.`);
     }
@@ -113,10 +127,7 @@ export function detectInstalledHarnesses({ projectRoot = null, homeDir = os.home
   const proj = target === "local" && projectRoot ? path.resolve(projectRoot) : null;
 
   const detected = [];
-  const hasAgy =
-    Boolean(home && existsPath(path.join(home, ".gemini"))) ||
-    Boolean(proj && existsPath(path.join(proj, ".agents", "plugins")));
-  if (hasAgy) detected.push("agy");
+  if (target === "global" && home && existsPath(path.join(home, ".gemini"))) detected.push("agy");
 
   const hasClaude =
     Boolean(home && (existsPath(path.join(home, ".claude")) || existsPath(path.join(home, ".claude.json")))) ||
@@ -199,17 +210,9 @@ function validateContainedTarget(absPath, rootReal, label, { expectType = "any" 
   }
 }
 
-function validateLocalInstallTargets(projReal, selectedHarnesses, { cleanLoose = false, checkDefaultBundleDest = true } = {}) {
+function validateLocalInstallTargets(projReal, selectedHarnesses, { cleanLoose = false } = {}) {
   validateContainedTarget(path.join(projReal, ".agents"), projReal, ".agents", { expectType: "dir" });
   validateContainedTarget(path.join(projReal, ".agents", "plugins"), projReal, ".agents/plugins", { expectType: "dir" });
-  if (checkDefaultBundleDest) {
-    const destReal = resolveRealPath(path.join(projReal, ".agents", "plugins", "agent-swarm"));
-    if (relativeTo(destReal, projReal)?.toLowerCase() !== ".agents/plugins/agent-swarm") {
-      throw makeSafetyError(
-        `Refusing local install: bundle destination resolves outside ".agents/plugins/agent-swarm" ("${destReal}").`
-      );
-    }
-  }
   if (selectedHarnesses.includes("claude")) {
     validateContainedTarget(path.join(projReal, ".claude"), projReal, ".claude", { expectType: "dir" });
     validateContainedTarget(path.join(projReal, ".claude", "agents"), projReal, ".claude/agents", { expectType: "dir" });
@@ -524,7 +527,7 @@ export function detectExistingInstall({ projectRoot = process.cwd(), homeDir = o
 
   const checkLocal = () => {
     if (!projReal || isHome) return null;
-    return readInstalledMeta(path.join(projReal, ".agents", "plugins", "agent-swarm"), "local");
+    return readInstalledMeta(localBundleDir(homeReal, projReal), "local") ?? readInstalledMeta(oldLocalBundleDir(projReal), "local");
   };
   const checkGlobal = () =>
     readInstalledMeta(path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm"), "global") ??
@@ -827,7 +830,7 @@ export async function runInteractiveWizard(
       ? harnesses.includes("agy")
         ? path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm")
         : path.join(homeReal, ".agents", "plugins", "agent-swarm")
-      : path.join(chosenProjectRoot, ".agents", "plugins", "agent-swarm");
+      : localBundleDir(homeReal, chosenProjectRoot);
 
   const actionLabel = existingForTarget
     ? existingForTarget.version === sourceVersion
@@ -870,6 +873,45 @@ export async function runInteractiveWizard(
     shimDir,
     existingVersion: existingForTarget?.version ?? null
   };
+}
+
+function isOwnBundleOrEmpty(dir) {
+  try {
+    if (fs.readdirSync(dir).length === 0) return true;
+  } catch (err) {
+    return err?.code === "ENOENT";
+  }
+  return [".installed-meta.json", "plugin.json"].some((file) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"))?.name === "agent-swarm";
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Deletes the bundle an older local install left in the project. Keeps it while a harness outside this install still runs it. */
+function removeOldLocalBundle(projReal, selectedHarnesses, warn) {
+  const dir = oldLocalBundleDir(projReal);
+  let meta;
+  try {
+    if (fs.realpathSync.native(dir) !== dir) return false; // reached through a symlink
+    meta = JSON.parse(fs.readFileSync(path.join(dir, ".installed-meta.json"), "utf8"));
+  } catch {
+    return false;
+  }
+  if (meta?.name !== "agent-swarm") return false;
+  if (meta.harnesses?.includes?.("agy")) {
+    warn(`kept the old bundle "${dir}" because Antigravity loads it, but it cannot start runs; install with --global --harness agy, then delete it.`);
+    return false;
+  }
+  const left = (Array.isArray(meta.harnesses) ? meta.harnesses : []).filter((h) => !selectedHarnesses.includes(h));
+  if (left.length > 0) {
+    warn(`kept the old bundle "${dir}" because ${left.join(", ")} still uses it; reinstall with --harness ${[...selectedHarnesses, ...left].join(",")} to move everything.`);
+    return false;
+  }
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  return true;
 }
 
 export function installBundle({
@@ -955,8 +997,24 @@ export function installBundle({
       bundleTargetLabel = "global-neutral";
     }
   } else {
-    bundleDest = path.join(projReal, ".agents", "plugins", "agent-swarm");
+    bundleDest = localBundleDir(homeReal, projReal);
     bundleTargetLabel = "local";
+  }
+  if (target === "local" && relativeTo(resolveRealPath(bundleDest), projReal) !== null) {
+    return buildResult(false, 2, {
+      harnesses: selectedHarnesses,
+      dest: bundleDest,
+      error: `Refusing bundle destination "${bundleDest}" inside the project: \`d3n-swarm start\` needs the bundle outside the repository. Omit --dest or choose a directory outside "${projReal}".`
+    });
+  }
+
+  // The promotion replaces the whole folder.
+  if (bundleTargetLabel === "custom" && !isOwnBundleOrEmpty(resolveRealPath(bundleDest))) {
+    return buildResult(false, 2, {
+      harnesses: selectedHarnesses,
+      dest: bundleDest,
+      error: `Destination "${bundleDest}" exists and is not an agent-swarm bundle; its content would be deleted. Choose a new or empty folder.`
+    });
   }
 
   const scopeRoot = target === "global" ? homeReal : projReal;
@@ -965,8 +1023,7 @@ export function installBundle({
   if (target === "local") {
     try {
       validateLocalInstallTargets(projReal, selectedHarnesses, {
-        cleanLoose: Boolean(cleanLoose),
-        checkDefaultBundleDest: dest === null || dest === undefined
+        cleanLoose: Boolean(cleanLoose)
       });
     } catch (err) {
       return buildResult(false, err?.exitCode ?? 2, { harnesses: selectedHarnesses, dest: bundleDest, error: err.message });
@@ -997,7 +1054,7 @@ export function installBundle({
   const promo = promoteBundle({
     repoRoot: srcReal,
     projectRoot: target === "local" ? projReal : null,
-    target: bundleTargetLabel === "global-neutral" || bundleTargetLabel === "custom" ? "global" : bundleTargetLabel,
+    target: "global",
     dest: bundleDest,
     dryRun,
     skipTests,
@@ -1067,6 +1124,14 @@ export function installBundle({
     }
 
     const extra = {};
+    if (target === "local") {
+      // Before the old bundle goes: a CLI shim that runs it would break in every project.
+      for (const dir of new Set([defaultShimDir(homeReal), ...(process.env.PATH ?? "").split(path.delimiter)].filter(Boolean))) {
+        const shim = repointShim({ binDir: dir, oldRoot: oldLocalBundleDir(projReal), newRoot: promo.dest });
+        if (shim) extra.shim = shim;
+      }
+      if (removeOldLocalBundle(projReal, selectedHarnesses, (msg) => warnings.push(msg))) extra.removedOldBundle = oldLocalBundleDir(projReal);
+    }
     if (warnings.length > 0) {
       extra.warnings = warnings;
     }
@@ -1122,13 +1187,13 @@ function printHelp(stdout) {
       "",
       "Options:",
       "  -g, --global                  Install globally (~/.gemini/config/plugins/agent-swarm or ~/.agents/plugins/agent-swarm)",
-      "  --local                       Install locally inside project directory (.agents/plugins/agent-swarm)",
+      "  --local                       Install for one project (config in the project, bundle in ~/.agent-swarm/)",
       "  --update                      Re-apply existing installation using saved .installed-meta.json",
       "  --project <dir>               Target project directory for local install (default: cwd)",
       "  --source <dir>                Source bundle repository (default: package root)",
       "  --dest <dir>                  Override bundle destination directory",
       "  --shim-dir <dir>              Write opt-in d3n-swarm CLI shim into <dir>",
-      "  --harness <csv|all>           Harnesses: agy, claude, codex, generic (local only), or all",
+      "  --harness <csv|all>           Harnesses: agy (global only), claude, codex, generic (local only), or all",
       "  --clean-loose-skills          Remove loose bundled agent-swarm skills under .agents/skills/ before export",
       "  --no-gitignore                Skip adding .swarm/ to <project>/.gitignore",
       "  --run-tests                   Run source repository tests before bundle promotion",
@@ -1289,7 +1354,7 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     if (!existing) {
       return emitFailure(
         1,
-        "No existing agent-swarm installation found to update. Run `agent-swarm` to install first."
+        "No existing agent-swarm installation found to update. Run `agent-swarm` to install first, also when you moved the project folder (use --global for Antigravity)."
       );
     }
     target = existing.target;
@@ -1377,7 +1442,7 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
       if (harnesses.length === 0) {
         return emitFailure(
           1,
-          `No installed AI coding harnesses detected for ${target} install. Pass --harness <agy|claude|codex${target === "local" ? "|generic" : ""}|all> or run interactively without -y.`
+          `No installed AI coding harnesses detected for ${target} install. Pass --harness <${(target === "local" ? LOCAL_HARNESSES : GLOBAL_HARNESSES).join("|")}|all> or run interactively without -y.`
         );
       }
     }
@@ -1441,6 +1506,9 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     }
     if (res.gitignoreUpdated) {
       stdout.write("  Updated .gitignore with .swarm/\n");
+    }
+    if (res.removedOldBundle) {
+      stdout.write(`  Removed old bundle: ${res.removedOldBundle}\n`);
     }
     if (res.shim) {
       const shimParent = path.dirname(res.shim);

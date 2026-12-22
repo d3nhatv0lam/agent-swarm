@@ -558,7 +558,7 @@ test("reopening a task and its dependent together can finish, and tampering with
 
 describe("task fail always records the failure", () => {
   const setup = (t) => {
-    const { repoRoot, planRelDir } = makeTempRepo(t);
+    const { repoRoot, planRelDir } = makeTempRepo(t, { plan: makePlanObject({ verify: { test: ["node", "-e", "0"] } }) });
     const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
     assert.equal(started.status, 0, started.stdout);
     const id = readRun(resolveRun(repoRoot)).run.tasks[0].id;
@@ -567,14 +567,52 @@ describe("task fail always records the failure", () => {
     const failed = () => {
       const res = task("fail", id, "--exit", "error");
       assert.equal(res.status, 0, res.stdout);
+      assert.equal(res.json.warnings?.[0]?.kind, "leftover-not-recorded");
       const saved = readRun(resolveRun(repoRoot)).run.tasks[0];
       assert.equal(saved.state, "failed");
       assert.equal(saved.attempts, 1);
       assert.deepEqual(saved.leftover, {});
     };
     begin();
-    return { repoRoot, id, task, begin, failed };
+    return { runFile: resolveRun(repoRoot).runFile, repoRoot, id, task, begin, failed, token: started.json.token };
   };
+
+  test("task done leaves room in run.json for verify, reviews and reopen", (t) => {
+    const { repoRoot, id, task, begin, token } = setup(t);
+    const { runFile } = resolveRun(repoRoot);
+    const dir = path.join(repoRoot, "src", "g".repeat(200), "h".repeat(200));
+    fs.mkdirSync(dir, { recursive: true });
+    const entry = Buffer.byteLength(`          "src/${"g".repeat(200)}/${"h".repeat(200)}/1000.js": "sha256:${"0".repeat(64)}",\n`);
+    // Fits under the 1 MiB limit, but inside the 64 KiB reserve.
+    const count = Math.floor((1024 * 1024 - 32 * 1024) / entry);
+    for (let i = 0; i < count; i++) fs.writeFileSync(path.join(dir, `${1000 + i}.js`), "");
+    assert.equal(task("done", id).status, 2);
+
+    for (let i = 0; i < Math.ceil((33 * 1024) / entry); i++) fs.rmSync(path.join(dir, `${1000 + i}.js`));
+    assert.equal(task("done", id).status, 0);
+    assert.ok(fs.statSync(runFile).size > 1024 * 1024 - 72 * 1024, "the test must stay near the reserve");
+    const ok = (...args) => {
+      const res = runSwarmCli([...args, "--token", token, "--json"], { cwd: repoRoot, env: VERIFY_ENV });
+      assert.equal(res.status, 0, `${args.join(" ")}: ${res.stdout}`);
+    };
+    ok("verify");
+    for (const kind of ["spec", "quality"]) ok("review", "start", kind, "--model", "claude:opus");
+    ok("task", "reopen", id);
+    begin();
+  });
+
+  test("a run.json near its limit does not block or warn about a task that changed nothing", (t) => {
+    const { runFile, id, task } = setup(t);
+    const run = JSON.parse(fs.readFileSync(runFile, "utf8"));
+    const past = run.tasks[0].history[0];
+    while (Buffer.byteLength(JSON.stringify(run, null, 2)) < 1024 * 1024 - 40 * 1024) run.tasks[0].history.push(...Array(100).fill(past));
+    fs.writeFileSync(runFile, `${JSON.stringify(run, null, 2)}\n`);
+    const res = task("fail", id, "--exit", "quota");
+    assert.equal(res.status, 0, res.stdout);
+    assert.equal(res.json.warnings, undefined);
+    assert.equal(task("start", id, "--model", "claude:sonnet").status, 0);
+    assert.equal(task("done", id).status, 0);
+  });
 
   test("when a changed file cannot be read", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
     const { repoRoot, failed } = setup(t);
@@ -599,7 +637,7 @@ describe("task fail always records the failure", () => {
     const done = task("done", id);
     assert.equal(done.status, 2, done.stdout);
     assert.equal(done.json?.code, "E_OUT_OF_SCOPE");
-    assert.match(done.json.message, /too many files/);
+    assert.match(done.json.message, /too many changed files/);
     fs.rmSync(path.join(repoRoot, "src", "g".repeat(200)), { recursive: true });
     assert.equal(task("done", id).status, 0);
   });

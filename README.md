@@ -27,7 +27,7 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 | Harness | Flag | Hooks & Guardrails | Parallel Task Pinning | Adapter Export |
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | `agy` | `PreToolUse` + `PostToolUse` (`deny` / `force_ask`) | Auto-pinned via `PostToolUse` (`invoke_subagent`) | Native plugin bundle |
-| **Claude Code** | `claude` | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned via `PostToolUse` (`Agent\|Task`) | `.claude/agents/*.md`, skills, `settings.json` |
+| **Claude Code** | `claude` | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned from the worker's first prompt | `.claude/agents/*.md`, skills, `settings.json` |
 | **OpenAI Codex CLI** | `codex` | `PreToolUse` (stderr + `exit 2`) | `SWARM_TASK` / `SWARM_ROLE` env | `.codex/agents/*.toml`, `.agents/skills/`, `hooks.json` |
 | **Generic** | `generic` | CLI gates via `d3n-swarm` | Manual via `d3n-swarm` | `AGENTS.md` block, `.agent-swarm/roles/*.md`, and skills in `.agent-swarm/*.md` |
 
@@ -68,7 +68,7 @@ npx @d3nhatv0lam/agent-swarm
 # Non-interactive local install with a CLI shim
 npx @d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/bin -y
 
-# Global install (agy, claude, codex)
+# Global install (agy, claude, codex); Antigravity supports only this one
 npx @d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
 ```
 
@@ -79,12 +79,19 @@ Or paste this prompt into Antigravity, Claude Code, Codex CLI, or another coding
 ```text
 Install @d3nhatv0lam/agent-swarm into this repository.
 1. Check that Node.js >= 22 and git are available.
-2. Run a non-interactive local install (auto-detects installed harnesses; pass --harness <agy|claude|codex|generic> if needed, or --global if I asked for a global install):
+2. Run a non-interactive local install (auto-detects installed harnesses; pass --harness <claude|codex|generic> if needed; use --global instead of --local for Antigravity or if I asked for a global install):
    npx @d3nhatv0lam/agent-swarm --local --shim-dir ~/.local/bin -y
    (On Windows, omit --shim-dir or point it to a directory on PATH such as %APPDATA%\npm.)
-3. Verify the setup with `d3n-swarm --help` and `d3n-swarm status` (or `node .agents/plugins/agent-swarm/scripts/swarm.mjs status`).
+3. Verify the setup with `d3n-swarm --help` and `d3n-swarm status` (or `node <bundle>/scripts/swarm.mjs status`, where `<bundle>` is the path the installer printed).
 4. Report which harnesses, hooks, skills, and files were configured.
 ```
+
+A local install puts agents, skills and hook settings in your project, and the bundle in `~/.agent-swarm/<project>-<hash>`, because `start` refuses a bundle that workers could edit. The hook settings contain that absolute path, and `start` needs a clean working tree, so:
+
+- **Working alone:** commit the installed files.
+- **In a team:** use `--global`. It puts nothing in the repository, so nobody commits a path that exists only on their machine; hooks with a missing path do not block anything.
+
+If you move the project folder, run the `--local` install again. Folders in `~/.agent-swarm/` that belong to deleted or moved projects can be deleted.
 
 If you already have a skill or agent with the same name as one of ours, the installer keeps your file and prints a warning. Files that agent-swarm installed are replaced on every install, including any edits you made to them.
 
@@ -111,7 +118,7 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 /agent-swarm <path/to/plan-dir>
 ```
 
-The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, runs verification, invokes the reviewers, and writes handover notes and lessons before closing.
+The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing.
 
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
 
@@ -220,11 +227,11 @@ flowchart LR
 | Flag | Description |
 | :--- | :--- |
 | `--update` | Re-apply the existing saved installation from `.installed-meta.json` (1-step upgrade) |
-| `--local` / `-g, --global` | Install into `.agents/plugins/agent-swarm` or the global user plugin directory |
-| `--harness <csv\|all>` | Select harnesses: `agy`, `claude`, `codex`, `generic` (local only), or `all` |
+| `--local` / `-g, --global` | Install for one project (bundle in `~/.agent-swarm/`) or for your user (global plugin directory) |
+| `--harness <csv\|all>` | Select harnesses: `agy` (global only), `claude`, `codex`, `generic` (local only), or `all` |
 | `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |
 | `--project <dir>` | Target project directory for local install (default: current directory) |
-| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory |
+| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory (`--dest` must be outside the project, and new, empty or an earlier agent-swarm bundle) |
 | `--clean-loose-skills` | Remove loose bundled skills under `.agents/skills/` before exporting |
 | `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore` |
 | `--run-tests` | Run source repository tests before promoting the bundle |

@@ -157,6 +157,9 @@ export function readRun(paths, opts = {}) {
   return readAndValidateRun(paths, opts);
 }
 
+/** Free space that writes of file lists must leave, so the small writes after them (verify, reviews, reopen) still fit. */
+export const RUN_FILE_RESERVE = 64 * 1024;
+
 export function writeRun(paths, next, expectedRev, opts = {}) {
   return withRunLock(paths, () => {
     const { run: current } = readAndValidateRun(paths, opts);
@@ -170,12 +173,12 @@ export function writeRun(paths, next, expectedRev, opts = {}) {
     const updated = { ...next, rev: expectedRev + 1 };
     validateRunObject(updated, opts.bundleRoot);
     const text = `${JSON.stringify(updated, null, 2)}\n`;
-    if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
+    if (Buffer.byteLength(text) > MAX_FILE_BYTES - (opts.reserve ?? 0)) {
       // readRun refuses a larger file, so writing it would make the run unusable.
       fail(
         "E_OUT_OF_SCOPE",
         { reason: "too many changed files" },
-        "The task changed too many files to record in run.json; delete or gitignore generated files and retry"
+        "This run has too many changed files to record in run.json; delete or gitignore generated files and retry (reopen a done task first if they are its files)"
       );
     }
     writeFileAtomicSync(paths.runFile, text);

@@ -9,7 +9,8 @@ tools:
   - run_command
 readOnly: true
 commandAllowlist:
-  - '^git\s+(?:diff|log|show|status|rev-parse)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
+  - '^git\s+(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
+  - '^(?:cat|read)\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
 owns:
   - '.swarm/current/reviews/quality.md'
 ---
@@ -19,7 +20,7 @@ owns:
 Independently audit code quality, edge cases, maintainability, and test strength after `spec-reviewer` records `PASS`.
 
 ## Checklist
-1. Inspect `git diff <base>` and surrounding callers via `read_file`.
+1. Inspect `git diff <base>` and surrounding callers via `read_file`. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 2. Check boundary/error handling, resource cleanup, concurrency/locking, and state transitions.
 3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication.
 4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**
@@ -27,7 +28,7 @@ Independently audit code quality, edge cases, maintainability, and test strength
    - Assertions check real behavior/values (not `toBeDefined`/`typeof`-only).
    - The SUT itself is exercised, not mocked away.
    - No `.skip`, `.todo`, swallowed errors, or weakened assertions.
-   - Covers the 6 edge-case groups and right verification layer (`skills/d3n-nfr-audit/SKILL.md`).
+   - Covers the 6 edge-case groups and right verification layer (`<bundle>/skills/d3n-nfr-audit/SKILL.md`).
 5. **Anti-Rationalization Red Flags (never excuse or downgrade to `Minor`):**
    - "Function is simple, so error/edge tests aren't needed."
    - "`toBeDefined` / exit-0 alone is good enough."

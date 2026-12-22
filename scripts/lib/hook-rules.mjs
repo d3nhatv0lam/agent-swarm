@@ -2,6 +2,7 @@
  * Shell command scanner and dangerous-command matcher for the v3 hook (plan 05-thin-hook, Contracts section 2; ADR-0020).
  * One scan, plain spellings only. No cwd tracking beyond protected dirs, no expansion, unknown => no hit.
  */
+import os from "node:os";
 import path from "node:path";
 
 const MAX_NEST = 20;
@@ -189,14 +190,14 @@ function gitGroup(args) {
 const HOOK_FILE = /(^|\/)(\.claude\/settings(\.local)?\.json|\.codex\/(hooks\.json|config\.toml)|\.agents\/hooks\.json)$/i;
 const STATE = /(^|\/)\.swarm($|\/?[*{]|\/(current|archive)($|[/*{])|\/config\.json$)/i;
 const PROTECTED_DIR = /(^|\/)\.(swarm|claude|codex|agents)(\/|$)/;
-const inRoot = (p, root) => Boolean(root) && (p === root || p.startsWith(root + "/"));
+const fold = (p) => (/^[a-z]:/i.test(p) ? p.toLowerCase() : p), inRoot = (p, root) => Boolean(root) && (fold(p) === fold(root) || fold(p).startsWith(fold(root) + "/"));
+const expandHome = (p) => p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir().replaceAll("\\", "/"));
 
-/** "state" | "bundle" | "hookConfig" | null. Absolute paths count only inside the repo or a protected root; ~ never does. */
+/** "state" | "bundle" | "hookConfig" | null. Absolute and ~ paths count only inside the repo or a protected root; ~ only inside a protected root. */
 function protectedGroup(raw, { repoRoot, protectedRoots }) {
-  if (!raw || /^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
-  let p = path.posix.normalize(raw.replace(/^(\$PWD|\$\{PWD\})(?=\/)/, "."));
-  if (p.length > 1) p = p.replace(/\/$/, "");
+  let p = path.posix.normalize(expandHome(raw ?? "").replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".")).replace(/(.)\/$/, "$1");
   if (protectedRoots.some((r) => inRoot(p, r))) return "bundle";
+  if (/^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
   if (p.startsWith("/")) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
   if (/(^|\/)\.agents\/plugins\/agent-swarm($|\/)/.test(p)) return "bundle";
   if (STATE.test(p)) return "state";
@@ -243,8 +244,8 @@ function targetsOf(argv) {
 
 /** @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[]}} */
 export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null } = {}) {
-  const hits = [], writes = [], writeEntries = [], opts = { repoRoot, protectedRoots };
-  const keepBase = (p) => (p && !/^(~|\$HOME)/.test(p) && (PROTECTED_DIR.test(p) || protectedRoots.some((r) => inRoot(p, r))) ? p : "");
+  protectedRoots = protectedRoots.map((r) => r.replaceAll("\\", "/")); const hits = [], writes = [], writeEntries = [], opts = { repoRoot, protectedRoots };
+  const keepBase = (p) => (p && (protectedRoots.some((r) => inRoot(expandHome(p), r)) || (!/^(~|\$HOME)/.test(p) && PROTECTED_DIR.test(p))) ? p : "");
   const normDir = (p) => (p ? path.posix.normalize(p.replace(/\\/g, "/")).replace(/(.)\/$/, "$1") : "");
   let moved = false;
   const moves = (prog, args) => {
@@ -259,7 +260,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       if (cwd && !moved && path.posix.normalize(full).startsWith("../")) full = path.posix.resolve(cwd, full);
       writes.push(full);
       writeEntries.push({ target: curDir && !/^[/~$]/.test(target) && !/^[A-Za-z]:[/\\]/.test(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
-      const group = protectedGroup(full, opts);
+      const group = protectedGroup(full, opts) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, expandHome(full).replace(/(\/\*?)+$/, ""))) ? "bundle" : null);
       if (group) hits.push({ group, argv });
     };
     for (const seg of segs) {
