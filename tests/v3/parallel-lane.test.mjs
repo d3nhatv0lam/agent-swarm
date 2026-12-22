@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { decide } from "../../scripts/lib/run-hook.mjs";
 import { exportAdapters } from "../../scripts/sync-adapters.mjs";
-import { REPO_ROOT, makePlanObject, makeTestFirstRepo, runSwarmCli } from "./helpers.mjs";
+import { REPO_ROOT, makePlanObject, makeTempDir, makeTestFirstRepo, runSwarmCli } from "./helpers.mjs";
 
 function cleanEnv(extra = {}) {
   const env = { ...process.env };
@@ -255,6 +255,60 @@ describe("Tier 1: sessionId->taskId pinning, hybrid fail-closed, shell lane guar
     const parsed = JSON.parse(s1);
     assert.equal(parsed.hooks.PostToolUse.length, 1);
     assert.equal(parsed.hooks.PostToolUse[0].matcher, "Agent|Task");
+  });
+
+  test("4d. Claude foreground workers are pinned from their own transcript before PostToolUse fires", (t) => {
+    const { repoRoot, planRelDir } = makeParallelRepo(t);
+    startParallelWave(repoRoot, planRelDir, "claude");
+    const env = cleanEnv({ CLAUDE_PROJECT_DIR: repoRoot });
+    const home = makeTempDir(t);
+    const transcript = path.join(home, "sess.jsonl");
+    fs.mkdirSync(path.join(home, "sess", "subagents"), { recursive: true });
+    const transcriptOf = (id, lines) =>
+      fs.writeFileSync(path.join(home, "sess", "subagents", `agent-${id}.jsonl`), lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+    const brief = (id) => runSwarmCli(["task", "brief", id], { cwd: repoRoot }).stdout;
+    const user = (content) => ({ type: "user", isSidechain: true, message: { role: "user", content } });
+    const verdict = (agent_id, rel, agent_type = "code-agent") =>
+      decide("claude", JSON.stringify({
+        hook_event_name: "PreToolUse", session_id: "sess", transcript_path: transcript, agent_id, agent_type, cwd: repoRoot,
+        tool_name: "Write", tool_input: { file_path: path.join(repoRoot, rel), content: "1" }
+      }), { env, bundleRoot: REPO_ROOT }).verdict;
+
+    // Context injected by a SubagentStart hook may come before the prompt; the content may be text blocks.
+    transcriptOf("a", [{ type: "attachment", attachment: { type: "hook_additional_context", content: ["# Task Brief: t-b"] } }, user(brief("t-a"))]);
+    transcriptOf("b", [user([{ type: "text", text: brief("t-b") }]), user("# Task Brief: t-a")]);
+    assert.equal(verdict("a", "src/a/ok.js"), "pass");
+    assert.equal(verdict("a", "src/b/no.js"), "deny");
+    assert.equal(verdict("b", "src/b/ok.js"), "pass");
+    assert.equal(verdict("b", "src/a/no.js"), "deny");
+
+    // Still refused: no transcript, broken transcript, no brief, a brief for another role's task, an id that leaves the folder.
+    fs.writeFileSync(path.join(home, "sess", "subagents", "agent-broken.jsonl"), '{"type":"user","message":{"content":"# Task Brief: t-a');
+    transcriptOf("nobrief", [user("just do it")]);
+    transcriptOf("wrongrole", [user(brief("t-a"))]);
+    fs.writeFileSync(path.join(home, "evil.jsonl"), `${JSON.stringify(user(brief("t-a")))}\n`);
+    for (const id of ["missing", "broken", "nobrief", "x/../../../evil"]) assert.equal(verdict(id, "src/a/ok.js"), "deny", id);
+    assert.equal(verdict("wrongrole", "src/a/ok.js", "test-agent"), "deny");
+  });
+
+  test("4e. reviewers may cd, but only into allowed read-only commands", (t) => {
+    const { repoRoot, planRelDir } = makeParallelRepo(t);
+    startParallelWave(repoRoot, planRelDir, "claude");
+    const verdict = (command, agent_type) =>
+      decide("claude", JSON.stringify({
+        hook_event_name: "PreToolUse", session_id: "s", agent_id: "r", agent_type, cwd: repoRoot, tool_name: "Bash", tool_input: { command }
+      }), { env: cleanEnv({ CLAUDE_PROJECT_DIR: repoRoot }), bundleRoot: REPO_ROOT }).verdict;
+    for (const role of ["spec-reviewer", "quality-reviewer", "security-agent", "ui-agent"]) {
+      assert.equal(verdict(`cd ${repoRoot} && git diff HEAD`, role), "pass", role);
+      for (const bad of ["cd src && rm -rf a", "cd src && node --test", "cd src > src/x", "cd $(touch src/x) && git diff", "cd src; git push"]) {
+        assert.equal(verdict(bad, role), "deny", `${role}: ${bad}`);
+      }
+    }
+    for (const role of ["spec-reviewer", "quality-reviewer"]) {
+      for (const good of [`git -C ${repoRoot} diff HEAD`, "git ls-files"]) assert.equal(verdict(good, role), "pass", `${role}: ${good}`);
+      for (const bad of [`git -C ${repoRoot} commit -m x`, `git -C ${repoRoot} diff --output=x`, "git -c diff.external=x diff", "git -C . -c diff.external=x diff"]) assert.equal(verdict(bad, role), "deny", `${role}: ${bad}`);
+    }
+    assert.equal(verdict("cd src", "docs-agent"), "deny", "docs-agent has no shell");
   });
 
   test("5. Configurable retries caps: maxAttempts, maxQuotaRetries, maxReopens, maxReviewStarts — independent counters & amend reset", (t) => {

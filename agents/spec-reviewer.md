@@ -9,7 +9,7 @@ tools:
   - run_command
 readOnly: true
 commandAllowlist:
-  - '^git\s+(?:diff|log|show|status|rev-parse)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
+  - '^git\s+(?:-C\s+[^\s=]+\s+)?(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
 owns:
   - '.swarm/current/reviews/spec.md'
 ---
@@ -22,9 +22,9 @@ Independently audit repository changes against the plan's Acceptance Criteria, C
 1. Read repo `AGENTS.md`, the plan (`plan.md` / `plan.json`), contracts, and inspect all workspace changes since the run's base commit via `git status`, `git diff <base>`, and `read_file`.
 2. **Delta Spec Audit (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`):** Verify every `[ADDED]` behavior exists, every `[MODIFIED]` contract matches the new spec without breaking preserved behavior, and every `[REMOVED]` behavior/field is cleanly retired.
 3. Verify nothing is missing and nothing is out of scope across every AC and Contract.
-4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff.
+4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; the command and exit code are in `verify` in `.swarm/current/run.json`.
 5. Flag any weakened, skipped, commented-out, or deleted test assertions as `[Critical]`/`[Important]`.
-6. When auditing a plan before start, inspect repo paths, 6 edge-case groups, source-grounded signatures (`UNVERIFIED` resolved), NFR verification layers (`skills/d3n-nfr-audit/SKILL.md`), and lane soundness.
+6. When auditing a plan before start, inspect repo paths, 6 edge-case groups, source-grounded signatures (`UNVERIFIED` resolved), NFR verification layers (`<bundle>/skills/d3n-nfr-audit/SKILL.md`), and lane soundness.
 
 ## Verdict File (`.swarm/current/reviews/spec.md`)
 Write your verdict via `write_file` (full overwrite):

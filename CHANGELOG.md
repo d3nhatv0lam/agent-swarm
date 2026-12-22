@@ -11,10 +11,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - **Breaking:** the skills are now `d3n-brainstorm`, `d3n-plan-intake`, `d3n-nfr-audit` and `d3n-ui-audit`, so they no longer clash with other skills. Type `/d3n-brainstorm` instead of `/brainstorm`. Reinstalling removes our copies under the old names, including any edits you made to them, and keeps your own skills.
+- **Breaking:** `--local` now puts the bundle in `~/.agent-swarm/<project>-<hash>` instead of `.agents/plugins/agent-swarm` in your project. Reinstalling removes the old in-project copy. If you committed it, commit the deletion too.
+- **Breaking:** `--local` no longer accepts `agy`; install Antigravity with `--global`. An old local copy that Antigravity loads is kept, with a warning.
 
 ### Fixed
+- `start` works after a `--local` install. Before, it always refused with `E_BUNDLE_WRITE`.
+- Hooks from a `--local` install keep working after the agent runs `cd`. Before, they were not found in a subfolder, so nothing was blocked there, including `git push`.
+- Claude Code: two workers with the same role can now run in the foreground at the same time. Before, all their writes were refused.
+- The bundle is also protected when a shell command writes to it through `~/` or `$HOME/`.
+- Reviewers can run commands that start with `cd`, `git -C <dir>` and `git ls-files`, find the `d3n-nfr-audit` checklist, and are told where to read the test results.
 - Reopening a task together with a task that depends on it no longer gets stuck. Before, `task done` refused with `E_OUT_OF_SCOPE` because of the dependent task's old files, while that task waited with `E_DEPS_OPEN`. A failed task's partial files no longer block other tasks either. Edits to a waiting task's files are still refused.
-- `task done` with thousands of changed files is now refused with a clear message. Before, it reported success and left a `run.json` too large to read, which made the run unusable.
+- `task done` with thousands of changed files is now refused with a clear message. Before, it reported success and left a `run.json` too large to read, which made the run unusable. It also leaves enough room for the verify, review and reopen steps that follow.
 - `plan check` now rejects a spec name that `start` would refuse, such as a folder without a date.
 - `spec check` now rejects a spec id longer than 64 characters, as `start` does.
 

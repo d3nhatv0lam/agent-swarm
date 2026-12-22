@@ -65,7 +65,7 @@ function checkRoleCommands(commands, roleEntry, inspected) {
       if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
         return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
       }
-      if (allow && segText && !allow.some((re) => re.test(segText))) {
+      if (allow && segText && seg.words[i] !== "cd" && !allow.some((re) => re.test(segText))) {
         return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
       }
     }

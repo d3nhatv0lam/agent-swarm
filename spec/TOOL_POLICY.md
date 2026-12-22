@@ -15,5 +15,5 @@ Enforces run state protection, lane boundaries, role command allowlists, and Law
   - Running `self-update.mjs`, `install.mjs`, or `agent-swarm` installers is denied (`[E_BUNDLE_WRITE]`).
   - Corrupt `run.json` fails closed on repo edits and shell writes (`[E_STATE_CORRUPT]`).
   - File edits are checked against `allowedWrite()` (`perm.mjs`) per resolved role (`agentType` → `sessions.json` → `SWARM_ROLE` → root harness owner). Unmapped sessions are denied (`[E_ROLE_UNKNOWN]`).
-  - Restricted roles (`readOnly: true` or `commandAllowlist`) are enforced via `checkRoleCommands()` (blocking command substitution, shell writes for read-only roles, and non-allowlisted commands).
+  - Restricted roles (`readOnly: true` or `commandAllowlist`) are enforced via `checkRoleCommands()` (blocking command substitution, shell writes for read-only roles, and non-allowlisted commands; `cd` is allowed). Reviewers cannot run tests, because a test run executes code that could change the repo; they read `.swarm/current/orchestrator/verify-green.log`.
   - While `PAUSED`, only the root `orchestrator` may edit repo files (state files outside `orchestrator/` remain protected).

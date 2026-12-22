@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadRoleDefaults } from "./agents.mjs";
-import { normalize, normalizeRoleName } from "./normalize.mjs";
+import { matchSubagentTranscript, normalize, normalizeRoleName } from "./normalize.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { PASS, guardV3 } from "./guard-v3.mjs";
 import { isPidAlive } from "./lock.mjs";
@@ -21,6 +21,34 @@ export function extractTaskIdFromPrompt(text) {
   if (typeof text !== "string" || !text) return null;
   const m = /^#\s+Task Brief:\s*([a-z0-9][a-z0-9.-]{0,63})\b/mi.exec(text);
   return m ? m[1] : null;
+}
+
+/**
+ * Task id from the first prompt in a Claude subagent's own transcript, or null.
+ * PostToolUse(Agent) binds a foreground worker only after it has finished, too late for its writes.
+ */
+export function taskIdFromTranscript(transcriptPath, agentId) {
+  if (typeof transcriptPath !== "string" || !/^[\w-]+$/.test(agentId ?? "")) return null;
+  const file = matchSubagentTranscript(transcriptPath)
+    ? transcriptPath
+    : path.join(transcriptPath.replace(/\.jsonl$/i, ""), "subagents", `agent-${agentId}.jsonl`);
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const buf = Buffer.alloc(MAX_FILE_BYTES);
+    const lines = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0)).split("\n");
+    for (const line of lines) {
+      const entry = JSON.parse(line);
+      if (entry?.type !== "user") continue;
+      const content = entry.message?.content;
+      return extractTaskIdFromPrompt(Array.isArray(content) ? content.map((c) => c?.text ?? "").join("\n") : content);
+    }
+  } catch {
+    // Missing or cut off: the worker stays unbound and the guard refuses its writes.
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  return null;
 }
 
 function extractChildConversationId(result) {
@@ -286,6 +314,9 @@ export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_RO
       paths = resolveRun(ctx.repoRoot);
     } catch {
       paths = null;
+    }
+    if (harness === "claude" && ctx.agentId && paths && fs.existsSync(paths.currentDir)) {
+      ctx.promptTaskId = taskIdFromTranscript(payload.transcript_path, ctx.agentId);
     }
     let guardResult = PASS;
     try {
