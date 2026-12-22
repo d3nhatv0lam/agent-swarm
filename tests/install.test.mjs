@@ -214,7 +214,7 @@ test("TC-01b: Interactive Wizard happy path (multi-select claude,codex + cleanLo
   assert.doesNotMatch(codeMd, /^model:/m);
   assert.doesNotMatch(codeToml, /^model(?:_reasoning_effort)? =/m);
 
-  assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "agent-swarm")), false);
+  assert.match(fs.readFileSync(path.join(projDir, ".agents", "skills", "agent-swarm", "SKILL.md"), "utf8"), /^# Agent Swarm/m, "loose copy must be replaced");
   assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "custom-user", "SKILL.md")), true);
   assert.equal(fs.existsSync(path.join(projDir, ".agents", "skills", "d3n-plan-intake", "SKILL.md")), true);
   assert.match(fs.readFileSync(path.join(projDir, ".gitignore"), "utf8"), /^\.swarm\/$/m);
@@ -518,7 +518,9 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
   const json = JSON.parse(res.stdout);
   assert.equal(json.ok, true);
   assert.equal(json.cleanedLooseSkills.length, 2);
-  assert.equal(fs.existsSync(linkedAgentSwarm), false, "agent-swarm loose skill/link must be removed");
+  assert.equal(fs.lstatSync(linkedAgentSwarm).isSymbolicLink(), false, "agent-swarm loose link must be removed");
+  assert.match(fs.readFileSync(path.join(linkedAgentSwarm, "SKILL.md"), "utf8"), /^# Agent Swarm/m, "a fresh copy must replace it");
+  assert.deepEqual(fs.readdirSync(externalTarget), ["keep.txt"], "nothing may be written through the old link");
   assert.equal(fs.readFileSync(path.join(externalTarget, "keep.txt"), "utf8"), "external-precious-data");
   assert.equal(
     fs.readFileSync(path.join(skillsRoot, "custom-user", "SKILL.md"), "utf8"),
@@ -610,7 +612,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     assert.equal(fs.existsSync(path.join(dotSkillsProj, ".agents", "plugins")), false);
   }
 
-  // Global -g --harness codex --clean-loose-skills cleans <homeDir>/.agents/skills/agent-swarm and refreshes d3n-plan-intake
+  // Global -g --harness codex --clean-loose-skills refreshes agent-swarm and d3n-plan-intake under <homeDir>/.agents/skills
   const globalHome = realTempDir(t, "swarm-tc06-ghome-");
   writeTree(globalHome, {
     ".agents/skills/agent-swarm/SKILL.md": "---\nname: agent-swarm\ndescription: Stale agent-swarm skill\n---\nloose global",
@@ -622,7 +624,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
     { homeDir: globalHome }
   );
   assert.equal(gRes.status, 0, gRes.stderr);
-  assert.equal(fs.existsSync(path.join(globalHome, ".agents", "skills", "agent-swarm")), false);
+  assert.match(fs.readFileSync(path.join(globalHome, ".agents", "skills", "agent-swarm", "SKILL.md"), "utf8"), /^# Agent Swarm/m);
   assert.equal(fs.readFileSync(path.join(globalHome, ".agents", "skills", "user-global", "SKILL.md"), "utf8"), "keep global");
   const globalDestPosix = toPosix(path.join(globalHome, ".agents", "plugins", "agent-swarm"));
   assert.ok(fs.readFileSync(path.join(globalHome, ".agents", "skills", "d3n-plan-intake", "SKILL.md"), "utf8").includes(globalDestPosix));

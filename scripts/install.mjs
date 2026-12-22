@@ -22,7 +22,7 @@ import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill, RETIRED_SKILLS } fr
 export const BUNDLE_SOURCE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const LOCAL_HARNESSES = Object.freeze(["agy", "claude", "codex", "generic"]);
 export const GLOBAL_HARNESSES = Object.freeze(["agy", "claude", "codex"]);
-export const LOOSE_SKILL_NAMES = Object.freeze(["agent-swarm", ...EXPORTED_SKILLS, ...RETIRED_SKILLS]);
+export const LOOSE_SKILL_NAMES = Object.freeze([...EXPORTED_SKILLS, ...RETIRED_SKILLS]);
 
 const HARNESS_META = Object.freeze({
   agy: { label: "Antigravity", hint: "native plugin bundle + PreToolUse hooks" },

@@ -111,12 +111,6 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 /agent-swarm <path/to/plan-dir>
 ```
 
-`/agent-swarm` is installed only for Antigravity. In Claude Code or Codex CLI, replace the last step with a prompt such as:
-
-```text
-Act as the orchestrator described in .claude/agents/orchestrator.md (Codex: .codex/agents/orchestrator.toml) and run the plan in <path/to/plan-dir>.
-```
-
 The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, runs verification, invokes the reviewers, and writes handover notes and lessons before closing.
 
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)

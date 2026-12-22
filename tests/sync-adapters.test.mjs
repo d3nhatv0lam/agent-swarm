@@ -653,8 +653,8 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   assert.ok(fs.readFileSync(spacedGeneric.planIntakeFile, "utf8").includes(`node "${spacedPosix}/scripts/swarm.mjs"`));
 });
 
-test("TC-06 (v2.2): EXPORTED_SKILLS is frozen 4-skill list, exportAdapters writes all 4 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
-  assert.deepEqual(EXPORTED_SKILLS, ["d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit"]);
+test("TC-06 (v2.2): EXPORTED_SKILLS is a frozen 5-skill list, exportAdapters writes all 5 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
+  assert.deepEqual(EXPORTED_SKILLS, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit"]);
   assert.equal(Object.isFrozen(EXPORTED_SKILLS), true);
 
   const targets = [
@@ -681,7 +681,7 @@ test("TC-06 (v2.2): EXPORTED_SKILLS is frozen 4-skill list, exportAdapters write
     const res = exportAdapters({ target, outDir, bundleRoot });
 
     assert.equal(Array.isArray(res.skillFiles), true, `${target} must return skillFiles array`);
-    assert.equal(res.skillFiles.length, 4, `${target} skillFiles.length`);
+    assert.equal(res.skillFiles.length, 5, `${target} skillFiles.length`);
     checkPrimary(res);
 
     const expected = expectedPaths(outDir);
@@ -744,12 +744,13 @@ test("TC-07 (v2.2): INV-09 regression — d3n-plan-intake exported bytes equal r
   assert.equal(goldenActual, goldenExpected, "exported claude d3n-plan-intake/SKILL.md must match tests/fixtures/skills/d3n-plan-intake.expected.md");
 });
 
-test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports other 3 skills, emits 1 warning naming d3n-ui-audit, and does not throw", (t) => {
+test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports other 4 skills, emits 1 warning naming d3n-ui-audit, and does not throw", (t) => {
   const scratch = tempOut(t);
   const partialBundle = path.join(scratch, "partial-bundle");
   for (const rel of [
     "models.json",
     "agents",
+    path.join("skills", "agent-swarm", "SKILL.md"),
     path.join("skills", "d3n-plan-intake", "SKILL.md"),
     path.join("skills", "d3n-brainstorm", "SKILL.md"),
     path.join("skills", "d3n-nfr-audit", "SKILL.md")
@@ -763,7 +764,7 @@ test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports ot
   for (const target of ["claude", "codex", "generic"]) {
     const outDir = tempOut(t);
     const res = exportAdapters({ target, outDir, bundleRoot: partialBundle });
-    assert.equal(res.skillFiles.length, 3, `${target} should export 3 remaining skills`);
+    assert.equal(res.skillFiles.length, 4, `${target} should export 4 remaining skills`);
     const uiWarnings = res.warnings.filter((w) => /d3n-ui-audit/i.test(w));
     assert.equal(uiWarnings.length, 1, `${target} should emit exactly 1 warning naming d3n-ui-audit: ${res.warnings.join("; ")}`);
     assert.equal(res.warnings.length, 1, `${target} should emit no unexpected extra warnings: ${res.warnings.join("; ")}`);
@@ -881,4 +882,32 @@ test("export removes our skills under retired names but keeps user skills, extra
     for (const name of EXPORTED_SKILLS) assert.equal(fs.existsSync(at(name)), true, `${target}: ${name}`);
   }
   assert.ok(RETIRED_SKILLS.every((name) => !EXPORTED_SKILLS.includes(name)));
+});
+
+test("exported agent-swarm skill has resolvable paths and names each harness's subagent call", (t) => {
+  for (const [target, rel] of [["claude", ".claude/skills/agent-swarm/SKILL.md"], ["codex", ".agents/skills/agent-swarm/SKILL.md"], ["generic", ".agent-swarm/agent-swarm.md"]]) {
+    const outDir = tempOut(t);
+    exportAdapters({ target, outDir, bundleRoot, preferAbsolute: true });
+    const skill = fs.readFileSync(path.join(outDir, rel), "utf8");
+    assert.doesNotMatch(skill, /<bundle>/, target);
+    for (const file of ["scripts/swarm.mjs", "skills/d3n-brainstorm/SKILL.md", "skills/d3n-plan-intake/SKILL.md"]) {
+      assert.ok(skill.includes(toPosix(path.join(bundleRoot, file))), `${target}: ${file}`);
+    }
+    assert.ok(skill.includes('Agent(subagent_type="<role>")') && skill.includes("SWARM_TASK=<id>"), target);
+  }
+});
+
+test("export removes our retired fast-executor agent but keeps a user's agent with that name", (t) => {
+  const ours = "# Layer 3 — Fast & Cheap Executor\nWrites .swarm/current/x\n";
+  const mine = "my own fast-executor, reads .swarm/ too\n";
+  for (const [target, rel] of [["claude", ".claude/agents/fast-executor.md"], ["codex", ".codex/agents/fast_executor.toml"], ["generic", ".agent-swarm/roles/fast-executor.md"]]) {
+    for (const [text, kept] of [[ours, false], [mine, true]]) {
+      const outDir = tempOut(t);
+      const file = path.join(outDir, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text, "utf8");
+      exportAdapters({ target, outDir, bundleRoot });
+      assert.equal(fs.existsSync(file), kept, `${target}: kept=${kept}`);
+    }
+  }
 });

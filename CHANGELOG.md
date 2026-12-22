@@ -6,8 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `/agent-swarm`, the skill that runs a plan, is now installed for Claude Code, Codex CLI and generic repositories. Before, only Antigravity had it.
+
 ### Changed
 - **Breaking:** the skills are now `d3n-brainstorm`, `d3n-plan-intake`, `d3n-nfr-audit` and `d3n-ui-audit`, so they no longer clash with other skills. Type `/d3n-brainstorm` instead of `/brainstorm`. Reinstalling removes our copies under the old names, including any edits you made to them, and keeps your own skills.
+
+### Removed
+- Reinstalling removes `fast-executor`, an agent that older versions installed and v3 no longer uses.
 
 ## [0.1.1] - 2026-12-22
 
