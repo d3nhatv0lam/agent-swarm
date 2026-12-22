@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - **Breaking:** the skills are now `d3n-brainstorm`, `d3n-plan-intake`, `d3n-nfr-audit` and `d3n-ui-audit`, so they no longer clash with other skills. Type `/d3n-brainstorm` instead of `/brainstorm`. Reinstalling removes our copies under the old names, including any edits you made to them, and keeps your own skills.
 
+### Fixed
+- `plan check` now rejects a spec name that `start` would refuse, such as a folder without a date.
+- `spec check` now rejects a spec id longer than 64 characters, as `start` does.
+
 ### Removed
 - Reinstalling removes `fast-executor`, an agent that older versions installed and v3 no longer uses.
 

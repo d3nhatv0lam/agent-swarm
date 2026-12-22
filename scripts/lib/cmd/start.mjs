@@ -12,14 +12,12 @@ import {
   hashToken
 } from "./common.mjs";
 import { branch, head, isClean, planFp } from "../git.mjs";
-import { DEFAULT_TEST_GLOBS, checkPlan, isClosed, validateSpecObject } from "../plancheck.mjs";
+import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_HARNESSES = new Set(["claude", "agy", "codex", "generic"]);
-const SPEC_ID_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9.-]*$/;
-const MAX_SPEC_ID_LEN = 64;
 
 function parseArgs(args) {
   let planDir = null;
@@ -228,11 +226,7 @@ export async function run(args = [], ctx = {}) {
             errors.push({ path: "spec.json", message: "spec.json is not valid JSON" });
           }
           if (specObj !== null) {
-            if (
-              typeof specObj.id !== "string" ||
-              !SPEC_ID_RE.test(specObj.id) ||
-              specObj.id.length > MAX_SPEC_ID_LEN
-            ) {
+            if (!isValidSpecId(specObj.id)) {
               errors.push({
                 path: "spec.json.id",
                 message: `spec.json id does not match required pattern or exceeds ${MAX_SPEC_ID_LEN} chars`
@@ -244,7 +238,7 @@ export async function run(args = [], ctx = {}) {
         }
       } else {
         const inferred = path.basename(specDir);
-        if (!SPEC_ID_RE.test(inferred) || inferred.length > MAX_SPEC_ID_LEN) {
+        if (!isValidSpecId(inferred)) {
           errors.push({
             path: "specId",
             message: `Inferred specId "${inferred}" does not match required pattern or exceeds ${MAX_SPEC_ID_LEN} chars`

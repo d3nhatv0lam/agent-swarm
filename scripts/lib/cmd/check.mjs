@@ -6,6 +6,7 @@ import {
   checkPlan,
   checkSpec,
   loadTestGlobs,
+  specIdErrors,
   specStatus as computeSpecStatus
 } from "../plancheck.mjs";
 import { readRun, resolveRun } from "../run.mjs";
@@ -45,6 +46,7 @@ export async function planCheck(args = [], ctx = {}) {
       testGlobs,
       fs: fsImpl
     });
+    errors.push(...specIdErrors(absPlanDir, fsImpl));
 
     if (errors.length > 0) {
       const allTestGlob = errors.every((e) => e.kind === "test-glob");
