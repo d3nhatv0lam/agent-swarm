@@ -56,13 +56,13 @@ test("TC-04: all 8 v3 agents/*.md are concise (<= 90 lines) and review prompts d
   }
 });
 
-test("TC-05: all 5 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in plan-intake", () => {
+test("TC-05: all 5 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in d3n-plan-intake", () => {
   for (const { name, maxLines } of [
     { name: "agent-swarm", maxLines: 80 },
-    { name: "plan-intake", maxLines: null },
-    { name: "brainstorm", maxLines: 80 },
-    { name: "nfr-audit", maxLines: 120 },
-    { name: "ui-audit", maxLines: 120 }
+    { name: "d3n-plan-intake", maxLines: null },
+    { name: "d3n-brainstorm", maxLines: 80 },
+    { name: "d3n-nfr-audit", maxLines: 120 },
+    { name: "d3n-ui-audit", maxLines: 120 }
   ]) {
     const raw = fs.readFileSync(path.join(repoRoot, "skills", name, "SKILL.md"), "utf8");
     const fm = raw.match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]*)$/);
@@ -74,7 +74,7 @@ test("TC-05: all 5 skills/*/SKILL.md have valid frontmatter, zero model names, a
     }
     assert.doesNotMatch(raw, INV08_MODEL_NAME_RE, `skills/${name}/SKILL.md contains model name`);
   }
-  const planIntake = fs.readFileSync(path.join(repoRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
+  const planIntake = fs.readFileSync(path.join(repoRoot, "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   assert.doesNotMatch(planIntake, /\/grill-me/);
 });
 

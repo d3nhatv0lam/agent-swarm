@@ -12,7 +12,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 ## 1. Check Status & Validate Plan
 1. Run `d3n-swarm status --json`. If a run already exists (`ACTIVE` or `PAUSED`), resume from its current state without re-running completed tasks.
 2. For a spec directory (`docs/specs/<spec-id>/`), run `d3n-swarm spec status <specDir>` and `d3n-swarm spec check <specDir>` to pick the next ready plan. For parallel `group`s, open isolated linked worktrees with `d3n-swarm spec worktree open <specDir> --group <group>`, track them with `spec status` / `spec worktree list`, verify merges with `spec worktree verify-merge`, and clean up with `spec worktree clean`.
-3. For a plan directory, run `d3n-swarm plan check <planDir>` (exit `0` ok, `2` refused — including unresolved `[NEEDS CLARIFICATION]` or `## Open Questions`). If no plan exists yet, run `skills/brainstorm/SKILL.md` (for large/ambiguous work) and/or `skills/plan-intake/SKILL.md`.
+3. For a plan directory, run `d3n-swarm plan check <planDir>` (exit `0` ok, `2` refused — including unresolved `[NEEDS CLARIFICATION]` or `## Open Questions`). If no plan exists yet, run `skills/d3n-brainstorm/SKILL.md` (for large/ambiguous work) and/or `skills/d3n-plan-intake/SKILL.md`.
 4. Confirm a clean working tree on a non-`main`/`master` branch, read `docs/LESSONS.md` (if present) and `.swarm/config.json` (if present).
 
 ## 2. Start & Execute Tasks

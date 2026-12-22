@@ -17,12 +17,12 @@ import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 import { writeShim } from "./lib/shim.mjs";
 import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
-import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill } from "./sync-adapters.mjs";
+import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill, RETIRED_SKILLS } from "./sync-adapters.mjs";
 
 export const BUNDLE_SOURCE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const LOCAL_HARNESSES = Object.freeze(["agy", "claude", "codex", "generic"]);
 export const GLOBAL_HARNESSES = Object.freeze(["agy", "claude", "codex"]);
-export const LOOSE_SKILL_NAMES = Object.freeze(["agent-swarm", ...EXPORTED_SKILLS]);
+export const LOOSE_SKILL_NAMES = Object.freeze(["agent-swarm", ...EXPORTED_SKILLS, ...RETIRED_SKILLS]);
 
 const HARNESS_META = Object.freeze({
   agy: { label: "Antigravity", hint: "native plugin bundle + PreToolUse hooks" },

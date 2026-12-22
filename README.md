@@ -106,8 +106,8 @@ node <bundle>/scripts/swarm.mjs --help
 Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequence:
 
 ```text
-/brainstorm <describe your feature or architecture goal>
-/plan-intake <path/to/design.md>
+/d3n-brainstorm <describe your feature or architecture goal>
+/d3n-plan-intake <path/to/design.md>
 /agent-swarm <path/to/plan-dir>
 ```
 
@@ -296,11 +296,11 @@ Optional per-repository settings go in `.swarm/config.json`. Only humans may edi
 
 | Skill | Purpose |
 | :--- | :--- |
-| `brainstorm` | Decision-tree design interview, 6-dimension audit, ADRs, and `design.md` |
-| `plan-intake` | Turns designs into `contracts.md` and validated execution plans (`plan.json` + `plan.md`) |
+| `d3n-brainstorm` | Decision-tree design interview, 6-dimension audit, ADRs, and `design.md` |
+| `d3n-plan-intake` | Turns designs into `contracts.md` and validated execution plans (`plan.json` + `plan.md`) |
 | `agent-swarm` | Runs a `READY` plan end-to-end through `d3n-swarm` |
-| `nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
-| `ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
+| `d3n-nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
+| `d3n-ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
 
 ### Five Core Laws
 

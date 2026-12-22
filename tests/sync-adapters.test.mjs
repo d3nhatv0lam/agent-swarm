@@ -16,7 +16,8 @@ import {
   mergeMarkedBlock,
   renderGenericAgentsBlock,
   renderPlanIntakeSkill,
-  renderSkill
+  renderSkill,
+  RETIRED_SKILLS
 } from "../scripts/sync-adapters.mjs";
 import { toPosix } from "../scripts/lib/glob.mjs";
 
@@ -110,13 +111,13 @@ test("claude: refuses to clobber malformed .claude/settings.json", (t) => {
   assert.throws(() => exportAdapters({ target: "claude", outDir }), /Invalid JSON/);
 });
 
-test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-intake skill with nested bundle paths", (t) => {
+test("claude: snapshot of exported spec-reviewer, quality-reviewer, and d3n-plan-intake skill with nested bundle paths", (t) => {
   const outDir = tempOut(t);
   const nestedBundle = path.join(outDir, ".agents", "plugins", "agent-swarm");
   for (const rel of [
     "models.json",
     "agents",
-    path.join("skills", "plan-intake", "SKILL.md"),
+    path.join("skills", "d3n-plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
     path.join("scripts", "swarm.mjs")
   ]) {
@@ -132,7 +133,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
   fs.writeFileSync(userSkillPath, "---\nname: custom-team\n---\nKeep me.\n", "utf8");
 
   const res = exportAdapters({ target: "claude", outDir, bundleRoot: nestedBundle });
-  assert.equal(res.skillFile, path.join(outDir, ".claude", "skills", "plan-intake", "SKILL.md"));
+  assert.equal(res.skillFile, path.join(outDir, ".claude", "skills", "d3n-plan-intake", "SKILL.md"));
   assert.equal(fs.readFileSync(userSkillPath, "utf8"), "---\nname: custom-team\n---\nKeep me.\n");
 
   const specMd = fs.readFileSync(path.join(res.agentsDir, "spec-reviewer.md"), "utf8");
@@ -164,7 +165,7 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
 
   // Full snapshot check against canonical source + exact idempotency on re-run
   const bundlePrefix = ".agents/plugins/agent-swarm";
-  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n").trimEnd();
+  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "d3n-plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n").trimEnd();
   const expectedSkillSnapshot = `${rawSkill
     .replace(/<bundle>\/spec\/([\w.-]+)\b/g, `${bundlePrefix}/spec/$1`)
     .replace(/<bundle>\/skills\/([\w.-]+\/SKILL\.md)\b/g, `${bundlePrefix}/skills/$1`)
@@ -177,12 +178,12 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and plan-int
   assert.equal(fs.readFileSync(path.join(res.agentsDir, "quality-reviewer.md"), "utf8"), qualMd);
 });
 
-test("claude: plan-intake rewrites external bundle paths with spaces, in-repo paths, and CLI end-to-end", (t) => {
+test("claude: d3n-plan-intake rewrites external bundle paths with spaces, in-repo paths, and CLI end-to-end", (t) => {
   const scratch = tempOut(t);
   const spacedBundle = path.join(scratch, "my plugins", "agent-swarm");
   const targetRepo = path.join(scratch, "target-repo");
   fs.mkdirSync(targetRepo, { recursive: true });
-  for (const rel of ["models.json", "agents", path.join("skills", "plan-intake", "SKILL.md")]) {
+  for (const rel of ["models.json", "agents", path.join("skills", "d3n-plan-intake", "SKILL.md")]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(spacedBundle, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -198,25 +199,25 @@ test("claude: plan-intake rewrites external bundle paths with spaces, in-repo pa
   assert.equal(renderPlanIntakeSkill(skillMd, targetRepo, spacedBundle), skillMd, "renderPlanIntakeSkill must be idempotent");
 
   // In-repo export (outDir === bundleRoot) keeps repo-relative paths
-  const rawSkill = fs.readFileSync(path.join(bundleRoot, "skills", "plan-intake", "SKILL.md"), "utf8");
+  const rawSkill = fs.readFileSync(path.join(bundleRoot, "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   const inRepoSkill = renderPlanIntakeSkill(rawSkill, bundleRoot, bundleRoot);
   assert.equal(bundlePathFor(bundleRoot, "spec/PLAN.template.md", bundleRoot), "spec/PLAN.template.md");
   assert.ok(inRepoSkill.includes("node scripts/swarm.mjs plan check <planDir> --json"));
   assert.doesNotMatch(inRepoSkill, /<bundle>/);
   assert.equal(renderPlanIntakeSkill(inRepoSkill, bundleRoot, bundleRoot), inRepoSkill);
 
-  // Real CLI invocation writes .claude/skills/plan-intake/SKILL.md pointing to real bundle files
+  // Real CLI invocation writes .claude/skills/d3n-plan-intake/SKILL.md pointing to real bundle files
   const cliOut = tempOut(t);
   const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "claude", "--out", cliOut], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  const cliSkill = fs.readFileSync(path.join(cliOut, ".claude", "skills", "plan-intake", "SKILL.md"), "utf8");
+  const cliSkill = fs.readFileSync(path.join(cliOut, ".claude", "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   const tplMatch = cliSkill.match(/using `([^`]+)` for `plan\.md`/);
   const chkMatch = cliSkill.match(/node (?:"([^"]+)"|(\S+)) plan check/);
   assert.ok(tplMatch && fs.existsSync(path.resolve(cliOut, tplMatch[1])), "CLI rewritten PLAN.template.md must exist");
   const chkPath = chkMatch?.[1] ?? chkMatch?.[2];
   assert.ok(chkPath && fs.existsSync(path.resolve(cliOut, chkPath)), "CLI rewritten swarm.mjs must exist");
 
-  // Missing skills/plan-intake/SKILL.md in a partial bundle warns instead of aborting hook export
+  // Missing skills/d3n-plan-intake/SKILL.md in a partial bundle warns instead of aborting hook export
   const partialBundle = path.join(scratch, "partial-bundle");
   const partialOut = tempOut(t);
   for (const rel of ["models.json", "agents"]) {
@@ -225,7 +226,7 @@ test("claude: plan-intake rewrites external bundle paths with spaces, in-repo pa
   const partialRes = exportAdapters({ target: "claude", outDir: partialOut, bundleRoot: partialBundle });
   assert.equal(partialRes.skillFile, null);
   assert.ok(fs.existsSync(partialRes.hookConfig));
-  assert.ok(partialRes.warnings.some((w) => /plan-intake skill not found/i.test(w)));
+  assert.ok(partialRes.warnings.some((w) => /d3n-plan-intake skill not found/i.test(w)));
 });
 
 test("codex: exports TOML agents with sandbox_mode, role overrides, idempotent .codex/hooks.json, and trust note", (t) => {
@@ -259,13 +260,13 @@ test("codex: safely escapes triple single quotes in TOML multiline strings", () 
   assert.equal(JSON.parse(escaped), "has ''' triple quotes\nand \"double\"");
 });
 
-test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents/skills/plan-intake/SKILL.md", (t) => {
+test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents/skills/d3n-plan-intake/SKILL.md", (t) => {
   const outDir = tempOut(t);
   const nestedBundle = path.join(outDir, ".agents", "plugins", "agent-swarm");
   for (const rel of [
     "models.json",
     "agents",
-    path.join("skills", "plan-intake", "SKILL.md"),
+    path.join("skills", "d3n-plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
     path.join("scripts", "swarm.mjs")
   ]) {
@@ -281,7 +282,7 @@ test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents
   fs.writeFileSync(userSkillPath, "---\nname: custom-codex\n---\nKeep me.\n", "utf8");
 
   const res = exportAdapters({ target: "codex", outDir, bundleRoot: nestedBundle });
-  assert.equal(res.skillFile, path.join(outDir, ".agents", "skills", "plan-intake", "SKILL.md"));
+  assert.equal(res.skillFile, path.join(outDir, ".agents", "skills", "d3n-plan-intake", "SKILL.md"));
   assert.equal(fs.readFileSync(userSkillPath, "utf8"), "---\nname: custom-codex\n---\nKeep me.\n");
 
   const tomlFiles = fs.readdirSync(res.agentsDir).sort();
@@ -326,7 +327,7 @@ test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents
   assert.ok(fs.existsSync(path.resolve(outDir, expectedSwarm)), "rewritten swarm.mjs path must exist");
 
   const bundlePrefix = ".agents/plugins/agent-swarm";
-  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n").trimEnd();
+  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "d3n-plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n").trimEnd();
   const expectedSkillSnapshot = `${rawSkill
     .replace(/<bundle>\/spec\/([\w.-]+)\b/g, `${bundlePrefix}/spec/$1`)
     .replace(/<bundle>\/skills\/([\w.-]+\/SKILL\.md)\b/g, `${bundlePrefix}/skills/$1`)
@@ -342,12 +343,12 @@ test("codex: snapshot of exported reviewer TOMLs (read-only sandbox) and .agents
   assert.equal(fs.readFileSync(res.hookConfig, "utf8"), hooksBefore);
 });
 
-test("codex: plan-intake rewrites external bundle paths with spaces, CLI end-to-end, and warns on missing skill", (t) => {
+test("codex: d3n-plan-intake rewrites external bundle paths with spaces, CLI end-to-end, and warns on missing skill", (t) => {
   const scratch = tempOut(t);
   const spacedBundle = path.join(scratch, "my plugins", "agent-swarm");
   const targetRepo = path.join(scratch, "target-repo");
   fs.mkdirSync(targetRepo, { recursive: true });
-  for (const rel of ["models.json", "agents", path.join("skills", "plan-intake", "SKILL.md")]) {
+  for (const rel of ["models.json", "agents", path.join("skills", "d3n-plan-intake", "SKILL.md")]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(spacedBundle, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -365,7 +366,7 @@ test("codex: plan-intake rewrites external bundle paths with spaces, CLI end-to-
   const cliOut = tempOut(t);
   const r = spawnSync(process.execPath, ["--throw-deprecation", cli, "--target", "codex", "--out", cliOut], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  const cliSkill = fs.readFileSync(path.join(cliOut, ".agents", "skills", "plan-intake", "SKILL.md"), "utf8");
+  const cliSkill = fs.readFileSync(path.join(cliOut, ".agents", "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   const tplMatch = cliSkill.match(/using `([^`]+)` for `plan\.md`/);
   const chkMatch = cliSkill.match(/node (?:"([^"]+)"|(\S+)) plan check/);
   assert.ok(tplMatch && fs.existsSync(path.resolve(cliOut, tplMatch[1])), "CLI rewritten PLAN.template.md must exist");
@@ -380,16 +381,16 @@ test("codex: plan-intake rewrites external bundle paths with spaces, CLI end-to-
   const partialRes = exportAdapters({ target: "codex", outDir: partialOut, bundleRoot: partialBundle });
   assert.equal(partialRes.skillFile, null);
   assert.ok(fs.existsSync(partialRes.hookConfig));
-  assert.ok(partialRes.warnings.some((w) => /plan-intake skill not found/i.test(w)));
+  assert.ok(partialRes.warnings.some((w) => /d3n-plan-intake skill not found/i.test(w)));
 });
 
-test("generic: creates fresh AGENTS.md marker block, exports 8 roles + plan-intake.md with bundle paths, and stays idempotent", (t) => {
+test("generic: creates fresh AGENTS.md marker block, exports 8 roles + d3n-plan-intake.md with bundle paths, and stays idempotent", (t) => {
   const outDir = tempOut(t);
   const nestedBundle = path.join(outDir, ".agents", "plugins", "agent-swarm");
   for (const rel of [
     "models.json",
     "agents",
-    path.join("skills", "plan-intake", "SKILL.md"),
+    path.join("skills", "d3n-plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
     path.join("scripts", "swarm.mjs")
   ]) {
@@ -402,7 +403,7 @@ test("generic: creates fresh AGENTS.md marker block, exports 8 roles + plan-inta
   const res = exportAdapters({ target: "generic", outDir, bundleRoot: nestedBundle });
   assert.equal(res.agentsMd, path.join(outDir, "AGENTS.md"));
   assert.equal(res.rolesDir, path.join(outDir, ".agent-swarm", "roles"));
-  assert.equal(res.planIntakeFile, path.join(outDir, ".agent-swarm", "plan-intake.md"));
+  assert.equal(res.planIntakeFile, path.join(outDir, ".agent-swarm", "d3n-plan-intake.md"));
   assert.equal(fs.existsSync(path.join(outDir, ".claude")), false, "generic target must not create .claude hooks");
   assert.equal(fs.existsSync(path.join(outDir, ".codex")), false, "generic target must not create .codex hooks");
 
@@ -410,7 +411,7 @@ test("generic: creates fresh AGENTS.md marker block, exports 8 roles + plan-inta
   assert.ok(agentsMd.startsWith(`${GENERIC_MARKER_START}\n`));
   assert.ok(agentsMd.endsWith(`\n${GENERIC_MARKER_END}\n`));
   assert.doesNotMatch(agentsMd, /<bundle>/);
-  assert.ok(agentsMd.includes(".agent-swarm/plan-intake.md"));
+  assert.ok(agentsMd.includes(".agent-swarm/d3n-plan-intake.md"));
   assert.ok(agentsMd.includes(".agent-swarm/roles/*.md"));
   assert.ok(agentsMd.includes(".agents/plugins/agent-swarm/spec/PLAN.template.md"));
   assert.ok(agentsMd.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs plan check <planDir> --json"));
@@ -446,7 +447,7 @@ test("generic: creates fresh AGENTS.md marker block, exports 8 roles + plan-inta
   assert.ok(planIntake.includes("node .agents/plugins/agent-swarm/scripts/swarm.mjs plan check <planDir> --json"));
   assert.ok(planIntake.includes("using `.agents/plugins/agent-swarm/spec/PLAN.template.md`"));
 
-  // Re-run must produce zero diff across AGENTS.md, roles, and plan-intake.md
+  // Re-run must produce zero diff across AGENTS.md, roles, and d3n-plan-intake.md
   exportAdapters({ target: "generic", outDir, bundleRoot: nestedBundle });
   assert.equal(fs.readFileSync(res.agentsMd, "utf8"), agentsMd, "fresh AGENTS.md re-run must be byte-identical");
   assert.equal(fs.readFileSync(path.join(res.rolesDir, "spec-reviewer.md"), "utf8"), specRole);
@@ -521,7 +522,7 @@ test("generic: CLI --target generic end-to-end, external paths with spaces, and 
   const spacedBundle = path.join(scratch, "my plugins", "agent-swarm");
   const targetRepo = path.join(scratch, "target-repo");
   fs.mkdirSync(targetRepo, { recursive: true });
-  for (const rel of ["models.json", "agents", path.join("skills", "plan-intake", "SKILL.md")]) {
+  for (const rel of ["models.json", "agents", path.join("skills", "d3n-plan-intake", "SKILL.md")]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(spacedBundle, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -541,7 +542,7 @@ test("generic: CLI --target generic end-to-end, external paths with spaces, and 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /AGENTS\.md/);
   assert.match(r.stdout, /no hooks/i);
-  const cliIntake = fs.readFileSync(path.join(cliOut, ".agent-swarm", "plan-intake.md"), "utf8");
+  const cliIntake = fs.readFileSync(path.join(cliOut, ".agent-swarm", "d3n-plan-intake.md"), "utf8");
   const tplMatch = cliIntake.match(/using `([^`]+)` for `plan\.md`/);
   const chkMatch = cliIntake.match(/node (?:"([^"]+)"|(\S+)) plan check/);
   assert.ok(tplMatch && fs.existsSync(path.resolve(cliOut, tplMatch[1])), "CLI rewritten PLAN.template.md must exist");
@@ -557,7 +558,7 @@ test("generic: CLI --target generic end-to-end, external paths with spaces, and 
   assert.equal(partialRes.planIntakeFile, null);
   assert.ok(fs.existsSync(partialRes.agentsMd));
   assert.equal(fs.readdirSync(partialRes.rolesDir).length, 8);
-  assert.ok(partialRes.warnings.some((w) => /plan-intake skill not found/i.test(w)));
+  assert.ok(partialRes.warnings.some((w) => /d3n-plan-intake skill not found/i.test(w)));
 });
 
 test("unsupported target (including removed byok) throws", (t) => {
@@ -572,7 +573,7 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   for (const rel of [
     "models.json",
     "agents",
-    path.join("skills", "plan-intake", "SKILL.md"),
+    path.join("skills", "d3n-plan-intake", "SKILL.md"),
     path.join("spec", "PLAN.template.md"),
     path.join("scripts", "swarm.mjs")
   ]) {
@@ -601,7 +602,7 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
     `node ${nestedPosix}/scripts/hook-claude.mjs`
   );
 
-  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8");
+  const rawSkill = fs.readFileSync(path.join(nestedBundle, "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
   const defaultSkill = renderPlanIntakeSkill(rawSkill, outDir, nestedBundle);
   assert.equal(renderPlanIntakeSkill(rawSkill, outDir, nestedBundle, { preferAbsolute: false }), defaultSkill);
   const absSkill = renderPlanIntakeSkill(rawSkill, outDir, nestedBundle, { preferAbsolute: true });
@@ -638,7 +639,7 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
 
   // Spaced bundle path with preferAbsolute: true quotes command safely
   const spacedBundle = path.join(scratch, "my plugins", "agent-swarm");
-  for (const rel of ["models.json", "agents", path.join("skills", "plan-intake", "SKILL.md")]) {
+  for (const rel of ["models.json", "agents", path.join("skills", "d3n-plan-intake", "SKILL.md")]) {
     fs.cpSync(path.join(bundleRoot, rel), path.join(spacedBundle, rel), { recursive: true });
   }
   const spacedPosix = toPosix(spacedBundle);
@@ -653,25 +654,25 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
 });
 
 test("TC-06 (v2.2): EXPORTED_SKILLS is frozen 4-skill list, exportAdapters writes all 4 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
-  assert.deepEqual(EXPORTED_SKILLS, ["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.deepEqual(EXPORTED_SKILLS, ["d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit"]);
   assert.equal(Object.isFrozen(EXPORTED_SKILLS), true);
 
   const targets = [
     {
       target: "claude",
       expectedPaths: (outDir) => EXPORTED_SKILLS.map((s) => path.join(outDir, ".claude", "skills", s, "SKILL.md")),
-      checkPrimary: (res) => assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"), `claude skillFile: ${res.skillFile}`)
+      checkPrimary: (res) => assert.ok(toPosix(res.skillFile).endsWith("d3n-plan-intake/SKILL.md"), `claude skillFile: ${res.skillFile}`)
     },
     {
       target: "codex",
       expectedPaths: (outDir) => EXPORTED_SKILLS.map((s) => path.join(outDir, ".agents", "skills", s, "SKILL.md")),
-      checkPrimary: (res) => assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"), `codex skillFile: ${res.skillFile}`)
+      checkPrimary: (res) => assert.ok(toPosix(res.skillFile).endsWith("d3n-plan-intake/SKILL.md"), `codex skillFile: ${res.skillFile}`)
     },
     {
       target: "generic",
       expectedPaths: (outDir) => EXPORTED_SKILLS.map((s) => path.join(outDir, ".agent-swarm", `${s}.md`)),
       checkPrimary: (res) =>
-        assert.ok(toPosix(res.planIntakeFile).endsWith(".agent-swarm/plan-intake.md"), `generic planIntakeFile: ${res.planIntakeFile}`)
+        assert.ok(toPosix(res.planIntakeFile).endsWith(".agent-swarm/d3n-plan-intake.md"), `generic planIntakeFile: ${res.planIntakeFile}`)
     }
   ];
 
@@ -699,7 +700,7 @@ test("TC-06 (v2.2): EXPORTED_SKILLS is frozen 4-skill list, exportAdapters write
   }
 });
 
-test("TC-07 (v2.2): INV-09 regression — plan-intake exported bytes equal renderSkill and renderPlanIntakeSkill for claude, codex, and generic", (t) => {
+test("TC-07 (v2.2): INV-09 regression — d3n-plan-intake exported bytes equal renderSkill and renderPlanIntakeSkill for claude, codex, and generic", (t) => {
   assert.equal(renderPlanIntakeSkill, renderSkill, "renderPlanIntakeSkill must alias renderSkill");
 
   const scratch = tempOut(t);
@@ -711,7 +712,7 @@ test("TC-07 (v2.2): INV-09 regression — plan-intake exported bytes equal rende
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.cpSync(src, dst, { recursive: true });
   }
-  const source = fs.readFileSync(path.join(nestedBundle, "skills", "plan-intake", "SKILL.md"), "utf8");
+  const source = fs.readFileSync(path.join(nestedBundle, "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
 
   for (const target of ["claude", "codex", "generic"]) {
     for (const preferAbsolute of [false, true]) {
@@ -726,7 +727,7 @@ test("TC-07 (v2.2): INV-09 regression — plan-intake exported bytes equal rende
     }
   }
 
-  const goldenPath = path.join(bundleRoot, "tests", "fixtures", "skills", "plan-intake.expected.md");
+  const goldenPath = path.join(bundleRoot, "tests", "fixtures", "skills", "d3n-plan-intake.expected.md");
   assert.equal(
     fs.existsSync(goldenPath),
     true,
@@ -738,20 +739,20 @@ test("TC-07 (v2.2): INV-09 regression — plan-intake exported bytes equal rende
     fs.cpSync(path.join(bundleRoot, item), path.join(goldenBundle, item), { recursive: true });
   }
   exportAdapters({ target: "claude", outDir: goldenOut, bundleRoot: goldenBundle, preferAbsolute: false });
-  const goldenActual = fs.readFileSync(path.join(goldenOut, ".claude", "skills", "plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n");
+  const goldenActual = fs.readFileSync(path.join(goldenOut, ".claude", "skills", "d3n-plan-intake", "SKILL.md"), "utf8").replace(/\r\n?/g, "\n");
   const goldenExpected = fs.readFileSync(goldenPath, "utf8").replace(/\r\n?/g, "\n");
-  assert.equal(goldenActual, goldenExpected, "exported claude plan-intake/SKILL.md must match tests/fixtures/skills/plan-intake.expected.md");
+  assert.equal(goldenActual, goldenExpected, "exported claude d3n-plan-intake/SKILL.md must match tests/fixtures/skills/d3n-plan-intake.expected.md");
 });
 
-test("TC-08 (v2.2): missing skill source (skills/ui-audit absent) exports other 3 skills, emits 1 warning naming ui-audit, and does not throw", (t) => {
+test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports other 3 skills, emits 1 warning naming d3n-ui-audit, and does not throw", (t) => {
   const scratch = tempOut(t);
   const partialBundle = path.join(scratch, "partial-bundle");
   for (const rel of [
     "models.json",
     "agents",
-    path.join("skills", "plan-intake", "SKILL.md"),
-    path.join("skills", "brainstorm", "SKILL.md"),
-    path.join("skills", "nfr-audit", "SKILL.md")
+    path.join("skills", "d3n-plan-intake", "SKILL.md"),
+    path.join("skills", "d3n-brainstorm", "SKILL.md"),
+    path.join("skills", "d3n-nfr-audit", "SKILL.md")
   ]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(partialBundle, rel);
@@ -763,19 +764,19 @@ test("TC-08 (v2.2): missing skill source (skills/ui-audit absent) exports other 
     const outDir = tempOut(t);
     const res = exportAdapters({ target, outDir, bundleRoot: partialBundle });
     assert.equal(res.skillFiles.length, 3, `${target} should export 3 remaining skills`);
-    const uiWarnings = res.warnings.filter((w) => /ui-audit/i.test(w));
-    assert.equal(uiWarnings.length, 1, `${target} should emit exactly 1 warning naming ui-audit: ${res.warnings.join("; ")}`);
+    const uiWarnings = res.warnings.filter((w) => /d3n-ui-audit/i.test(w));
+    assert.equal(uiWarnings.length, 1, `${target} should emit exactly 1 warning naming d3n-ui-audit: ${res.warnings.join("; ")}`);
     assert.equal(res.warnings.length, 1, `${target} should emit no unexpected extra warnings: ${res.warnings.join("; ")}`);
 
     if (target === "claude") {
-      assert.equal(fs.existsSync(path.join(outDir, ".claude", "skills", "ui-audit", "SKILL.md")), false);
-      assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"));
+      assert.equal(fs.existsSync(path.join(outDir, ".claude", "skills", "d3n-ui-audit", "SKILL.md")), false);
+      assert.ok(toPosix(res.skillFile).endsWith("d3n-plan-intake/SKILL.md"));
     } else if (target === "codex") {
-      assert.equal(fs.existsSync(path.join(outDir, ".agents", "skills", "ui-audit", "SKILL.md")), false);
-      assert.ok(toPosix(res.skillFile).endsWith("plan-intake/SKILL.md"));
+      assert.equal(fs.existsSync(path.join(outDir, ".agents", "skills", "d3n-ui-audit", "SKILL.md")), false);
+      assert.ok(toPosix(res.skillFile).endsWith("d3n-plan-intake/SKILL.md"));
     } else {
-      assert.equal(fs.existsSync(path.join(outDir, ".agent-swarm", "ui-audit.md")), false);
-      assert.ok(toPosix(res.planIntakeFile).endsWith(".agent-swarm/plan-intake.md"));
+      assert.equal(fs.existsSync(path.join(outDir, ".agent-swarm", "d3n-ui-audit.md")), false);
+      assert.ok(toPosix(res.planIntakeFile).endsWith(".agent-swarm/d3n-plan-intake.md"));
     }
   }
 });
@@ -802,7 +803,7 @@ test("AC-5: renderGenericAgentsBlock with empty agents roster lists no role name
 });
 
 test("export keeps a user's same-named skills and agents, warns once per file, and still updates our own", (t) => {
-  const mine = "---\nname: brainstorm\ndescription: My own notes\n---\nmine\n";
+  const mine = "---\nname: d3n-brainstorm\ndescription: My own notes\n---\nmine\n";
   const cases = [
     { target: "claude", skill: (n) => `.claude/skills/${n}/SKILL.md`, agent: ".claude/agents/test-agent.md", ourAgent: ".claude/agents/code-agent.md" },
     { target: "codex", skill: (n) => `.agents/skills/${n}/SKILL.md`, agent: ".codex/agents/test_agent.toml", ourAgent: ".codex/agents/code_agent.toml" },
@@ -818,9 +819,9 @@ test("export keeps a user's same-named skills and agents, warns once per file, a
       fs.writeFileSync(path.join(outDir, rel), text, "utf8");
     };
     const get = (rel, dir = outDir) => fs.readFileSync(path.join(dir, rel), "utf8");
-    put(skill("brainstorm"), mine);
-    put(skill("nfr-audit"), "---\r\nname: nfr-audit\r\ndescription: Old agent-swarm skill\r\n---\r\nstale\r\n");
-    put(skill("ui-audit"), "");
+    put(skill("d3n-brainstorm"), mine);
+    put(skill("d3n-nfr-audit"), "---\r\nname: d3n-nfr-audit\r\ndescription: Old agent-swarm skill\r\n---\r\nstale\r\n");
+    put(skill("d3n-ui-audit"), "");
     if (agent) {
       put(agent, "my own test agent\n");
       put(ourAgent, "old export that writes .swarm/current/tasks\n");
@@ -828,20 +829,56 @@ test("export keeps a user's same-named skills and agents, warns once per file, a
 
     const res = exportAdapters({ target, outDir, bundleRoot, preferAbsolute: true });
 
-    assert.equal(get(skill("brainstorm")), mine, `${target}: user skill must be kept`);
-    for (const name of ["plan-intake", "nfr-audit", "ui-audit"]) {
+    assert.equal(get(skill("d3n-brainstorm")), mine, `${target}: user skill must be kept`);
+    for (const name of ["d3n-plan-intake", "d3n-nfr-audit", "d3n-ui-audit"]) {
       assert.equal(get(skill(name)), get(skill(name), fresh), `${target}: ${name} must be written or updated`);
     }
-    const kept = [skill("brainstorm")];
+    const kept = [skill("d3n-brainstorm")];
     if (agent) {
       kept.unshift(agent);
       assert.equal(get(agent), "my own test agent\n", `${target}: user agent must be kept`);
       assert.equal(get(ourAgent), get(ourAgent, fresh), `${target}: our old agent must be updated`);
     } else {
-      assert.ok(!get("AGENTS.md").includes(skill("brainstorm")), "AGENTS.md must not list the user's file as ours");
+      assert.ok(!get("AGENTS.md").includes(skill("d3n-brainstorm")), "AGENTS.md must not list the user's file as ours");
     }
     assert.equal(res.warnings.length, kept.length, res.warnings.join("; "));
     kept.forEach((rel, i) => assert.ok(res.warnings[i].includes(toPosix(path.join(outDir, rel))), res.warnings[i]));
     assert.equal(res.skillFiles.length, EXPORTED_SKILLS.length - 1);
   }
+});
+
+test("export removes our skills under retired names but keeps user skills, extra files, and symlink targets", (t) => {
+  const ours = (name) => `---\nname: ${name}\ndescription: Old agent-swarm skill\n---\nold\n`;
+  const mine = "---\nname: brainstorm\ndescription: My own notes\n---\nmine\n";
+  for (const [target, rel, flat] of [["claude", ".claude/skills", false], ["codex", ".agents/skills", false], ["generic", ".agent-swarm", true]]) {
+    const outDir = tempOut(t);
+    const root = path.join(outDir, rel);
+    const at = (name) => path.join(root, flat ? `${name}.md` : `${name}/SKILL.md`);
+    const put = (file, text) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text, "utf8");
+    };
+    put(at("plan-intake"), ours("plan-intake"));
+    put(at("brainstorm"), mine);
+    put(at("nfr-audit"), ours("nfr-audit"));
+    if (!flat) put(path.join(root, "nfr-audit", "notes.md"), "keep me\n");
+    const linked = path.join(tempOut(t), "SKILL.md");
+    put(linked, ours("ui-audit"));
+    let hasLink = true;
+    try {
+      fs.symlinkSync(flat ? linked : path.dirname(linked), path.join(root, flat ? "ui-audit.md" : "ui-audit"), flat ? "file" : "junction");
+    } catch {
+      hasLink = false;
+    }
+
+    exportAdapters({ target, outDir, bundleRoot });
+
+    assert.equal(fs.existsSync(flat ? at("plan-intake") : path.dirname(at("plan-intake"))), false, `${target}: old copy must be removed`);
+    assert.equal(fs.readFileSync(at("brainstorm"), "utf8"), mine, `${target}: user skill must be kept`);
+    assert.equal(fs.existsSync(at("nfr-audit")), false);
+    if (!flat) assert.equal(fs.readFileSync(path.join(root, "nfr-audit", "notes.md"), "utf8"), "keep me\n");
+    if (hasLink) assert.equal(fs.readFileSync(linked, "utf8"), ours("ui-audit"), `${target}: symlink target must be untouched`);
+    for (const name of EXPORTED_SKILLS) assert.equal(fs.existsSync(at(name)), true, `${target}: ${name}`);
+  }
+  assert.ok(RETIRED_SKILLS.every((name) => !EXPORTED_SKILLS.includes(name)));
 });

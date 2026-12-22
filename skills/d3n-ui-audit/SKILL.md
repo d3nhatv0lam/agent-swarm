@@ -1,9 +1,9 @@
 ---
-name: ui-audit
+name: d3n-ui-audit
 description: Composable UI and UX edge-case audit skill for agent-swarm enforcing runtime latency BLOCKER budgets, large-list UX, accessibility, and zero console errors.
 ---
 
-# UI & UX Edge-Case Audit (`ui-audit`)
+# UI & UX Edge-Case Audit (`d3n-ui-audit`)
 
 Verify visual rendering, interactive edge cases, accessibility, and runtime latency budgets for changed UI surfaces. Usable standalone or auto-activated by `ui-agent` whenever a diff matches active preset `uiGlobs`.
 

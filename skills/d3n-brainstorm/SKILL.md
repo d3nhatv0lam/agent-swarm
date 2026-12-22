@@ -1,13 +1,13 @@
 ---
-name: brainstorm
+name: d3n-brainstorm
 description: Decision-tree design interview skill for agent-swarm that compares options, audits 6 engineering dimensions, records short ADRs, and writes docs/specs/<spec-id>/design.md.
 ---
 
-# Brainstorm & Design Intake (`brainstorm`)
+# Brainstorm & Design Intake (`d3n-brainstorm`)
 
 Turn a rough idea, Epic, or MVP goal into an approved engineering design document (`docs/specs/<spec-id>/design.md`) before writing phase plans. Works on Antigravity, Claude Code, Codex CLI, and generic `AGENTS.md` setups.
 
-> **When to skip:** Skip `brainstorm` for small bugfixes, trivial 1–2 file edits, or already-clear single-plan tasks — go straight to `plan-intake` (or single-agent execution).
+> **When to skip:** Skip `d3n-brainstorm` for small bugfixes, trivial 1–2 file edits, or already-clear single-plan tasks — go straight to `d3n-plan-intake` (or single-agent execution).
 
 ## 1. Pre-Interview Context Check
 1. Inspect the repository layout, manifests, architecture docs, existing `docs/specs/` or `docs/plans/`, and tests first.
@@ -36,4 +36,4 @@ Capture every resolved architectural choice inside `design.md` as a concise ADR:
 ## 5. Write Spec Folder Artifacts
 1. Choose a spec id matching `YYYY-MM-DD-<slug>` and create `docs/specs/<spec-id>/`.
 2. Write `docs/specs/<spec-id>/design.md` following `<bundle>/spec/DESIGN.template.md` (`Context`, `Goals & Non-Goals`, `Architecture`, `NFR & Data Scale`, `Edge-Case Review (6 Dimensions)`, `ADRs`, `Out of Scope`).
-3. Present a concise summary of key decisions, vertical-slice plan split, trade-offs, and `docs/specs/<spec-id>/design.md` for user approval before handing off to `<bundle>/skills/plan-intake/SKILL.md`.
+3. Present a concise summary of key decisions, vertical-slice plan split, trade-offs, and `docs/specs/<spec-id>/design.md` for user approval before handing off to `<bundle>/skills/d3n-plan-intake/SKILL.md`.
