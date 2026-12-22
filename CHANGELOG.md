@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - The installer no longer overwrites your own skills or agents that share a name with ours (for example `brainstorm` or `test-agent`). It keeps your file and prints a warning.
+- The README now says how to run a plan in Claude Code and Codex CLI, where `/agent-swarm` is not installed, and when the publish gate starts to apply.
 
 ## [0.1.0] - 2026-12-21
 

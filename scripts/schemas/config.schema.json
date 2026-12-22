@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "config.schema.json",
-  "title": ".swarm/config.json — per-repo settings written by the installer/preset detection; CLI-only during a run (R-021)",
+  "title": ".swarm/config.json — optional per-repo settings written by a human; hooks block agent writes (R-021)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -31,7 +31,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Seeded from detected presets by the installer; single source for the ui review requirement (fixes B.2)."
+      "description": "Set by a human; single source for the ui review requirement (fixes B.2)."
     },
     "defaultBranch": {
       "type": "string",
@@ -67,7 +67,7 @@
           }
         }
       },
-      "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only when the repo has a remote, else allow; protectedBranches default [\"main\",\"master\"] plus defaultBranch. Read by the hook only; humans are unaffected."
+      "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only. Idle enforcement needs an existing .swarm/ folder; protectedBranches default [\"main\",\"master\"] plus defaultBranch. Read by the hook only; humans are unaffected."
     },
     "retries": {
       "type": "object",
