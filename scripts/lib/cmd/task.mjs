@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { head } from "../git.mjs";
 import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
-import { resolveRun, writeRun } from "../run.mjs";
+import { RUN_FILE_RESERVE, resolveRun, writeRun } from "../run.mjs";
 import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags, readRetryCaps } from "./common.mjs";
 import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
 
@@ -203,7 +203,7 @@ export async function done(args = [], ctx = {}) {
       return { ...rest, state: "done", files, history: [...t.history, histEntry] };
     });
 
-    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot });
+    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot, reserve: RUN_FILE_RESERVE });
     return {
       exitCode: 0,
       result: envelope({ task: id, files: owned.length })
@@ -251,10 +251,14 @@ export async function fail(args = [], ctx = {}) {
     // `fail` is the way out of a broken attempt, so it must work even when the diff or a file cannot be read.
     // Without hashes, other tasks are refused until this one runs again.
     let leftover = {};
+    const warnings = [];
+    const dropped = (err) => warnings.push({ kind: "leftover-not-recorded", message: `Other tasks are refused until "${id}" runs again: ${err?.message}` });
     try {
       const { byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
       leftover = Object.fromEntries((byTask[id] ?? []).map((p) => [p, hashFn(p)]));
-    } catch {}
+    } catch (err) {
+      dropped(err);
+    }
 
     const histEntry = {
       at: now().toISOString(),
@@ -262,7 +266,7 @@ export async function fail(args = [], ctx = {}) {
       ...(typeof task.model === "string" ? { model: task.model } : {}),
       exit: exitKind
     };
-    const write = (left) =>
+    const write = (left, reserve) =>
       writeRun(
         paths,
         {
@@ -274,17 +278,18 @@ export async function fail(args = [], ctx = {}) {
           )
         },
         run.rev,
-        { bundleRoot }
+        { bundleRoot, reserve }
       );
     try {
-      write(leftover);
+      write(leftover, RUN_FILE_RESERVE);
     } catch (err) {
       if (err?.code !== "E_OUT_OF_SCOPE") throw err;
       write({}); // too many files to record
+      dropped(err);
     }
     return {
       exitCode: 0,
-      result: envelope({ task: id, state, attempts, quotaRetries })
+      result: envelope({ task: id, state, attempts, quotaRetries, ...(warnings.length > 0 ? { warnings } : {}) })
     };
   } catch (err) {
     if (err instanceof SwarmError) {
