@@ -86,7 +86,12 @@ Install @d3nhatv0lam/agent-swarm into this repository.
 4. Report which harnesses, hooks, skills, and files were configured.
 ```
 
-A local install puts agents, skills and hook settings in your project, and the bundle in `~/.agent-swarm/<project>-<hash>`, because `start` refuses a bundle that workers could edit. The hook settings contain that absolute path, so every teammate runs the installer on their own machine. `start` also needs a clean working tree: commit or gitignore the installed files first.
+A local install puts agents, skills and hook settings in your project, and the bundle in `~/.agent-swarm/<project>-<hash>`, because `start` refuses a bundle that workers could edit. The hook settings contain that absolute path, and `start` needs a clean working tree, so:
+
+- **Working alone:** commit the installed files.
+- **In a team:** use `--global`. It puts nothing in the repository, so nobody commits a path that exists only on their machine; hooks with a missing path do not block anything.
+
+If you move the project folder, run the `--local` install again. Folders in `~/.agent-swarm/` that belong to deleted or moved projects can be deleted.
 
 If you already have a skill or agent with the same name as one of ours, the installer keeps your file and prints a warning. Files that agent-swarm installed are replaced on every install, including any edits you made to them.
 
@@ -226,7 +231,7 @@ flowchart LR
 | `--harness <csv\|all>` | Select harnesses: `agy` (global only), `claude`, `codex`, `generic` (local only), or `all` |
 | `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |
 | `--project <dir>` | Target project directory for local install (default: current directory) |
-| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory (`--dest` must be outside the project) |
+| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory (`--dest` must be outside the project, and new, empty or an earlier agent-swarm bundle) |
 | `--clean-loose-skills` | Remove loose bundled skills under `.agents/skills/` before exporting |
 | `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore` |
 | `--run-tests` | Run source repository tests before promoting the bundle |

@@ -17,6 +17,16 @@ test("the shell guard protects a bundle under the home directory in every spelli
   for (const cmd of ["echo x > ~/.agent-swarm/p-10/a", "echo x > ~/notes", "cd ~/work && echo x > a", "cat ~/.agent-swarm/p-1/models.json"]) assert.deepEqual(groups(cmd), [], cmd);
 });
 
+test("the shell guard covers parent folders and Windows paths", () => {
+  const groups = (command, root) => inspect(command, { repoRoot: "/r", protectedRoots: [root], cwd: "/r" }).hits.map((h) => h.group);
+  const root = `${os.homedir()}/.agent-swarm/p-1`;
+  for (const cmd of ["rm -rf ~/.agent-swarm", "rm -rf ~/.agent-swarm/*"]) assert.deepEqual(groups(cmd, root), ["bundle"], cmd);
+  for (const cmd of ["rm -rf ~/.agent-swarm-old", "mv a ~/", "mkdir -p ~/.agent-swarm"]) assert.deepEqual(groups(cmd, root), [], cmd);
+  const win = "c:\\users\\me\\.agent-swarm\\p-1";
+  for (const cmd of ["echo x > C:/Users/Me/.agent-swarm/p-1/models.json", "cd C:/Users/Me/.agent-swarm/p-1 && echo x > models.json"]) assert.deepEqual(groups(cmd, win), ["bundle"], cmd);
+  assert.deepEqual(groups("echo x > C:/Users/Me/.agent-swarm/p-10/a", win), []);
+});
+
 test("a default local install can start a run, and its hook still guards after cd", (t) => {
   const { repoRoot, planRelDir } = makeTempRepo(t);
   const homeDir = makeTempDir(t);

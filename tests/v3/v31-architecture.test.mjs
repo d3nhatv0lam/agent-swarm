@@ -574,7 +574,7 @@ describe("task fail always records the failure", () => {
       assert.deepEqual(saved.leftover, {});
     };
     begin();
-    return { repoRoot, id, task, begin, failed, token: started.json.token };
+    return { runFile: resolveRun(repoRoot).runFile, repoRoot, id, task, begin, failed, token: started.json.token };
   };
 
   test("task done leaves room in run.json for verify, reviews and reopen", (t) => {
@@ -599,6 +599,19 @@ describe("task fail always records the failure", () => {
     for (const kind of ["spec", "quality"]) ok("review", "start", kind, "--model", "claude:opus");
     ok("task", "reopen", id);
     begin();
+  });
+
+  test("a run.json near its limit does not block or warn about a task that changed nothing", (t) => {
+    const { runFile, id, task } = setup(t);
+    const run = JSON.parse(fs.readFileSync(runFile, "utf8"));
+    const past = run.tasks[0].history[0];
+    while (Buffer.byteLength(JSON.stringify(run, null, 2)) < 1024 * 1024 - 40 * 1024) run.tasks[0].history.push(...Array(100).fill(past));
+    fs.writeFileSync(runFile, `${JSON.stringify(run, null, 2)}\n`);
+    const res = task("fail", id, "--exit", "quota");
+    assert.equal(res.status, 0, res.stdout);
+    assert.equal(res.json.warnings, undefined);
+    assert.equal(task("start", id, "--model", "claude:sonnet").status, 0);
+    assert.equal(task("done", id).status, 0);
   });
 
   test("when a changed file cannot be read", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {

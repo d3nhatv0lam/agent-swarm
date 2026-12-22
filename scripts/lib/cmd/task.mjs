@@ -203,7 +203,7 @@ export async function done(args = [], ctx = {}) {
       return { ...rest, state: "done", files, history: [...t.history, histEntry] };
     });
 
-    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot, reserve: RUN_FILE_RESERVE });
+    writeRun(paths, { ...run, tasks: nextTasks }, run.rev, { bundleRoot, reserve: owned.length > 0 ? RUN_FILE_RESERVE : 0 });
     return {
       exitCode: 0,
       result: envelope({ task: id, files: owned.length })
@@ -252,7 +252,7 @@ export async function fail(args = [], ctx = {}) {
     // Without hashes, other tasks are refused until this one runs again.
     let leftover = {};
     const warnings = [];
-    const dropped = (err) => warnings.push({ kind: "leftover-not-recorded", message: `Other tasks are refused until "${id}" runs again: ${err?.message}` });
+    const dropped = (err) => warnings.push({ kind: "leftover-not-recorded", message: `Other tasks are refused until "${id}" runs again${state === "blocked" ? ` (a human must run \`plan amend --reset-task ${id}\` first)` : ""}: ${err?.message}` });
     try {
       const { byTask, hashFn } = diffGate(paths, run, { fs: fsImpl, gitOpts });
       leftover = Object.fromEntries((byTask[id] ?? []).map((p) => [p, hashFn(p)]));
@@ -281,7 +281,7 @@ export async function fail(args = [], ctx = {}) {
         { bundleRoot, reserve }
       );
     try {
-      write(leftover, RUN_FILE_RESERVE);
+      write(leftover, Object.keys(leftover).length > 0 ? RUN_FILE_RESERVE : 0);
     } catch (err) {
       if (err?.code !== "E_OUT_OF_SCOPE") throw err;
       write({}); // too many files to record

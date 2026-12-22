@@ -12,6 +12,26 @@ function escapeWinCmdDoubleQuoted(str) {
   return String(str).replace(/\//g, "\\").replace(/%/g, "%%");
 }
 
+function shimFor(binDir, rootStr, platform) {
+  if (platform === "win32") {
+    const winRoot = escapeWinCmdDoubleQuoted(rootStr);
+    return { shimPath: path.join(binDir, "d3n-swarm.cmd"), content: `@echo off\r\nREM ${MARKER}\r\nnode "${winRoot}\\scripts\\swarm.mjs" %*\r\n` };
+  }
+  const posixTarget = escapePosixDoubleQuoted(`${rootStr}/scripts/swarm.mjs`);
+  return { shimPath: path.join(binDir, "d3n-swarm"), content: `#!/bin/sh\n# ${MARKER}\nexec node "${posixTarget}" "$@"\n` };
+}
+
+/** Points our shim in `binDir` at `newRoot` when it runs the bundle at `oldRoot`. Returns its path, or null. */
+export function repointShim({ binDir, oldRoot, newRoot, platform = process.platform }) {
+  const { shimPath, content } = shimFor(binDir, oldRoot, platform);
+  try {
+    if (!fs.lstatSync(shimPath).isFile() || fs.readFileSync(shimPath, "utf8") !== content) return null;
+  } catch {
+    return null;
+  }
+  return writeShim({ binDir, bundleRoot: newRoot, platform });
+}
+
 export function writeShim({ binDir, bundleRoot, platform = process.platform, fs: fsOverride } = {}) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
 
@@ -23,17 +43,7 @@ export function writeShim({ binDir, bundleRoot, platform = process.platform, fs:
     fail("E_USAGE", { bundleRoot: rootStr }, "writeShim: bundleRoot contains unsupported control or quote characters");
   }
 
-  let shimPath;
-  let content;
-  if (platform === "win32") {
-    shimPath = path.join(binDir, "d3n-swarm.cmd");
-    const winRoot = escapeWinCmdDoubleQuoted(rootStr);
-    content = `@echo off\r\nREM ${MARKER}\r\nnode "${winRoot}\\scripts\\swarm.mjs" %*\r\n`;
-  } else {
-    shimPath = path.join(binDir, "d3n-swarm");
-    const posixTarget = escapePosixDoubleQuoted(`${rootStr}/scripts/swarm.mjs`);
-    content = `#!/bin/sh\n# ${MARKER}\nexec node "${posixTarget}" "$@"\n`;
-  }
+  const { shimPath, content } = shimFor(binDir, rootStr, platform);
 
   fsImpl.mkdirSync(binDir, { recursive: true });
 

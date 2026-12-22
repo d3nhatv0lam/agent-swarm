@@ -19,8 +19,8 @@ export const MIN_NODE_MAJOR = 22;
 
 export function extractTaskIdFromPrompt(text) {
   if (typeof text !== "string" || !text) return null;
-  const m = /^#\s+Task Brief:\s*([a-z0-9][a-z0-9.-]{0,63})\b/mi.exec(text);
-  return m ? m[1] : null;
+  const ids = new Set([...text.matchAll(/^#\s+Task Brief:\s*([a-z0-9][a-z0-9.-]{0,63})\b/gmi)].map((m) => m[1]));
+  return ids.size === 1 ? [...ids][0] : null; // two different briefs: do not guess
 }
 
 /**

@@ -14,4 +14,4 @@
 5. **No Auto-Deploy (Human Gate):** Never run `git push` (to protected branches), `gh pr merge`, `gh release create`, package/image publish, or infrastructure deploy without explicit human confirmation.
 
 ## 3. Docs Sync (at all times, also for small edits outside a run)
-Before you report a change as done, list the changed files (`git status --short`, `git diff --stat`), search the docs for the names, options and behavior you changed, and update what is now wrong or missing (README, guides, specs, `CHANGELOG.md`). Say which docs you updated, or why none needed it. During a run, docs belong to the task that owns them.
+For the main agent, not for swarm workers. Before you report a change as done, list the changed files (`git status --short`, `git diff --stat`), search the docs for the names, options and behavior you changed, and update what is now wrong or missing (README, guides, specs, `CHANGELOG.md`). Say which docs you updated, or why none needed it. During a run, docs belong to the task that owns them.

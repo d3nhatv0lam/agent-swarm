@@ -27,6 +27,7 @@ import {
 } from "../scripts/install.mjs";
 import { BUNDLE_ITEMS } from "../scripts/self-update.mjs";
 import { toPosix } from "../scripts/lib/glob.mjs";
+import { writeShim } from "../scripts/lib/shim.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const installCliPath = path.join(repoRoot, "scripts", "install.mjs");
@@ -1233,6 +1234,54 @@ test("--update moves an old in-repo local bundle out of the project, and keeps o
 
   const foreign = await update({ name: "someone-else", harnesses: ["claude"] });
   assert.equal(foreign.oldKept, true);
+});
+
+test("moving an old local bundle keeps other users of it working", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const homeDir = realTempDir(t, "swarm-move-home-");
+  const oldMeta = JSON.stringify({ name: "agent-swarm", version: "0.1.1", target: "local", harnesses: ["claude", "codex"] });
+  const local = (proj, harness) => captureInstallCli(["--local", "--harness", harness, "-y", "--source", srcRepo, "--project", proj], { homeDir });
+
+  const proj = realTempDir(t, "swarm-move-proj-");
+  const oldDir = path.join(proj, ".agents", "plugins", "agent-swarm");
+  writeTree(proj, { ".agents/plugins/agent-swarm/.installed-meta.json": oldMeta });
+  const binDir = defaultShimDir(homeDir);
+  const shim = writeShim({ binDir, bundleRoot: oldDir });
+  const partial = await local(proj, "claude");
+  assert.equal(partial.status, 0, partial.stderr);
+  assert.equal(fs.existsSync(oldDir), true, "codex still runs the old bundle");
+  assert.match(partial.stderr, /--harness claude,codex/);
+  assert.equal(fs.readFileSync(shim, "utf8").includes(oldDir), false, "the shim must run the new bundle");
+  assert.equal((await local(proj, "claude,codex")).status, 0);
+  assert.equal(fs.existsSync(oldDir), false);
+
+  const other = writeShim({ binDir, bundleRoot: "/somewhere/else" });
+  const before = fs.readFileSync(other, "utf8");
+  assert.equal((await local(proj, "claude")).status, 0);
+  assert.equal(fs.readFileSync(other, "utf8"), before, "a shim for another bundle stays");
+
+  // A bundle reached through a symlink belongs to someone else.
+  const linked = realTempDir(t, "swarm-link-proj-");
+  const target = realTempDir(t, "swarm-link-target-");
+  writeTree(target, { ".installed-meta.json": oldMeta });
+  fs.mkdirSync(path.join(linked, ".agents", "plugins"), { recursive: true });
+  fs.symlinkSync(target, path.join(linked, ".agents", "plugins", "agent-swarm"), "junction");
+  await local(linked, "claude,codex");
+  assert.equal(fs.existsSync(path.join(target, ".installed-meta.json")), true);
+
+  assert.notEqual(localBundleDir(homeDir, "/a/app"), localBundleDir(homeDir, "/b/app"), "same-named projects must not share a bundle");
+});
+
+test("install refuses a --dest folder with other content", async (t) => {
+  const srcRepo = makeSourceRepo(t);
+  const homeDir = realTempDir(t, "swarm-dest-home-");
+  const proj = realTempDir(t, "swarm-dest-proj-");
+  const dest = path.join(homeDir, "Documents");
+  writeTree(dest, { "thesis.txt": "mine" });
+  const run = (dir) => captureInstallCli(["--local", "--harness", "claude", "-y", "--source", srcRepo, "--project", proj, "--dest", dir], { homeDir });
+  assert.notEqual((await run(dest)).status, 0);
+  assert.equal(fs.readFileSync(path.join(dest, "thesis.txt"), "utf8"), "mine");
+  for (let i = 0; i < 2; i++) assert.equal((await run(path.join(homeDir, "bundle"))).status, 0, "new folder, then the same one again");
 });
 
 test("local install refuses a --dest inside the project", async (t) => {

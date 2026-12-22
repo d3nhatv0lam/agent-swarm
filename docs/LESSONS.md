@@ -13,6 +13,7 @@
 - Long runs can lose a session to quota mid-phase: update `.swarm/CHECKPOINT.md` at every transition, and resume unfinished lanes in VERIFY-AND-REPORT mode instead of redoing work. — 2026-12-18-agent-swarm-v2.2
 - Any tool a restricted role may run on a path it chooses (e.g. `--repo <dir>`) must pin that path: `git` honors repository-local config such as `core.fsmonitor`, so a planted repo turns a read-only command into code execution. — 2026-12-18-agent-swarm-v2.2
 - Mode B `claude -p` reviews must pass `--allowedTools` so non-interactive Claude does not auto-deny `Write`/`git` before the `PreToolUse` hook runs. — 2026-12-20-agent-swarm-v3.0
+- When an installed file moves, list everything that points at it before deleting the old copy: CLI shims, hooks of harnesses not selected this time, committed configs, open sessions. Test the upgrade from the released version, not only a fresh install. — PR #18
 ## [Test]
 - When a rule limits a role to "read-only" commands, test the options of each allowed command too: `find -delete`, `curl -o`, `git diff --output` and `GIT_EXTERNAL_DIFF=...` all write or execute behind an allowed name. Allowlist regexes ignore case, so `-C` also matches `-c`. — PR #18
 - Before pinning "allowed existing-test edits" for a new gate, have a test author try them on every affected test and list the exceptions; tests that index `tasks[0]` or hand-build state need their own row. — 2026-12-20-agent-swarm-v3.0
@@ -25,6 +26,7 @@
 - Source-scan invariants must use word-bounded regexes (`/\.swarm\b/`), not `.includes(".swarm")`, and hook guard tests must assert denies through `decide()` (not only direct guard helpers) so wiring regressions cannot pass silently. — 2026-12-20-agent-swarm-v3.0
 - Installer tests running inside an ACTIVE swarm repo must copy `BUNDLE_ITEMS` into a temp `--source` dir rather than defaulting to the live repo root (`Status: ACTIVE`). — 2026-12-20-agent-swarm-v3.0
 - Check every TC-xx sentence literally against test assertions (e.g., done `code-agent` vs `docs-agent` diversity, `{}` vs missing state files) and use synthetic `harness:test-*` names in unit fixtures to preserve INV-05. — 2026-12-20-agent-swarm-v3.0
+- Get an independent review of direct edits too, before asking for a merge: in PR #18 it found two upgrade regressions that a green suite and live runs had missed. — PR #18
 ## [Plan]
 - Before choosing an install location, check it against the rules that protect it: a bundle inside the repo made `start` refuse every `--local` install. Run the installed copy through `start`, not only the installer. — PR #18
 - Evidence must be bound to everything it proves (content, command, plan, base): clear or refuse it when any of them changes, and re-check all of them before writing a long-running result. — 2026-12-20-agent-swarm-v3.0

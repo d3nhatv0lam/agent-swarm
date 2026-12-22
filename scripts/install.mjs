@@ -15,7 +15,7 @@ import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SwarmError } from "./lib/errors.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
-import { writeShim } from "./lib/shim.mjs";
+import { repointShim, writeShim } from "./lib/shim.mjs";
 import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
 import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill, RETIRED_SKILLS } from "./sync-adapters.mjs";
@@ -875,8 +875,23 @@ export async function runInteractiveWizard(
   };
 }
 
-/** Deletes the bundle an older local install left in the project. Keeps it when Antigravity still loads it. */
-function removeOldLocalBundle(projReal, warn) {
+function isOwnBundleOrEmpty(dir) {
+  try {
+    if (fs.readdirSync(dir).length === 0) return true;
+  } catch (err) {
+    return err?.code === "ENOENT";
+  }
+  return [".installed-meta.json", "plugin.json"].some((file) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"))?.name === "agent-swarm";
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Deletes the bundle an older local install left in the project. Keeps it while a harness outside this install still runs it. */
+function removeOldLocalBundle(projReal, selectedHarnesses, warn) {
   const dir = oldLocalBundleDir(projReal);
   let meta;
   try {
@@ -888,6 +903,11 @@ function removeOldLocalBundle(projReal, warn) {
   if (meta?.name !== "agent-swarm") return false;
   if (meta.harnesses?.includes?.("agy")) {
     warn(`kept the old bundle "${dir}" because Antigravity loads it, but it cannot start runs; install with --global --harness agy, then delete it.`);
+    return false;
+  }
+  const left = (Array.isArray(meta.harnesses) ? meta.harnesses : []).filter((h) => !selectedHarnesses.includes(h));
+  if (left.length > 0) {
+    warn(`kept the old bundle "${dir}" because ${left.join(", ")} still uses it; reinstall with --harness ${[...selectedHarnesses, ...left].join(",")} to move everything.`);
     return false;
   }
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
@@ -985,6 +1005,15 @@ export function installBundle({
       harnesses: selectedHarnesses,
       dest: bundleDest,
       error: `Refusing bundle destination "${bundleDest}" inside the project: \`d3n-swarm start\` needs the bundle outside the repository. Omit --dest or choose a directory outside "${projReal}".`
+    });
+  }
+
+  // The promotion replaces the whole folder.
+  if (bundleTargetLabel === "custom" && !isOwnBundleOrEmpty(resolveRealPath(bundleDest))) {
+    return buildResult(false, 2, {
+      harnesses: selectedHarnesses,
+      dest: bundleDest,
+      error: `Destination "${bundleDest}" exists and is not an agent-swarm bundle; its content would be deleted. Choose a new or empty folder.`
     });
   }
 
@@ -1095,8 +1124,13 @@ export function installBundle({
     }
 
     const extra = {};
-    if (target === "local" && removeOldLocalBundle(projReal, (msg) => warnings.push(msg))) {
-      extra.removedOldBundle = oldLocalBundleDir(projReal);
+    if (target === "local") {
+      // Before the old bundle goes: a CLI shim that runs it would break in every project.
+      for (const dir of new Set([defaultShimDir(homeReal), ...(process.env.PATH ?? "").split(path.delimiter)].filter(Boolean))) {
+        const shim = repointShim({ binDir: dir, oldRoot: oldLocalBundleDir(projReal), newRoot: promo.dest });
+        if (shim) extra.shim = shim;
+      }
+      if (removeOldLocalBundle(projReal, selectedHarnesses, (msg) => warnings.push(msg))) extra.removedOldBundle = oldLocalBundleDir(projReal);
     }
     if (warnings.length > 0) {
       extra.warnings = warnings;
@@ -1320,7 +1354,7 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     if (!existing) {
       return emitFailure(
         1,
-        "No existing agent-swarm installation found to update. Run `agent-swarm` to install first."
+        "No existing agent-swarm installation found to update. Run `agent-swarm` to install first, also when you moved the project folder (use --global for Antigravity)."
       );
     }
     target = existing.target;

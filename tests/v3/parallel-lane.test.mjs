@@ -281,13 +281,17 @@ describe("Tier 1: sessionId->taskId pinning, hybrid fail-closed, shell lane guar
     assert.equal(verdict("a", "src/b/no.js"), "deny");
     assert.equal(verdict("b", "src/b/ok.js"), "pass");
     assert.equal(verdict("b", "src/a/no.js"), "deny");
+    transcriptOf("long", [{ type: "attachment", attachment: { content: ["x".repeat(100_000)] } }, user(brief("t-a"))]);
+    assert.equal(verdict("long", "src/a/ok.js"), "pass");
+    assert.equal(verdict("a", "src/a/ok.js", "code_agent"), "pass", "Codex-style role name");
 
     // Still refused: no transcript, broken transcript, no brief, a brief for another role's task, an id that leaves the folder.
     fs.writeFileSync(path.join(home, "sess", "subagents", "agent-broken.jsonl"), '{"type":"user","message":{"content":"# Task Brief: t-a');
-    transcriptOf("nobrief", [user("just do it")]);
+    transcriptOf("nobrief", [user("just do it"), user(brief("t-a"))]); // only the first prompt counts
+    transcriptOf("two", [user(`Previous brief:\n# Task Brief: t-b\n\n${brief("t-a")}`)]);
     transcriptOf("wrongrole", [user(brief("t-a"))]);
     fs.writeFileSync(path.join(home, "evil.jsonl"), `${JSON.stringify(user(brief("t-a")))}\n`);
-    for (const id of ["missing", "broken", "nobrief", "x/../../../evil"]) assert.equal(verdict(id, "src/a/ok.js"), "deny", id);
+    for (const id of ["missing", "broken", "nobrief", "two", "x/../../../evil"]) assert.equal(verdict(id, "src/a/ok.js"), "deny", id);
     assert.equal(verdict("wrongrole", "src/a/ok.js", "test-agent"), "deny");
   });
 

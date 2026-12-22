@@ -5,12 +5,14 @@
 
 // Environment variables that make git, rg, curl or node run a program or load a config.
 const RISKY_ENV = /^(GIT_\w+|PAGER|LESS\w*|RIPGREP_CONFIG_PATH|CURL_HOME|HOME|XDG_CONFIG_HOME|PATH|LD_\w+|DYLD_\w+|NODE_OPTIONS|BASH_ENV|ENV)\+?=(?!(cat)?$)/;
+const SAFE_ENV = /^(GIT_(OPTIONAL_LOCKS|TERMINAL_PROMPT)=\d|(GIT_)?PAGER=(less|more)|LESS=-?[FRXSKMNi]*|NODE_OPTIONS=(\s*--(max-old-space-size=\d+|openssl-legacy-provider|no-warnings|no-deprecation))+\s*)$/;
 const NO_FILE = /^(-|\/dev\/null)$/;
 const CURL_FILE = ["output", "dump-header", "cookie-jar", "trace", "trace-ascii", "stderr"]; // harmless with - or /dev/null
-const CURL_WRITE = [...CURL_FILE, "remote-name", "remote-name-all", "config", "libcurl", "etag-save", "hsts", "alt-svc"];
+const CURL_WRITE = [...CURL_FILE, "remote-name", "remote-name-all", "config", "libcurl", "etag-save", "hsts", "alt-svc", "ssl-sessions"];
 
 function curlWrites(args) {
   return args.some((arg, i) => {
+    if (arg.includes("%output{")) return true; // curl -w can redirect to a file
     if (arg.startsWith("--")) {
       const [name, inline] = arg.slice(2).split(/=(.*)/s);
       // curl accepts shortened option names; "cookie" is an option of its own.
@@ -27,17 +29,18 @@ function gitWrites(args) {
   const at = args[0] === "-C" ? 2 : 0;
   const sub = args[at], rest = args.slice(at + 1);
   if (rest.some((a) => /^--(output|open-files-in-pager|ext-diff)(=|$)/.test(a))) return true;
-  if (sub === "grep") return rest.some((a) => /^-[a-zA-Z]*O/.test(a));
+  if (sub === "grep") return rest.some((a) => /^(-[^-efmABC]*O|--op)/.test(a));
   if (sub !== "branch") return false;
   const lists = rest.some((a) => /^(-l|--list|--(no-)?(contains|merged)|--points-at)(=|$)/.test(a));
-  return rest.some((a) => (a.startsWith("-") ? !/^(-[arvl]+|--(all|remotes|verbose|list|show-current|(no-)?contains|(no-)?merged|points-at|sort|format|(no-)?color|(no-)?column)(=.*)?)$/.test(a) : !lists));
+  const valued = /^--(sort|format|points-at)$/;
+  return rest.some((a, i) => (valued.test(rest[i - 1] ?? "") ? false : a.startsWith("-") ? !/^(-[arvli]+|--(ignore-case|(no-)?abbrev|all|remotes|verbose|list|show-current|(no-)?contains|(no-)?merged|points-at|sort|format|(no-)?color|(no-)?column)(=.*)?)$/.test(a) : !lists));
 }
 
 /** True when the words of one command (env assignments first, `rtk` prefix allowed) can write or execute. */
 export function readOnlyCommandWrites(words) {
   let i = 0;
-  for (; i < words.length && /^\w+\+?=/.test(words[i]); i++) if (RISKY_ENV.test(words[i])) return true;
-  if (words[i] === "rtk") i++;
+  for (; i < words.length && /^\w+\+?=/.test(words[i]); i++) if (RISKY_ENV.test(words[i]) && !SAFE_ENV.test(words[i])) return true;
+  if (words[i] === "rtk") i += words[i + 1] === "bypass" ? 2 : 1;
   const prog = (words[i] ?? "").toLowerCase().replace(/\.exe$/, ""), args = words.slice(i + 1);
   switch (prog) {
     case "git": return gitWrites(args);

@@ -9,7 +9,8 @@ tools:
   - run_command
 readOnly: true
 commandAllowlist:
-  - '^git\s+(?:-C\s+[^\s=]+\s+)?(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
+  - '^git\s+(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
+  - '^cat\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
 owns:
   - '.swarm/current/reviews/spec.md'
 ---
@@ -22,7 +23,7 @@ Independently audit repository changes against the plan's Acceptance Criteria, C
 1. Read repo `AGENTS.md`, the plan (`plan.md` / `plan.json`), contracts, and inspect all workspace changes since the run's base commit via `git status`, `git diff <base>`, and `read_file`.
 2. **Delta Spec Audit (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`):** Verify every `[ADDED]` behavior exists, every `[MODIFIED]` contract matches the new spec without breaking preserved behavior, and every `[REMOVED]` behavior/field is cleanly retired.
 3. Verify nothing is missing and nothing is out of scope across every AC and Contract.
-4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; the command and exit code are in `verify` in `.swarm/current/run.json`.
+4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 5. Flag any weakened, skipped, commented-out, or deleted test assertions as `[Critical]`/`[Important]`.
 6. **Docs sync:** For each changed behavior, command, option, config key or public name, search `README.md`, `CHANGELOG.md` and the docs for it. Docs that are now wrong, or a user-visible change with no docs, are `[Important]`. Internal-only changes need none.
 7. When auditing a plan before start, inspect repo paths, 6 edge-case groups, source-grounded signatures (`UNVERIFIED` resolved), NFR verification layers (`<bundle>/skills/d3n-nfr-audit/SKILL.md`), and lane soundness.

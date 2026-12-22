@@ -4,6 +4,7 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { loadRoleDefaults } from "./agents.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
@@ -37,7 +38,15 @@ function commandEntriesFor(ctx, repoRoot) {
   return ctx.commands.map((command) => ({ command, cwd: fallbackCwd }));
 }
 
-function checkRoleCommands(commands, roleEntry, inspected) {
+/** True when git would run outside the repo or inside the state folder, where a planted .git/config can start programs. */
+function gitDirEscapes(dir, repoReal, stateReal) {
+  if (!repoReal) return false;
+  if (/[$`]|(^|[\\/])-$/.test(dir)) return true; // the shell decides where this is
+  const real = normAbs(dir);
+  return !isSameOrInside(real, repoReal) || isSameOrInside(real, stateReal);
+}
+
+function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal) {
   if (!roleEntry || commands.length === 0) return null;
   const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;
   if (list && list.length === 0) {
@@ -59,16 +68,26 @@ function checkRoleCommands(commands, roleEntry, inspected) {
   for (let idx = 0; idx < commands.length; idx++) {
     const cmd = commands[idx];
     const segs = scan(cmd);
+    let dir = inspected[idx]?.cwd ?? repoReal ?? "";
+    const resolveDir = (to) => path.resolve(dir, to.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()).replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, "."));
     for (const seg of segs) {
       let i = 0;
       while (i < seg.words.length && /^\w+\+?=/.test(seg.words[i])) i++;
       if (seg.words[i] === "rtk") i++; // the rtk plugin rewrites `git diff` to `rtk git diff` before this hook sees it
-      const segText = seg.words.slice(i).join(" ");
+      if (seg.words[i - 1] === "rtk" && seg.words[i] === "bypass") i++;
+      const argv = seg.words.slice(i);
+      let gitDir = dir;
+      if (argv[0] === "git" && argv[1] === "-C") gitDir = resolveDir(argv.splice(1, 2)[1] ?? "");
+      const segText = argv.join(" ");
       if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
         return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
       }
-      if (allow && segText && seg.words[i] !== "cd" && !allow.some((re) => re.test(segText))) {
+      if (allow && segText && argv[0] !== "cd" && !allow.some((re) => re.test(segText))) {
         return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
+      }
+      if (argv[0] === "cd") dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
+      if (roleEntry.readOnly && argv[0] === "git" && gitDirEscapes(gitDir, repoReal, stateReal)) {
+        return `[Law #2] Read-only role "${roleEntry.role}" can run git only inside the repo and outside the run state folder (${seg.words.join(" ")}).`;
       }
       if (roleEntry.readOnly && readOnlyCommandWrites(seg.words)) {
         return `[Law #2] Read-only role "${roleEntry.role}" cannot use options that write files or run programs (${seg.words.join(" ")}).`;
@@ -155,7 +174,10 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const repoRoot = paths?.repoRoot ?? ctx?.repoRoot ?? null;
   const repoReal = repoRoot ? normAbs(repoRoot) : null;
   const bundleReal = bundleRoot ? normAbs(bundleRoot) : null;
-  const protectedRoots = [...new Set([bundleRoot, bundleReal].filter(Boolean))];
+  const homeReal = normAbs(os.homedir());
+  // When the home directory is a symlink, commands name the bundle through the unresolved path.
+  const viaHome = bundleReal && isSameOrInside(bundleReal, homeReal) ? path.join(os.homedir(), path.relative(homeReal, bundleReal)) : null;
+  const protectedRoots = [...new Set([bundleRoot, bundleReal, viaHome].filter(Boolean))];
   const hookConfigReals = repoReal
     ? HOOK_CONFIG_FILES.map((rel) => normAbs(path.join(repoReal, rel)))
     : [];
@@ -347,7 +369,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         }
       } else {
         const roleDef = roleDefaults[role] ?? {};
-        const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef }, inspected);
+        const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef }, inspected, repoReal, normAbs(paths.swarmDir));
         if (roleCmdErr !== null) {
           return deny(`[E_OUT_OF_SCOPE] ${roleCmdErr}`);
         }
