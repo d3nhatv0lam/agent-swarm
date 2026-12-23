@@ -34,7 +34,8 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 ## Autonomy
 
 - **Left open after `autonomy`** *(2026-12-23, shipped by [`2026-12-23-autonomy`](specs/2026-12-23-autonomy/design.md))*
-  - **Live checks not done:** no session has run the hands-off flow yet. The cases are in the "Live check" section of plan [`02-autonomy-workflow`](specs/2026-12-23-autonomy/plans/02-autonomy-workflow/plan.md).
+  - **Live checks not done:** Antigravity, Codex CLI, plans of a group running at the same time, a session really killed midway, a branch with a ready PR, no remote, a group with `"merge": "manual"`, and a session killed after the last commit. The other cases passed on Claude Code on 2026-12-23, with very small plans and a fake `gh`. The cases are in the "Live check" section of plan [`02-autonomy-workflow`](specs/2026-12-23-autonomy/plans/02-autonomy-workflow/plan.md).
+  - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
   - **No spending limit:** only the retry caps limit the quota that `auto` uses.
   - **No PR follow-up:** the agent does not watch CI or answer review comments.
   - **GitHub only:** the PR step needs `gh`; on other hosts the PR is opened by hand.

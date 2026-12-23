@@ -30,7 +30,7 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
 2. Check `git status --short` and confirm a clean working tree on a non-`main`/`master` branch.
 3. Read repo `AGENTS.md`, the plan, `docs/LESSONS.md` (if present), and `.swarm/config.json` (if present).
 4. Before the first plan, read `autonomy` from `.swarm/config.json` in the primary checkout (missing means `manual`). If it is `"auto"`, check that `git remote` lists `origin` and that `gh auth status` succeeds. If not, tell the human now that the flow will stop before the push.
-5. For a plan with a `group` in `spec.json`, whether you were given the spec directory or only the plan directory, first run `d3n-swarm spec worktree list <specDir> --group <g>`, because `spec status` shows these plans as `READY` until the merge. Run `spec worktree open` only when that list is empty, start each plan in its own worktree, never in the primary checkout, and do not run a plan again that the list shows as `closed`. Start the run: `d3n-swarm start <planDir> --as <harness> --json`. Keep the returned `--token` in memory (never write it to disk).
+5. For a plan with a `group` in `spec.json`, whether you were given the spec directory or only the plan directory, first run `d3n-swarm spec worktree list <specDir> --group <g>`, because `spec status` shows these plans as `READY` until the merge. Run `spec worktree open` only when that list is empty. If it refuses because the plan branches already exist, stop and ask the human; never delete the branches. Start each plan in its own worktree, never in the primary checkout, and do not run a plan again that the list shows as `closed`. Start the run: `d3n-swarm start <planDir> --as <harness> --json`. Keep the returned `--token` in memory (never write it to disk).
 
 ## 2. Task Execution & Verify Flow
 1. For each task wave in dependency order:
@@ -66,7 +66,7 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
    - Given a plan directory: do not start other plans. If the plan is in a parallel group, stop after the commit and report that the group must be merged first; otherwise go to step 5.
    - Given a spec directory: run `d3n-swarm spec status <specDir>` in the primary checkout and run the next `READY` plan. For a plan with a `group`, use step 3. When every plan is `CLOSED`, go to step 5. If none is `READY` but some are not `CLOSED`, stop.
 3. **Parallel group:** use `d3n-swarm spec worktree list <specDir> --group <g>` instead of `spec status`; until the merge, the primary checkout still shows these plans as `READY`.
-   - Run `spec worktree open` only when that list is empty. Run and commit each plan only in its own worktree, and do not run a plan again that is `closed`.
+   - Run `spec worktree open` only when that list is empty. If it refuses because the plan branches already exist, stop and ask the human; never delete the branches. Run and commit each plan only in its own worktree, and do not run a plan again that is `closed`.
    - When every plan of the group is `closed` and not `dirty`, run `d3n-swarm spec worktree verify-merge <specDir> --group <g> --apply` from the primary checkout. Never replace it with a manual `git merge`. If one plan is stuck, the others may finish, but merge nothing.
    - Keep the group's worktrees and list them in the report; the human removes them.
 4. **Group lessons:** after the merge, add the lessons from each plan's `handover.md` to `docs/LESSONS.md` in one commit. Then go back to step 2.

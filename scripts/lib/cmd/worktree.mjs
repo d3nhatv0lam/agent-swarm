@@ -216,7 +216,10 @@ export async function list(args = [], ctx = {}) {
     const specId = specObj.id;
     const allWts = listWorktrees(primaryRoot, gitOpts);
     const wtByBranch = new Map(allWts.filter((w) => w.branch).map((w) => [w.branch, w]));
-    const specRelFromPrimary = relativeTo(absSpecDir, primaryRoot);
+    // Ask git, because specDir may be in a linked worktree or behind a symlink, not under primaryRoot.
+    const prefix = git(absSpecDir, ["rev-parse", "--show-prefix"], gitOpts);
+    if (prefix.status !== 0) fail("E_USAGE", { specDir: absSpecDir }, "specDir must be inside a git repository");
+    const specRel = prefix.stdout.trim();
 
     const plans = (Array.isArray(specObj.plans) ? specObj.plans : []).filter(
       (p) => !flags.group || p.group === flags.group
@@ -238,7 +241,7 @@ export async function list(args = [], ctx = {}) {
           runStatus = "corrupt";
         }
       }
-      const handoverRel = toPosix(path.posix.join(specRelFromPrimary ?? "", "plans", p.id, "handover.md"));
+      const handoverRel = toPosix(path.posix.join(specRel, "plans", p.id, "handover.md"));
       const closed = isPlanClosedOnBranch(primaryRoot, expectedBranch, handoverRel, gitOpts);
       const dirty = !isClean(wt.path, { excludeDirs: [wtPaths.swarmDir], ...gitOpts });
 

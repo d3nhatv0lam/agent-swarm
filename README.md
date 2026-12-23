@@ -312,7 +312,9 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
   3. Runs the tests on the last commit.
   4. Pushes the feature branch and opens a **draft** PR, or updates the branch's open draft PR with a comment. The PR says that the run was hands-off.
 
-It needs a remote named `origin` and a logged-in `gh`. It starts from plans you already have; it does not approve a design for you. Apart from the merge default, the flow is instructions to the agent, not code, and it has not been tested in a live session yet.
+It needs a remote named `origin` and a logged-in `gh`. It starts from plans you already have; it does not approve a design for you. Apart from the merge default, the flow is instructions to the agent, not code.
+
+It has been tried live on Claude Code only, with very small plans and a fake `gh`: `manual`, two plans in sequence, a parallel group (its plans ran one after the other), resuming from a prepared state where a group was committed but not merged, and a failing pre-commit hook. Not tried yet: Antigravity and Codex CLI, a branch with a ready PR, a repo without a remote, a group with `"merge": "manual"`, and a session that dies after the last commit.
 
 **What `auto` never does:**
 - Commit or push in a worktree while a run exists there. In a parallel group, one plan can be committed while another still runs in its own worktree. Workers and reviewers never commit or push.

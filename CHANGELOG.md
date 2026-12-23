@@ -8,13 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - `.swarm/config.json` accepts `autonomy`: `"manual"` (default) or `"auto"`. `close` returns the value and prints it.
-- With `"auto"`, the orchestrator commits after each plan, runs the other ready plans of the spec, merges parallel groups, runs the tests, pushes the feature branch and opens a draft PR. **Code you have not read leaves your machine.** It never merges the PR, releases, publishes, deploys or pushes a protected branch. See "Hands-off runs" in the README for when it stops. Not tested in a live session yet.
+- With `"auto"`, the orchestrator commits after each plan, runs the other ready plans of the spec, merges parallel groups, runs the tests, pushes the feature branch and opens a draft PR. **Code you have not read leaves your machine.** It never merges the PR, releases, publishes, deploys or pushes a protected branch. See "Hands-off runs" in the README for when it stops, and for what has been tried live (small plans and a fake `gh`, on Claude Code only).
 - **On Antigravity with `--dangerously-skip-permissions`, an agent can turn `auto` on without the question being shown.**
 
 ### Changed
 - `verify-merge --apply` uses `autonomy` when a group sets no `merge`, so with `"auto"` it merges without asking.
 - The merge policy is now `manual` when the committed `spec.json` does not match the schema, or `groups` has a name that no plan uses. A typo in a plan's own `group` cannot be detected.
 - `d3n-plan-intake` leaves `groups.<name>.merge` out when you choose no policy.
+- `/agent-swarm` runs a plan that belongs to a parallel group in its own worktree, also when you give it only the plan directory and with `"manual"`. Before, such a plan could run in the primary checkout, and `verify-merge` then refused the group.
+
+### Fixed
+- `spec worktree list` no longer shows closed plans as `closed=false` when it runs inside a linked worktree.
 
 ## [0.2.0] - 2026-12-23
 

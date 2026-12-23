@@ -61,7 +61,7 @@ const C04 = [
   ["AC-2 continue: plan directory runs alone, group stops after commit", /^\s*- Given a plan directory/, [/do not start other plans/i, /parallel group, stop after the commit/]],
   ["AC-2 continue: spec directory takes the next READY plan", SPECDIR, [/spec status <specDir>.*primary checkout/, /next `READY` plan/]],
   ["AC-2 group: worktree list instead of spec status", GROUP, [/spec worktree list <specDir> --group <g>.*instead of `spec status`/, /still shows .*`READY`/]],
-  ["AC-2 group: open only when empty, run and commit in its worktree", OPEN, [/only when that list is empty/, /run and commit each plan only in its own worktree/i]],
+  ["AC-2 group: open only when empty, run and commit in its worktree", OPEN, [/only when that list is empty/, /branches already exist, stop and ask the human; never delete the branches/, /run and commit each plan only in its own worktree/i]],
   ["AC-2 group: verify-merge --apply from primary, no manual git merge", MERGE, [/`closed` and not `dirty`/, /--apply` from the primary checkout/, /never replace it with a manual `git merge`/i]],
   ["AC-2 group: worktrees kept and listed", /^\s+- Keep the group's worktrees/, [/list them in the report/, /human removes them/]],
   ["AC-2 group lessons added after the merge in one commit", /^4\. \*\*Group lessons/, [/after the merge/, /handover\.md/, /docs\/LESSONS\.md` in one commit/, /back to step 2/]],
@@ -127,8 +127,8 @@ for (const file of ["agents/orchestrator.md", "skills/agent-swarm/SKILL.md"]) {
       has(line(text, BEFORE_START[file][0]), [
         /first run `d3n-swarm spec worktree list <specDir> --group <g>`/,
         /because `spec status` shows these plans as `READY` until the merge/,
-        /spec worktree open[^`]*` only when that list is empty/,
-        /start each plan in its own worktree/,
+        /spec worktree open[^`]*` only when that list is empty\. If it refuses because the plan branches already exist, stop and ask the human; never delete the branches/,
+        /Start each plan in its own worktree/,
         /do not run a plan again that the list shows as `closed`/
       ]);
     });
@@ -267,7 +267,8 @@ test("TC-06 AC-6 README explains both values and the risks", () => {
     /\*\*`"auto"`\*\*/,
     /Code you have not read leaves your machine/,
     /Antigravity with `--dangerously-skip-permissions`.*turn `auto` on without you seeing/,
-    /has not been tested in a live session/
+    /tried live on Claude Code only/,
+    /Not tried yet: Antigravity and Codex CLI/
   ]);
 });
 
@@ -291,7 +292,7 @@ test("TC-07 AC-7 CHANGELOG [Unreleased]", () => {
   has(unreleased, [
     /`autonomy`: `"manual"` \(default\) or `"auto"`/,
     /^- \*\*On Antigravity with `--dangerously-skip-permissions`.*\*\*$/m,
-    /Not tested in a live session/,
+    /tried live \(small plans and a fake `gh`, on Claude Code only\)/,
     /does not match the schema, or `groups` has a name that no plan uses/
   ]);
 });

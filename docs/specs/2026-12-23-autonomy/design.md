@@ -1,6 +1,6 @@
 # Design: One `autonomy` switch for hands-off runs
 
-> Status: APPROVED by the user on 2026-12-23. Implemented by plans 01 and 02; the live checks are not done yet.
+> Status: APPROVED by the user on 2026-12-23. Implemented by plans 01 and 02; some live checks are still open, see `docs/BACKLOG.md`.
 
 ## Context
 

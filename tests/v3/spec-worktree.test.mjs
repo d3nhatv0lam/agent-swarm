@@ -274,6 +274,16 @@ describe("Tier 2: spec.json parallel group worktrees, cross-worktree status, and
     completeAndCommitPlanInWorktree(wtAuth.path, `${specRel}/plans/01-auth`, "src/auth/a.js", "export const a = 1;\n", "tests/auth/a.test.js");
     completeAndCommitPlanInWorktree(wtBill.path, `${specRel}/plans/02-billing`, "src/billing/b.js", "export const b = 2;\n", "tests/billing/b.test.js");
 
+    // `list` gives the same answer from the primary checkout and from a linked worktree
+    for (const cwd of [repoRoot, wtAuth.path]) {
+      const res = runSwarmCli(["spec", "worktree", "list", specRel, "--group", "phase-1", "--json"], { cwd });
+      assert.deepEqual(res.json.worktrees.map((w) => [w.planId, w.closed, w.dirty]), [["01-auth", true, false], ["02-billing", true, false]], `list from ${cwd}`);
+    }
+    for (const [spec, cwd] of [[specAbs, wtAuth.path], [path.join(wtBill.path, specRel), repoRoot]]) {
+      const res = runSwarmCli(["spec", "worktree", "list", spec, "--json"], { cwd });
+      assert.ok(res.json.worktrees.length === 2 && res.json.worktrees.every((w) => w.closed), `absolute ${spec} from ${cwd}`);
+    }
+
     // 3a. Dry-run verify-merge reports clean, 0 conflicts, 0 overlaps, manual policy
     const dryRes = runSwarmCli(["spec", "worktree", "verify-merge", specRel, "--group", "phase-1", "--json"], { cwd: repoRoot });
     assert.equal(dryRes.status, 0, dryRes.stderr || dryRes.stdout);

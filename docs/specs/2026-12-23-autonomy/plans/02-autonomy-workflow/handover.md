@@ -37,6 +37,10 @@ Base: a1609a55307c881a6f9de4c869ca0bd50bbb7cd0
 - Not checked: which repository `gh pr create` picks when `origin` is a fork.
 - The flow is instructions, not code. The hook does not check `autonomy`.
 
+## After Close
+
+On 2026-12-23, five live cases passed on Claude Code with a fake `gh`. The user agreed to describe them in the README and CHANGELOG before all rows of "Live check" are done, with the open ones listed. They led to a fix in `spec worktree list`. The two Minor findings above are fixed: when `open` refuses because the branches exist, the prompts say to stop and ask the human.
+
 ## Pitfalls & Lessons
 
 - The first version put the group rules only in the section after `close`. A new session starts at the top of the prompt, so after a kill before the merge it had no route to the merge. See `docs/LESSONS.md`, `[Plan]`.
