@@ -2,6 +2,7 @@
 
 | Capability | Antigravity (`agy`) | Claude Code (`claude`) | Codex CLI (`codex`) | Generic (`AGENTS.md`) |
 | :--- | :--- | :--- | :--- | :--- |
+| **Tried in real sessions** | Yes | Yes | No: automated tests with sample data from the public docs | No: automated tests of the installer and the CLI |
 | **Adapter Export** | Native plugin bundle | `sync-adapters --target claude` (`.claude/agents/*.md`, `.claude/skills/`, `.claude/settings.json`) | `sync-adapters --target codex` (`.codex/agents/*.toml`, `.agents/skills/`, `.codex/hooks.json`) | `sync-adapters --target generic` (`AGENTS.md` marker block, `.agent-swarm/roles/*.md`, `.agent-swarm/*.md`) |
 | **Hook Script** | `scripts/hook-agy.mjs` (`PreToolUse` + `PostToolUse`) | `scripts/hook-claude.mjs` (`PreToolUse` + `PostToolUse` on `Agent\|Task`) | `scripts/hook-codex.mjs` (`PreToolUse`, requires `/hooks` trust) | None (CLI gates via `d3n-swarm`) |
 | **Deny / Ask Wire Format** | Deny: `{"decision":"deny","reason":"..."}` · Ask: `{"decision":"force_ask","reason":"..."}` · Pass: empty stdout (`exit 0`) | Deny/Ask: `hookSpecificOutput.permissionDecision = "deny"\|"ask"` · Pass: empty stdout (`exit 0`) | Deny: stderr + `exit 2` (ask falls back to deny) · Pass: empty stdout (`exit 0`) | CLI exit codes (`0`, `2`, `64`, `73`) |
