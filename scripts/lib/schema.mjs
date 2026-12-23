@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_FILE_BYTES } from "./errors.mjs";
+import { CHECKED, LAUNCHERS } from "./hook-rules.mjs";
+import { progOf } from "./wrappers.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -383,6 +385,24 @@ function primaryConfigFileForLinkedWorktree(paths, fsImpl) {
   }
 }
 
+/** Why a `commands.wrappers` entry is refused, or null. Skipping a program the hook checks would hide `git push`. */
+function wrapperProblem(entry) {
+  const [first, ...rest] = entry.split(" ").map(progOf);
+  const rtk = first === "rtk" && rest.length > 0; // `rtk proxy`: rtk itself is skipped already
+  const bad = !rtk && LAUNCHERS.has(first) ? first : [first, ...rest].find((w, i) => CHECKED.has(w) && !(rtk && i === 0));
+  return bad ? `"${entry}" cannot be a wrapper: the hook already checks "${bad}"` : null;
+}
+
+/** Schema errors of a parsed config, plus wrappers that would hide a checked program. */
+export function configErrors(config, schemas) {
+  const { errors } = validate(schemas["config.schema.json"], config, { schemas });
+  if (errors.length > 0) return errors;
+  return (config.commands?.wrappers ?? []).flatMap((w, i) => {
+    const message = wrapperProblem(w);
+    return message ? [{ path: `$.commands.wrappers[${i}]`, message }] : [];
+  });
+}
+
 export function readConfig(paths, { bundleRoot = DEFAULT_BUNDLE_ROOT, schemas, fs: fsOverride } = {}) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   let configFile = paths?.configFile;
@@ -459,10 +479,7 @@ export function readConfig(paths, { bundleRoot = DEFAULT_BUNDLE_ROOT, schemas, f
     };
   }
 
-  const activeSchemas = schemas ?? loadSchemas(bundleRoot);
-  const res = validate(activeSchemas["config.schema.json"], parsed, { schemas: activeSchemas });
-  if (!res.ok) {
-    return { status: "invalid", config: null, errors: res.errors };
-  }
+  const errors = configErrors(parsed, schemas ?? loadSchemas(bundleRoot));
+  if (errors.length > 0) return { status: "invalid", config: null, errors };
   return { status: "ok", config: parsed, errors: [] };
 }

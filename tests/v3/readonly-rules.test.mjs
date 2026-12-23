@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decide } from "../../scripts/lib/run-hook.mjs";
-import { scan } from "../../scripts/lib/hook-rules.mjs";
+import { scan } from "../../scripts/lib/shell-scan.mjs";
 import { readOnlyCommandWrites } from "../../scripts/lib/readonly-rules.mjs";
 import { REPO_ROOT, makeTempRepo, runSwarmCli } from "./helpers.mjs";
 

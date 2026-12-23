@@ -119,6 +119,36 @@
       },
       "description": "Model lists for this repo. Each list replaces the one in models.json; plan.json models win over both."
     },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wrappers": {
+          "$ref": "#/$defs/commandList",
+          "description": "Tools that run another command, such as `abc git push`. The hook skips them and checks the real command."
+        },
+        "readOnly": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "spec-reviewer": {
+              "$ref": "#/$defs/commandList"
+            },
+            "quality-reviewer": {
+              "$ref": "#/$defs/commandList"
+            },
+            "security-agent": {
+              "$ref": "#/$defs/commandList"
+            },
+            "ui-agent": {
+              "$ref": "#/$defs/commandList"
+            }
+          },
+          "description": "Extra commands per read-only role, matched by whole words. The hook cannot tell whether they write: adding node or npm test lets that role change the repo."
+        }
+      },
+      "description": "Command-line tools the hook does not know."
+    },
     "worktree": {
       "type": "object",
       "additionalProperties": false,
@@ -148,6 +178,14 @@
     }
   },
   "$defs": {
+    "commandList": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._/@+][A-Za-z0-9._/@+-]*( [A-Za-z0-9._/@+-]+)*$"
+      },
+      "description": "Plain words separated by one space; not a regex."
+    },
     "argv": {
       "type": "array",
       "minItems": 1,
