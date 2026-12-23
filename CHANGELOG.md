@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 - `.swarm/config.json` accepts `autonomy`: `"manual"` (default) or `"auto"`. `close` returns the value and prints it.
 - With `"auto"`, the orchestrator commits after each plan, runs the other ready plans of the spec, merges parallel groups, runs the tests, pushes the feature branch and opens a draft PR. **Code you have not read leaves your machine.** It never merges the PR, releases, publishes, deploys or pushes a protected branch. See "Hands-off runs" in the README for when it stops, and for what has been tried live (small plans and a fake `gh`, on Claude Code only).
@@ -29,6 +31,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - `spec worktree list` no longer shows closed plans as `closed=false` when it runs inside a linked worktree.
+
+### Upgrade note
+- Older versions reject a config that has `autonomy`. Add it only after every install that uses the repo is upgraded.
+- Restart open agent sessions after upgrading, so they load the new prompts.
+- A `design.md` without `Status: APPROVED` makes `d3n-plan-intake` stop or ask. Set the status in designs that you already approved.
 
 ## [0.2.0] - 2026-12-23
 
