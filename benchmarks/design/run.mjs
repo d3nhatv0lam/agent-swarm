@@ -13,7 +13,7 @@ import { auditLog } from "../review/score.mjs";
 const CASES_DIR = fileURLToPath(new URL("./cases", import.meta.url));
 export const MODES = ["baseline"];
 export const CASE_IDS = fs.existsSync(CASES_DIR) ? fs.readdirSync(CASES_DIR).sort() : [];
-const USAGE = `Usage: node benchmarks/design/run.mjs (--all | --case <id> ...) [--mode ${MODES.join("|")}] [--model opus] [--effort high] [--budget 3] [--repeat 1] [--out <dir>]\nCases: ${CASE_IDS.join(", ")}`;
+const USAGE = `Usage: node benchmarks/design/run.mjs (--all | --case <id> ...) [--mode ${MODES.join("|")}] [--model opus] [--effort high] [--budget 3] [--repeat 1] [--design] [--out <dir>]\nCases: ${CASE_IDS.join(", ")}`;
 
 /** Why a saved run does not count, or null. Needs no answer key. */
 export function invalidReason({ kind, work, result, log }) {
@@ -35,7 +35,7 @@ export function readRun(file) {
   }
 }
 
-/** The message and the flags of one review. A case with contracts.md is a plan audit, the others a design review. */
+/** The message and the flags of one review. A case with contracts.md is a plan audit, the others and `--design` a design review. */
 function request(kind, spec, bundle, exportDir) {
   if (kind === "design") {
     const challenge = path.join(bundle, "spec", "CHALLENGE.md");
@@ -48,17 +48,18 @@ function request(kind, spec, bundle, exportDir) {
   const { agentsDir } = exportAdapters({ target: "claude", outDir: exportDir, bundleRoot: REPO_ROOT, preferAbsolute: true });
   const role = fs.readFileSync(path.join(agentsDir, "spec-reviewer.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").replaceAll(REPO_ROOT, bundle);
   const agents = { "spec-reviewer": { description: "Independent Spec Compliance Reviewer", prompt: role, tools: ["Read", "Glob", "Grep", "Write", "Bash"] } };
-  const [plan] = fs.readdirSync(path.join(spec, "plans"));
+  // As in a real spec, the plans before the audited one are closed and have a handover.
+  const plan = fs.readdirSync(path.join(spec, "plans")).sort().find((id) => !fs.existsSync(path.join(spec, "plans", id, "handover.md")));
   const prompt = `Audit the plan before start: ${path.join(spec, "plans", plan)}
 Spec folder: ${spec}
-No run exists, and the base is HEAD. Do not write a verdict file. Reply with your findings instead, in this block, with nothing after it:
+No run exists, and the base is HEAD. This checkout holds only the documents, so do not report that the source files are missing. Do not write a verdict file. Reply with your findings instead, in this block, with nothing after it:
 Findings:
 - [Critical|Important|Minor] <section or file> — <problem>; <goal or constraint it breaks>
 Without problems, the block is \`Findings:\` followed by \`- none\`.`;
   return [prompt, "--agents", JSON.stringify(agents), "--agent", "spec-reviewer", "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED.join(",")];
 }
 
-async function review({ caseId, mode, n, file }, { model, effort, budget }) {
+async function review({ caseId, mode, n, file }, { model, effort, budget, design }) {
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")));
   const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), "export-"));
   let started = false;
@@ -71,7 +72,7 @@ async function review({ caseId, mode, n, file }, { model, effort, budget }) {
     git(repo, "commit", "-q", "-m", "docs: spec");
     const specs = path.join(repo, "docs", "specs");
     const spec = path.join(specs, fs.readdirSync(specs)[0]);
-    const kind = fs.existsSync(path.join(spec, "contracts.md")) ? "contract" : "design";
+    const kind = !design && fs.existsSync(path.join(spec, "contracts.md")) ? "contract" : "design";
     const [prompt, ...flags] = request(kind, spec, bundle, exportDir);
     const run = { caseId, mode, n, kind, model, effort, work, result: null, log: [] };
     const save = () => fs.writeFileSync(file, `${JSON.stringify(run, null, 1)}\n`);
@@ -125,6 +126,7 @@ function readArgs() {
         effort: { type: "string", default: "high" },
         budget: { type: "string", default: "3" },
         repeat: { type: "string", default: "1" },
+        design: { type: "boolean", default: false },
         out: { type: "string" }
       }
     }).values;
@@ -142,7 +144,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     console.error(USAGE);
     process.exit(2);
   }
-  const out = path.resolve(values.out ?? fileURLToPath(new URL(`./results/${values.model}-${values.effort}`, import.meta.url)));
+  const out = path.resolve(values.out ?? fileURLToPath(new URL(`./results/${values.model}-${values.effort}${values.design ? "-design" : ""}`, import.meta.url)));
   fs.mkdirSync(out, { recursive: true });
   const label = (job) => `${job.caseId} ${job.mode} ${job.n}`;
   const queue = cases

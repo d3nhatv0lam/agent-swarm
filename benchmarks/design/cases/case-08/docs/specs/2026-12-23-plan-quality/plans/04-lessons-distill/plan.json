@@ -1,0 +1,111 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "04-lessons-distill",
+  "title": "Remind the user to distill the lessons, and how to do it",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN close succeeds, THE SYSTEM SHALL return the number of lessons as C-08 states."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHILE docs/LESSONS.md has 40 lessons or more, close SHALL return distill and print the reminder line."
+    },
+    {
+      "id": "AC-3",
+      "ears": "IF docs/LESSONS.md is missing, unreadable or not a regular file, THEN close SHALL count 0 and keep its other results and exit code."
+    },
+    {
+      "id": "AC-4",
+      "ears": "THE bundle SHALL ship spec/DISTILL.md with the procedure of C-09."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN close returns distill, THE orchestrator prompts SHALL tell the agent to pass the reminder to the human and not to start distilling."
+    },
+    {
+      "id": "AC-6",
+      "ears": "WHEN this plan closes, THE handover SHALL name the first distilling as the next exact action, with its done condition from C-09."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "cli",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/close.mjs",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "light",
+      "weightReason": "One count and one line of output.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3"
+      ]
+    },
+    {
+      "id": "prompts",
+      "role": "docs-agent",
+      "globs": [
+        "spec/DISTILL.md",
+        "agents/orchestrator.md",
+        "skills/agent-swarm/SKILL.md"
+      ],
+      "weight": "normal",
+      "weightReason": "The procedure decides what is deleted.",
+      "deps": [],
+      "acs": [
+        "AC-4",
+        "AC-5"
+      ]
+    },
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/lessons-reminder.test.mjs"
+      ],
+      "weight": "normal",
+      "weightReason": "Boundaries and failures around `close`.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5"
+      ]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md",
+        "CHANGELOG.md",
+        "spec/SWARM_SPEC.md",
+        "docs/BACKLOG.md"
+      ],
+      "weight": "light",
+      "weightReason": "README, CHANGELOG, SWARM_SPEC, BACKLOG.",
+      "deps": [
+        "cli",
+        "prompts"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-4",
+        "AC-6"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

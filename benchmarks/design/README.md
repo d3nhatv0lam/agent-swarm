@@ -1,6 +1,6 @@
 # Design benchmark
 
-Asks whether a longer set of challenge questions finds more seeded design problems than the one-sentence prompt in [`baseline.md`](baseline.md). It is the pilot of [`2026-12-23-plan-quality`](../../docs/specs/2026-12-23-plan-quality/): 4 cases, 3 with one seeded problem and 1 clean. The questions were never written, so only the baseline ran.
+Asks whether a longer set of challenge questions finds more seeded design problems than the one-sentence prompt in [`baseline.md`](baseline.md). Cases 01-04 are the pilot of [`2026-12-23-plan-quality`](../../docs/specs/2026-12-23-plan-quality/): 3 with one seeded problem and 1 clean. Cases 05-08 are real defects of this repo. The questions were never written, so only the baseline ran.
 
 **A human starts it or sets a cost limit, because it spends quota. Never run it in CI.** One run per case is a signal, not proof.
 
@@ -10,7 +10,7 @@ node benchmarks/design/run.mjs --all               # everything not done yet, 10
 node benchmarks/design/score.mjs benchmarks/design/results/opus-high
 ```
 
-Needs Linux, `bwrap` and a logged-in `claude`. Options: `--case` (repeatable), `--mode` (only `baseline`, the default), `--model` (default `opus`), `--effort` (`high`), `--budget` (dollars per review, `3`), `--repeat` (`1`), `--out` (`benchmarks/design/results/<model>-<effort>`). An unknown case or mode, no case, or a `--repeat` that is not a positive integer exits 2 before any review starts.
+Needs Linux, `bwrap` and a logged-in `claude`. Options: `--case` (repeatable), `--mode` (only `baseline`, the default), `--model` (default `opus`), `--effort` (`high`), `--budget` (dollars per review, `3`), `--repeat` (`1`), `--design` (review only `design.md`, also when the case has contracts), `--out` (`benchmarks/design/results/<model>-<effort>`, with `-design` added for `--design`). An unknown case or mode, no case, or a `--repeat` that is not a positive integer exits 2 before any review starts.
 
 A review is saved as `<case>.<mode>.<n>.json`. A valid one is skipped on the next run. It is invalid when it did not end with `success`, has no `Findings:` line, looked outside the case, or is a design review that never read the prompt. An unreadable file is invalid too. The next run renames an invalid one to `<case>.<mode>.<n>.invalid-<k>.json` and repeats it. After two invalid runs of one review, it is not started again: a human decides. A review that was killed or cut off stays in the folder as an invalid run with an unknown cost, and the scorer then says that the total is incomplete. Do not start two runners on the same `--out` folder: both would pay for the same review, and one result would overwrite the other.
 
@@ -18,7 +18,7 @@ The scorer costs no quota. It marks a seeded case `found` (a matching `Critical`
 
 ## Files
 
-- `cases/<id>/` is committed to a new repo for each review. A case with `contracts.md` is a contract case, the others are design cases.
+- `cases/<id>/` is committed to a new repo for each review. A case with `contracts.md` is a contract case, the others are design cases. A contract case audits the first plan without a `handover.md`.
 - `answers.mjs` is the key. Do not name a case after its defect. After you edit a case, older results cannot be scored with the new key: run it again into a new `--out`.
 - `results/` holds the full logs and is not committed.
 
@@ -68,3 +68,22 @@ What this does not show:
 - The seeded problems were written by the same model family that reviewed them, so they may suit it.
 
 To continue: when a real design defect slips past the challenge, add it as a case and run the baseline on it first. `tests/design-benchmark.test.mjs` checks the cases and the key.
+
+## Real defects, 2026-12-23
+
+Cases 05-08 hold this repo's own documents from the commit just before the run in which a `quality` review of the code found the defect. Only the handovers of closed plans were replaced, by one line, so that they give no hints.
+
+| Case | Defect that the documents left open | Plan audit | Design challenge |
+|---|---|---|---|
+| `case-05` | A misspelled or malformed `"manual"` counts as "not set", so `auto` merges without asking | 0/2 | 0/2 |
+| `case-06` | A session that dies before a group merge has no way on | 0/2 | 0/2 |
+| `case-07` | A restart loses the decisions that must be settled again | 0/2 | 0/2 |
+| `case-08` | The approved distilling table is not saved, so a restart loses it | 0/2 | 0/2 |
+
+Opus 5.6, effort `high`, 16 reviews, $5.82, all read by hand. **No review reported the defect, not even as `Minor`.** The scorer says `minor only` for one audit of `case-08`; that finding is about something else. The reviews did report other problems, which were not checked one by one.
+
+- The audits that ran before the real runs missed these four defects too, with the source code at hand.
+- In the first round the audits spent a finding on the missing source files. The second round told them that the checkout holds only documents; the result was the same.
+- `case-07` and `case-08` share one `design.md`, so their design challenges are four reviews of the same text.
+- The defects are of two kinds: a stopped session loses its state (three cases), and a malformed value falls through to the looser default (one case).
+- Not shown: whether scenario questions would find them. A question written from these cases would match them by design, so it also needs new cases that nobody used to write it, and a clean one for false alarms.

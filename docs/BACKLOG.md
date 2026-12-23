@@ -97,14 +97,20 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 ## Review Timing
 
-- **Check each task before it is closed, keep the full review at the end** *(2026-12-22, direction agreed; not scheduled)*
+- **Check each task before it is closed, keep the full review at the end** *(2026-12-22; on hold since 2026-12-23)*
   - **Problem:** `task done` checks only file scope, the plan and the base commit (`scripts/lib/cmd/task.mjs`). Test results are the worker's own claim, and `review start` waits for all tasks (`E_TASKS_OPEN`), so later tasks can build on a wrong one.
   - **Every task, before `task done`:** the orchestrator reads the task's diff and runs the related tests.
   - **Risky tasks only, before `task done`:** an independent reviewer reads that task's files. Risky means `heavy`, security-related, or a task that others depend on. The task is still `running`, so a fix does not use up `maxReopens`.
   - **End of run:** full `verify`, `spec` and `quality` reviews stay required, because per-task checks miss integration problems.
   - **Token cost:** higher when nothing is wrong (one more diff read per task, one more reviewer per risky task). It may pay off when an early fix avoids a reopen and a repeated full review. Not measured.
   - **First step:** prompts only (`agents/orchestrator.md`, `skills/agent-swarm/SKILL.md`, reviewer roles), no CLI change. Compare runs with and without it: tokens, defects caught early, reopens, repeated reviews. Make it a gate only if it pays off.
-  - **Related:** plan `04-delta-review` makes repeated reviews cheaper, so measure after it lands.
+  - **Measured on 2026-12-23,** over the 5 runs of that day (17 tasks, about $54 at list prices): all 5 failed their first review, each time with a green `verify`, so running the related tests again catches none of it. A reviewer for each risky task (10 of 17) would add about 14% and could have avoided the repeated review in at most 3 runs.
+  - **On hold because** in 4 of the 5 runs the defect was already open in the design or contracts, and a per-task reviewer checks against those same documents. Look at the design challenge and the plan audit first (next item).
+
+- **The design challenge and the plan audit miss real defects** *(2026-12-23, measured; next step is the user's decision)*
+  - **Problem:** 16 reviews of this repo's own documents found none of 4 real defects ([`benchmarks/design/README.md`](../benchmarks/design/README.md), "Real defects"). Three are a stopped session that loses its state, one is a malformed value that falls through to the looser default.
+  - **Idea:** ask for a walk through each step of a flow ("the session dies here: what does the next one see?") and for each value that opens a gate ("misspelled, wrong type, unknown name: what happens?"). Measure it on these cases, on new ones that were not used to write it, and on a clean one.
+  - **Also open:** the challenge gets only the path of `design.md`, not `contracts.md`, and nothing asks for a second audit after the contracts change.
 
 ## Publish Gate
 
@@ -127,6 +133,11 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The hook does not see an installer behind `npx -c`, `yarn`, `bun`, `xargs`, `$(…)`, a variable or a `node` option with a value. Most of these gaps also exist for `agent-swarm`. The command's own check for a run still applies.
   - Rare cases: with `git init --separate-git-dir`, a linked worktree does not see a run in the main checkout. A repository with a damaged `.git` counts as no repository. When both global bundles list the same harness, its hooks end up on the second one.
   - `npm` has no time limit there, so a hanging registry hangs the command.
+
+- **Clearer output of `d3n-swarm update`** *(2026-12-23, agreed with the user; small)*
+  - **Already current:** `0.4.1 (installed again)` reads as if something was overwritten for no reason. Say: "Already the latest version (0.4.1). Reinstalled to make sure hooks and skills are complete."
+  - **One line per agent:** `Adapters exported: claude, codex` leaves out Antigravity, which reads the bundle folder directly, so a user thought it was not updated. Name every agent, and put the Codex `/hooks` note on its line.
+  - **Keep reinstalling when the version is current:** skipping it once hid an update that had stopped before the hooks were installed.
 
 - **Leftovers from the PR #18 review** *(2026-12-22, low severity)*
   - `self-update --target local` still writes to `<repo>/.agents/plugins/agent-swarm`, which `start` refuses.
