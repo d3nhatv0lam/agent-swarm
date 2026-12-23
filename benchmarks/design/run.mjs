@@ -11,7 +11,8 @@ import { ALLOWED, PARALLEL, REPO_ROOT, runClaude } from "../review/run.mjs";
 import { auditLog } from "../review/score.mjs";
 
 const CASES_DIR = fileURLToPath(new URL("./cases", import.meta.url));
-export const MODES = ["baseline"];
+/** Each mode is the prompt file of that name. `candidate` is only for design reviews. */
+export const MODES = ["baseline", "candidate"];
 export const CASE_IDS = fs.existsSync(CASES_DIR) ? fs.readdirSync(CASES_DIR).sort() : [];
 const USAGE = `Usage: node benchmarks/design/run.mjs (--all | --case <id> ...) [--mode ${MODES.join("|")}] [--model opus] [--effort high] [--budget 3] [--repeat 1] [--design] [--out <dir>]\nCases: ${CASE_IDS.join(", ")}`;
 
@@ -36,11 +37,11 @@ export function readRun(file) {
 }
 
 /** The message and the flags of one review. A case with contracts.md is a plan audit, the others and `--design` a design review. */
-function request(kind, spec, bundle, exportDir) {
+function request(kind, mode, spec, bundle, exportDir) {
   if (kind === "design") {
     const challenge = path.join(bundle, "spec", "CHALLENGE.md");
     fs.mkdirSync(path.dirname(challenge), { recursive: true });
-    fs.copyFileSync(fileURLToPath(new URL("./baseline.md", import.meta.url)), challenge);
+    fs.copyFileSync(fileURLToPath(new URL(`./${mode}.md`, import.meta.url)), challenge);
     const agents = { reader: { description: "Reader", prompt: "You are a helpful assistant.", tools: ["Read", "Glob", "Grep"] } };
     return [`Follow ${challenge} for ${path.join(spec, "design.md")}`, "--agents", JSON.stringify(agents), "--agent", "reader"];
   }
@@ -73,7 +74,7 @@ async function review({ caseId, mode, n, file }, { model, effort, budget, design
     const specs = path.join(repo, "docs", "specs");
     const spec = path.join(specs, fs.readdirSync(specs)[0]);
     const kind = !design && fs.existsSync(path.join(spec, "contracts.md")) ? "contract" : "design";
-    const [prompt, ...flags] = request(kind, spec, bundle, exportDir);
+    const [prompt, ...flags] = request(kind, mode, spec, bundle, exportDir);
     const run = { caseId, mode, n, kind, model, effort, work, result: null, log: [] };
     const save = () => fs.writeFileSync(file, `${JSON.stringify(run, null, 1)}\n`);
     // Saved before the start, so that a killed or unreadable run still counts as an invalid one.
@@ -140,7 +141,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const values = readArgs();
   const cases = [...new Set(values.all ? CASE_IDS : (values.case ?? []))];
   const modes = [...new Set(values.mode)];
-  if (cases.length === 0 || cases.some((c) => !CASE_IDS.includes(c)) || modes.some((m) => !MODES.includes(m)) || !/^[1-9]\d*$/.test(values.repeat)) {
+  if (cases.length === 0 || cases.some((c) => !CASE_IDS.includes(c)) || modes.some((m) => !MODES.includes(m)) || (modes.includes("candidate") && !values.design) || !/^[1-9]\d*$/.test(values.repeat)) {
     console.error(USAGE);
     process.exit(2);
   }

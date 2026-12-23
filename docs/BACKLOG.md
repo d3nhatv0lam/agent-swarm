@@ -107,9 +107,11 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Measured on 2026-12-23,** over the 5 runs of that day (17 tasks, about $54 at list prices): all 5 failed their first review, each time with a green `verify`, so running the related tests again catches none of it. A reviewer for each risky task (10 of 17) would add about 14% and could have avoided the repeated review in at most 3 runs.
   - **On hold because** in 4 of the 5 runs the defect was already open in the design or contracts, and a per-task reviewer checks against those same documents. Look at the design challenge and the plan audit first (next item).
 
-- **The design challenge and the plan audit miss real defects** *(2026-12-23, measured; next step is the user's decision)*
+- **The design challenge and the plan audit miss real defects** *(2026-12-23, measured; a longer prompt was tried and not shipped)*
   - **Problem:** 16 reviews of this repo's own documents found none of 4 real defects ([`benchmarks/design/README.md`](../benchmarks/design/README.md), "Real defects"). Three are a stopped session that loses its state, one is a malformed value that falls through to the looser default.
-  - **Idea:** ask for a walk through each step of a flow ("the session dies here: what does the next one see?") and for each value that opens a gate ("misspelled, wrong type, unknown name: what happens?"). Measure it on these cases, on new ones that were not used to write it, and on a clean one.
+  - **Tried:** a prompt that walks through each step ("the flow stops here: what does the next one see?") and each value that opens a gate. It found 2 of the 4, the same two each time, and raised more blocking findings. The rule set beforehand was 3 of 4, so it is not shipped.
+  - **Idea:** let the author write the table instead of asking a reader to imagine it: one row per step with "saved where" and "next session does", and one row per gate value with "missing, misspelled, wrong type". An empty row is then visible, and `plan check` could refuse it. Not tried.
+  - **Reported by those reviews, not checked against the code or the current prompts:** a group merge whose tests fail or never ran, after which a new session starts the next plan on it; `spec worktree open` stopped after only some worktrees; a pre-commit hook that rewrites and re-stages files after the review; `autonomy` not read again before the push.
   - **Also open:** the challenge gets only the path of `design.md`, not `contracts.md`, and nothing asks for a second audit after the contracts change.
 
 ## Publish Gate

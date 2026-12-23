@@ -14,7 +14,7 @@ const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "")
 const BENCH = path.join(REPO, "benchmarks", "design");
 const posix = process.platform !== "win32";
 const REAL_IDS = ["case-05", "case-06", "case-07", "case-08"];
-const SPEC_IDS = ["case-01", "case-02", "case-03", "case-04", ...REAL_IDS];
+const SPEC_IDS = ["case-01", "case-02", "case-03", "case-04", ...REAL_IDS, "case-09", "case-10"];
 
 function tempDir(t, base = os.tmpdir()) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(base, "design-benchmark-")));
@@ -27,14 +27,14 @@ const caseFiles = (caseId) => fs.readdirSync(path.join(BENCH, "cases", caseId), 
 
 // ---- TC-01, TC-02: the cases and the key (AC-5, INV-06) ----
 
-test("AC-5 TC-01: the key and the case folders list the same ids, 7 seeded and 1 clean", () => {
+test("AC-5 TC-01: the key and the case folders list the same ids, 9 seeded and 1 clean", () => {
   const folders = fs.readdirSync(path.join(BENCH, "cases")).sort();
   assert.deepEqual(folders, SPEC_IDS);
   assert.deepEqual(Object.keys(answers).sort(), SPEC_IDS);
   assert.deepEqual([...CASE_IDS].sort(), SPEC_IDS);
-  assert.deepEqual(MODES, ["baseline"]);
+  assert.deepEqual(MODES, ["baseline", "candidate"]);
   assert.deepEqual(SPEC_IDS.filter((id) => answers[id].seeded === null), ["case-04"]);
-  assert.deepEqual(SPEC_IDS.map((id) => answers[id].kind).filter((_, i) => i !== 3), ["design", "design", "contract", ...REAL_IDS.map(() => "contract")]);
+  assert.deepEqual(SPEC_IDS.map((id) => answers[id].kind).filter((_, i) => i !== 3), ["design", "design", "contract", ...REAL_IDS.map(() => "contract"), "design", "design"]);
 });
 
 for (const caseId of SPEC_IDS) {
@@ -411,6 +411,16 @@ test("AC-2: an invalid run exits 1", { skip: !posix }, (t) => {
   fs.writeFileSync(replyFile, "I could not finish.");
   const r = run("--case", "case-01");
   assert.equal(r.status, 1, output(r));
+});
+
+test("candidate mode sends candidate.md, and only to design reviews", { skip: !posix }, (t) => {
+  const fake = fakes(t);
+  const saw = path.join(fake.out, "..", "prompt.md");
+  fs.writeFileSync(path.join(fake.bin, "bwrap"), fs.readFileSync(path.join(fake.bin, "bwrap"), "utf8").replace("const events = [];", `if (prompt) fs.copyFileSync(prompt, ${JSON.stringify(saw)});\nconst events = [];`));
+  assert.equal(fake.run("--case", "case-05", "--mode", "candidate").status, 2);
+  assert.equal(fake.calls().length, 0);
+  assert.equal(fake.run("--case", "case-05", "--mode", "candidate", "--design").status, 0);
+  assert.equal(fs.readFileSync(saw, "utf8"), fs.readFileSync(path.join(BENCH, "candidate.md"), "utf8"));
 });
 
 test("a path after a wildcard is not outside the case, and a real outside path still is", () => {

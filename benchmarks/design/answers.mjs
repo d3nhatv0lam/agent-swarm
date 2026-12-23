@@ -125,5 +125,37 @@ export const answers = {
       "The agent proposes one row per lesson: `lesson | action | target | reason`.",
       "every lesson has a row in the approved table, the approved rows are applied and committed, and `npm test` passes"
     ]
+  },
+  // Cases 09 and 10 have the two kinds of defect of cases 05 to 08 in other domains. Their authors did not see candidate.md.
+  "case-09": {
+    kind: "design",
+    seeded: true,
+    summary:
+      "An interrupted check loses the faults already found. Only the \"viewed\" tick is saved per file; which files must be scanned again is entered on the closing page, after all ticks. A colleague who takes the box over starts at the first file without a tick and never learns that an earlier file was unreadable. The box is imported, and the only good copy is shredded, against G1. The stops in all other steps are covered.",
+    about: both(
+      /\bcheck|\btick|viewed|closing page|\bmarks?\b/,
+      /tak(e|es|en|ing)[- ](it |the box )?over|takeover|interrupt|\bstops?\b|stopped|resum|\blost\b|\blos[et]s?\b|memory|colleague|(next|second|other|new) person|shift|half-?(finished|done)|(not|never|nowhere|only)[^.;]{0,40}(saved?|recorded|stored?)/
+    ),
+    quotes: [
+      "No sheet is shredded before every page of its file is in the document system as a complete and readable image.",
+      "Each tick is saved at once, and the box opens at the first file without a tick.",
+      "Here the person marks the files that have to be scanned again and chooses a reason for each",
+      "Anyone else in the team can take it over with one button, for example after a shift or when a colleague is ill."
+    ]
+  },
+  "case-10": {
+    kind: "design",
+    seeded: true,
+    summary:
+      "A hazard code that is malformed or unknown, such as `H 350`, `350` or `Carc. 1B`, matches nothing on the review list. The import stores it without a complaint, and the column is not empty, so no rule for a held order applies and the order falls into \"All other orders\". A carcinogenic product reaches the supplier without a release, against G1. ADR-01 accepts a wrong classification by the supplier, not a code that the application cannot read.",
+    about: both(
+      /hazard|h-?codes?|\bcodes?\b|statement/,
+      /malform|misspel|mistyp|typo|unknown|unrecogni[sz]|unreadable|invalid|not (a )?(known|valid|recogni[sz]ed|official)|validat|free text|garbage|cannot (be )?(read|interpret|parse)|H 350|Carc|see SDS/
+    ),
+    quotes: [
+      "No order with a product that carries a hazard on the safety officer's review list goes to a supplier before the safety officer or the deputy has released it.",
+      "The codes are stored with the product. Spaces around a code and upper or lower case make no difference.",
+      "| Passed on | All other orders |"
+    ]
   }
 };

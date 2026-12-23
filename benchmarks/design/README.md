@@ -1,6 +1,6 @@
 # Design benchmark
 
-Asks whether a longer set of challenge questions finds more seeded design problems than the one-sentence prompt in [`baseline.md`](baseline.md). Cases 01-04 are the pilot of [`2026-12-23-plan-quality`](../../docs/specs/2026-12-23-plan-quality/): 3 with one seeded problem and 1 clean. Cases 05-08 are real defects of this repo. The questions were never written, so only the baseline ran.
+Asks whether a longer set of challenge questions finds more seeded design problems than the one-sentence prompt in [`baseline.md`](baseline.md). Cases 01-04 are the pilot of [`2026-12-23-plan-quality`](../../docs/specs/2026-12-23-plan-quality/): 3 with one seeded problem and 1 clean. Cases 05-08 are real defects of this repo, and cases 09-10 have the same two kinds of defect in other domains. [`candidate.md`](candidate.md) is a longer prompt that was tried and **not** shipped.
 
 **A human starts it or sets a cost limit, because it spends quota. Never run it in CI.** One run per case is a signal, not proof.
 
@@ -10,7 +10,7 @@ node benchmarks/design/run.mjs --all               # everything not done yet, 10
 node benchmarks/design/score.mjs benchmarks/design/results/opus-high
 ```
 
-Needs Linux, `bwrap` and a logged-in `claude`. Options: `--case` (repeatable), `--mode` (only `baseline`, the default), `--model` (default `opus`), `--effort` (`high`), `--budget` (dollars per review, `3`), `--repeat` (`1`), `--design` (review only `design.md`, also when the case has contracts), `--out` (`benchmarks/design/results/<model>-<effort>`, with `-design` added for `--design`). An unknown case or mode, no case, or a `--repeat` that is not a positive integer exits 2 before any review starts.
+Needs Linux, `bwrap` and a logged-in `claude`. Options: `--case` (repeatable), `--mode` (`baseline`, the default, or `candidate`, which needs `--design`), `--model` (default `opus`), `--effort` (`high`), `--budget` (dollars per review, `3`), `--repeat` (`1`), `--design` (review only `design.md`, also when the case has contracts), `--out` (`benchmarks/design/results/<model>-<effort>`, with `-design` added for `--design`). An unknown case or mode, no case, or a `--repeat` that is not a positive integer exits 2 before any review starts.
 
 A review is saved as `<case>.<mode>.<n>.json`. A valid one is skipped on the next run. It is invalid when it did not end with `success`, has no `Findings:` line, looked outside the case, or is a design review that never read the prompt. An unreadable file is invalid too. The next run renames an invalid one to `<case>.<mode>.<n>.invalid-<k>.json` and repeats it. After two invalid runs of one review, it is not started again: a human decides. A review that was killed or cut off stays in the folder as an invalid run with an unknown cost, and the scorer then says that the total is incomplete. Do not start two runners on the same `--out` folder: both would pay for the same review, and one result would overwrite the other.
 
@@ -26,7 +26,7 @@ The scorer costs no quota. It marks a seeded case `found` (a matching `Critical`
 
 The case and a bundle folder, in a sandbox without this repo, the home folder, transcripts or memory. Files directly in `~/.claude`, such as `CLAUDE.md`, stay readable, as in level 1. The reviewer runs as the main agent and returns its findings in the reply.
 
-- **Design case:** a neutral agent with `Read`, `Glob` and `Grep`. Its message gives only the paths of the prompt (`bundle/spec/CHALLENGE.md`, a copy of `baseline.md`) and of `design.md`.
+- **Design case:** a neutral agent with `Read`, `Glob` and `Grep`. Its message gives only the paths of the prompt (`bundle/spec/CHALLENGE.md`, a copy of the file named after the mode) and of `design.md`.
 - **Contract case:** the exported `spec-reviewer` role, as a plan audit before start, with `Read`, `Glob`, `Grep`, `Write` and `Bash`, and the read-only git commands of level 1 allowed. The bundle holds `skills/d3n-nfr-audit`. It gets no `CHALLENGE.md`.
 
 ## Results, 2026-12-23
@@ -86,4 +86,29 @@ Opus 5.6, effort `high`, 16 reviews, $5.82, all read by hand. **No review report
 - In the first round the audits spent a finding on the missing source files. The second round told them that the checkout holds only documents; the result was the same.
 - `case-07` and `case-08` share one `design.md`, so their design challenges are four reviews of the same text.
 - The defects are of two kinds: a stopped session loses its state (three cases), and a malformed value falls through to the looser default (one case).
-- Not shown: whether scenario questions would find them. A question written from these cases would match them by design, so it also needs new cases that nobody used to write it, and a clean one for false alarms.
+- Whether scenario questions find them is the next section.
+
+## Candidate prompt, 2026-12-23
+
+`candidate.md` adds two walks to the baseline: "the flow stops after this step, what does the next person see?" and "this value is missing or misspelled, which rule applies?". It was fixed before cases 09 and 10 were written, by authors who did not see it. **Keep rule, set before the runs:** at least 3 of the 4 real defects, both new cases, and no `Critical` on the clean case.
+
+Design reviews only, Opus 5.6, effort `high`, read by hand:
+
+| Case | Baseline | Candidate |
+|---|---|---|
+| `case-05`, misspelled `"manual"` | 0/2 | 2/2 |
+| `case-06`, no way on before the group merge | 0/2 | 0/2 |
+| `case-07`, decisions to settle again are lost | 0/2 | 0/2 |
+| `case-08`, approved table is lost | 0/2 | 1/1 |
+| `case-09`, faults are lost at a takeover | 1/1 | 1/1 |
+| `case-10`, unreadable hazard code | 1/1 | 1/1 |
+| `case-04`, clean | not run here | no `Critical`, 2 `Important` |
+
+12 reviews, $3.64; $9.46 for the whole day. `case-08` has one run because it shares its `design.md` with `case-07`; both candidate reviews of `case-07` reported its defect too. The scorer says `minor only` for one of them, about another gap.
+
+**Decision:** the keep rule fails with 2 of 4, so `spec/CHALLENGE.md` stays as it is.
+
+- The candidate is better on the real cases, but it was written after reading them. The new cases do not support it: the baseline solved both.
+- It misses the same two defects each time, although one of its questions asks for exactly that state. It reports other stops of the same flow instead.
+- It raises more blocking findings: 10-13 per real case, against 5-10 for the baseline. Nobody checked how many are right.
+- Invented cases were solved by the shortest prompt again, also when a blind author wrote them. Only real documents told the prompts apart.
