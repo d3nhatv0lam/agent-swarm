@@ -12,7 +12,12 @@ Turn `docs/specs/<spec>/design.md` (from `d3n-brainstorm`) or an already-clear t
 ## 1. Pre-Interview Codebase & Lessons Check
 1. Inspect the repository first (`AGENTS.md`, project manifests, directory layout, `docs/specs/`, `docs/plans/`, and files relevant to the request).
 2. Read `docs/LESSONS.md` (if present) and carry relevant Prevention Rules into plan contracts, pitfalls, and test cases.
-3. If `docs/specs/<spec>/design.md` exists, use it as the primary input and skip already-settled decisions. If the request is a vague Epic/MVP with no `design.md`, run `.agents/plugins/agent-swarm/skills/d3n-brainstorm/SKILL.md` first.
+3. If a `design.md` exists for this work (`docs/specs/<spec>/design.md` or the path you were given), read its status first:
+   - **`APPROVED`:** use it as the primary input and skip already-settled decisions.
+   - **`DRAFT`:** stop. Write no contracts and no plan, and tell the user that the design is not approved. Continue with `.agents/plugins/agent-swarm/skills/d3n-brainstorm/SKILL.md`, which finishes the challenge and asks for approval. Only when the user explicitly says that they approve this design, set its status to `APPROVED` and go on here. A request to write the plans is not an approval.
+   - **No status, or any other one:** ask the user once whether they approved this design. If yes, set its status to `APPROVED` and go on. If no, treat it as `DRAFT`. Without an answer, write no plan.
+
+   If the request is a vague Epic/MVP with no `design.md`, run `.agents/plugins/agent-swarm/skills/d3n-brainstorm/SKILL.md` first.
 4. **Expansion Discovery Mode:** When asked to plan upgrades on an existing repo, inspect `README.md`, `CHANGELOG.md`, `docs/plans/`, `spec/`, and `tests/` first so plans ground in real architecture and invariants. Never ask questions the codebase already answers.
 
 ## 2. Targeted Gap Interview & Plan Size Guard
