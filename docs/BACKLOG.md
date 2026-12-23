@@ -78,7 +78,8 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **The orchestrator's `On FAIL` step** *(2026-12-23, added in `2026-12-23-plan-quality`)*
   - **Tried live on 2026-12-23** (Claude Code, Sonnet as `orchestrator`, one run per case, verdicts written by a script): with a true finding it reproduced the bug, reopened the tasks, had it fixed and got a `PASS`. With a false one it ran the code, reopened nothing, and gave the reviewer the evidence. The prompt needed no change.
-  - **Still open:** breaking the change once in a temporary copy (the permissions of the test session blocked it), a finding about text or structure, a false finding that is hard to disprove, the retry cap, the same step in `skills/agent-swarm/SKILL.md`, Antigravity and Codex CLI.
+  - **Two harder cases through `/agent-swarm`, same day:** a false finding about an internal function that does lose updates when called directly, while the public API queues them; and a true one about a queue that stays blocked after one failure. Both were judged correctly. In the false case the agent did not reopen the code task, but it reopened the test task, because the plan's TC-02 really had no test, and it ran the new tests against a broken copy to see them fail.
+  - **Still open:** a finding about text or structure, the retry cap, Antigravity and Codex CLI. Every verdict was written by a script, and every case ran once.
 
 - **Ideas to distill from other skill repos** *(2026-12-22; after `2026-12-22-review-quality` and its evaluation)*
   - **Rules:** Restate in our own words and credit the source; `trailofbits/skills` is CC BY-SA 4.0, the others are MIT. Extend existing skills and roles instead of adding new ones. Add one idea at a time and keep it only if it finds more seeded defects without more false alarms.
