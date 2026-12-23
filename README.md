@@ -57,13 +57,7 @@ npm install -g @d3nhatv0lam/agent-swarm
 agent-swarm
 ```
 
-To upgrade later (quick 1-step sync using your saved config):
-
-```bash
-npm install -g @d3nhatv0lam/agent-swarm@latest && agent-swarm --update
-# Or pin a specific version:
-npm install -g @d3nhatv0lam/agent-swarm@0.3.0
-```
+To pin a version, install `@d3nhatv0lam/agent-swarm@0.3.0` instead. See [Updating](#updating) for later versions.
 
 ### Option 2: Run Once via `npx` or Let Your AI Agent Install It
 
@@ -109,6 +103,20 @@ d3n-swarm status
 # or without --shim-dir:
 node <bundle>/scripts/swarm.mjs --help
 ```
+
+### Updating
+
+```bash
+d3n-swarm update
+```
+
+It updates the CLI, hooks and skills to the latest npm version, for the harnesses you chose before. Then restart open agent sessions.
+
+- It updates the project's local install, your global install, and the npm package if you installed with `npm install -g`, and it lists each one. From a linked worktree it updates the main checkout's local install, so commit the changed files there. It only warns about a local install in another worktree of the repository.
+- If an update fails, fix the problem it shows and run it again. It installs again even when the version is current.
+- It does not find an install made with `--dest`: run the installer again with the same options. Copies installed with pnpm, yarn or bun are updated with that tool.
+- It refuses while a run exists in the repository or one of its worktrees. It cannot see runs in other repositories, so close those before you update a global install.
+- Up to 0.3.0 this command does not exist. Run `npx @d3nhatv0lam/agent-swarm@latest --update` once instead. If you installed with `npm install -g`, also run `npm install -g @d3nhatv0lam/agent-swarm@latest`.
 
 ---
 
@@ -244,13 +252,14 @@ flowchart LR
 | `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
 | `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort) and `scope`: a repeated review lists only the files changed since the last one, unless `--full` is given |
 | `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy` and `lessons` (the number of lessons), plus from 40 up `distill`, the path of `spec/DISTILL.md`, which never blocks. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
+| `d3n-swarm update` | [Update](#updating) the CLI, hooks and skills to the latest npm version. Refused while a run exists |
 | `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
 
 #### Installer Options (`agent-swarm` / `npx @d3nhatv0lam/agent-swarm`)
 
 | Flag | Description |
 | :--- | :--- |
-| `--update` | Re-apply the existing saved installation from `.installed-meta.json` (1-step upgrade) |
+| `--update` | Re-apply the saved installation with this package's version. [`d3n-swarm update`](#updating) downloads the latest version and does this for you |
 | `--local` / `-g, --global` | Install for one project (bundle in `~/.agent-swarm/`) or for your user (global plugin directory) |
 | `--harness <csv\|all>` | Select harnesses: `agy` (global only), `claude`, `codex`, `generic` (local only), or `all` |
 | `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |

@@ -62,7 +62,7 @@ function positionals(prog, args, skip = (a) => VALUE_OPTS[prog]?.has(a)) {
 
 // program: [verb paths matched at the first positionals]
 const PUBLISH = {
-  npm: "publish", pnpm: "publish", yarn: "publish", bun: "publish", cargo: "publish", uv: "publish", poetry: "publish", changeset: "publish", twine: "upload", gem: "push", dotnet: "nuget push",
+  npm: "publish|stage publish|stage approve", pnpm: "publish", yarn: "publish", bun: "publish", cargo: "publish", uv: "publish", poetry: "publish", changeset: "publish", twine: "upload", gem: "push", dotnet: "nuget push",
   docker: "push|image push|compose push|manifest push", gh: "pr merge|release create|release new"
 };
 const DEPLOY = {
@@ -76,6 +76,12 @@ for (const t of [PUBLISH, DEPLOY, DEPS]) for (const k in t) t[k] = t[k].split("|
 const HARMLESS = /^--(help|dry-run(=(?!(none|false)$).+)?)$/;
 const FROZEN = /^--(frozen-lockfile|immutable|locked|frozen)$/;
 const HISTORY = new Set(words("commit rebase reset cherry-pick merge am revert pull switch checkout"));
+
+/** `d3n-swarm update`, also as `node <bundle>/scripts/swarm.mjs update`. */
+function isUpdate(prog, args, at) {
+  const rest = prog === "d3n-swarm" ? args : at >= 0 && /(^|[\\/])swarm\.mjs$/.test(args[at]) ? args.slice(at + 1) : [];
+  return rest.find((a) => !a.startsWith("-")) === "update";
+}
 
 function ruleGroup(argv) {
   const prog = ALIAS[argv[0]] ?? argv[0], args = argv.slice(1);
@@ -228,7 +234,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       const group = ruleGroup(argv);
       if (group) hits.push({ group, argv, moved });
       const at = prog === "node" ? args.findIndex((a) => !a.startsWith("-")) : -1;
-      if (!args.some((a) => HARMLESS.test(a)) && (/^agent-swarm([@#].*)?$/.test(prog) || (at >= 0 && /(^|\/)(self-update|install)\.mjs$/.test(args[at]) && !args.slice(0, at).some((a) => a === "--check" || a === "-c")))) hits.push({ group: "installer", argv });
+      if (!args.some((a) => HARMLESS.test(a)) && (/^agent-swarm([@#].*)?$/.test(prog) || isUpdate(prog, args, at) || (at >= 0 && /(^|[\\/])(self-update|install)\.mjs$/.test(args[at]) && !args.slice(0, at).some((a) => a === "--check" || a === "-c")))) hits.push({ group: "installer", argv });
       for (const target of targetsOf(argv)) write(target, argv, MAKERS.has(prog));
     }
     return [base, curDir];

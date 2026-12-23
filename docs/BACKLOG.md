@@ -42,6 +42,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - a group with `"merge": "manual"`: stops before the merge, no push;
     - killed after both group commits, before the merge: a new session merges and finishes, no plan runs twice;
     - killed after the last commit: a new session runs the final check, pushes and opens the PR.
+  - **Unused group name:** a name in `groups` that no plan uses turns the whole spec `manual`, and neither `spec check` nor the refusal of `verify-merge` says why.
   - **Duplicate plan id:** a committed spec that lists one plan id twice, in groups `g` and `G`, can follow `autonomy` although `G` says `manual`. `spec check`, `start` and `spec worktree open` refuse such a spec, so it must appear after the plans ran. Possible fix: `validateSpecObject` instead of `validate`.
   - **Forks:** not checked which repository `gh pr create` picks when `origin` is a fork.
   - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
@@ -108,9 +109,6 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 ## Publish Gate
 
-- **Recognize `npm stage publish`** *(2026-12-22)*
-  - The hook does not treat it as a publish command (`PUBLISH` in `scripts/lib/hook-rules.mjs`). Low risk, because a staged package still needs 2FA approval on npm.
-
 - **Antigravity approves a protected push unseen with `--dangerously-skip-permissions`** *(2026-12-23)*
   - The publish gate and config edits both use `force_ask`, which that flag approves without showing it. The hook payload does not reveal the flag. Accepted for config edits (plan `2026-12-22-repo-config`, D1); not decided for pushes.
 
@@ -124,10 +122,17 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 ## Installer
 
+- **Left open after `d3n-swarm update`** *(2026-12-23)*
+  - Not run on Windows, where it starts `npm.cmd` and `npx.cmd` through a shell and replaces the bundle it runs from.
+  - Copies installed globally with pnpm, yarn or bun are not updated; the command only warns. An install made with `--dest` is not found.
+  - The hook does not see an installer behind `npx -c`, `yarn`, `bun`, `xargs`, `$(…)`, a variable or a `node` option with a value. Most of these gaps also exist for `agent-swarm`. The command's own check for a run still applies.
+  - Rare cases: with `git init --separate-git-dir`, a linked worktree does not see a run in the main checkout. A repository with a damaged `.git` counts as no repository. When both global bundles list the same harness, its hooks end up on the second one.
+  - `npm` has no time limit there, so a hanging registry hangs the command.
+
 - **Leftovers from the PR #18 review** *(2026-12-22, low severity)*
   - `self-update --target local` still writes to `<repo>/.agents/plugins/agent-swarm`, which `start` refuses.
   - `--dest` inside the same git repo but outside `--project` installs, then `start` refuses it.
-  - Updating the main checkout does not notice an active run in a linked worktree that uses the same bundle.
+  - `agent-swarm --update` does not notice an active run. `d3n-swarm update` does, also in a linked worktree.
   - Consider writing Claude hooks to `.claude/settings.local.json`, so a team never commits a path from one machine.
   - `cd ~ && rm -rf .agent-swarm/...` is not recognized as a bundle write.
 

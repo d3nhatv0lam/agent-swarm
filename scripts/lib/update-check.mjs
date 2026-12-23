@@ -36,8 +36,8 @@ export function isUpdateAvailable(current, latest) {
   return compareSemver(current, latest) === -1;
 }
 
-export function formatUpdateNotice({ current, latest, packageName = PACKAGE_NAME }) {
-  return `Update available: ${current} → ${latest}\nRun: npm i -g ${packageName}@latest && agent-swarm --update`;
+export function formatUpdateNotice({ current, latest, command = "d3n-swarm update" }) {
+  return `Update available: ${current} → ${latest}\nRun: ${command}`;
 }
 
 function readCache(cachePath) {

@@ -120,6 +120,9 @@ function cleanStaleTmpDirs(swarmDir) {
   }
 }
 
+/** The folder that exists while `root` has a run. */
+export const runDirOf = (root) => path.join(root, ".swarm", "current");
+
 export function resolveRun(cwd = process.cwd(), opts = {}) {
   const res = git(cwd, ["rev-parse", "--show-toplevel"], opts);
   if (res.error || res.status !== 0 || !String(res.stdout ?? "").trim()) {
@@ -127,7 +130,7 @@ export function resolveRun(cwd = process.cwd(), opts = {}) {
   }
   const repoRoot = path.resolve(String(res.stdout).trim());
   const swarmDir = path.join(repoRoot, ".swarm");
-  const currentDir = path.join(swarmDir, "current");
+  const currentDir = runDirOf(repoRoot);
   const archiveDir = path.join(swarmDir, "archive");
   return {
     repoRoot,
