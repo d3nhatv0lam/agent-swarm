@@ -19,6 +19,7 @@ Turn `docs/specs/<spec>/design.md` (from `d3n-brainstorm`) or an already-clear t
 Only ask follow-up questions for unresolved gaps, walking **one question at a time**:
 - Ask one focused question per turn with a **recommended answer** and brief trade-offs when relevant.
 - Never guess hidden requirements: mark any unresolved decision with `[NEEDS CLARIFICATION]` while drafting, then resolve every marker and `## Open Questions` item to `None.` before running `plan check` (the CLI rejects unresolved markers).
+- **Business questions:** When there is no `design.md`, also ask the business context questions in `<bundle>/skills/d3n-brainstorm/SKILL.md` that matter for this plan.
 - **Mandatory NFR / Scale Question (Data Lists & UI):** Whenever the task touches data lists, tables, search/filter views, or UI interactions, explicitly establish `Expected Data Scale`, `Performance Budget`, and `Verification Layer` (fallback when undeclared: local UI `> 1000ms` = `BLOCKER`).
 - **Plan Size Guard & Vertical Slices:** Split into a spec folder (`docs/specs/<YYYY-MM-DD>-<slug>/` with `spec.json`, `contracts.md` from `<bundle>/spec/CONTRACTS.template.md`, and sequential **vertical-slice** `plans/<NN-slug>/{plan.json,plan.md}` that each run end-to-end) whenever estimated scope exceeds **any** of:
   - `> 15` files, OR

@@ -6,6 +6,17 @@
 
 <Problem statement, motivation, and current behavior verified in repository files.>
 
+## Business Context
+
+Mark every answer that no human confirmed as `assumption`.
+
+- **Goal:** <the business result this must bring>
+- **Real scale:** <users, records and requests today, and what is realistic later>
+- **Deadline and budget:** <date, money, people, quota>
+- **Who operates it:** <team or person who runs and fixes it>
+- **Cost of a failure:** <what an outage, a wrong result or lost data costs>
+- **Hard to change later:** <public names, stored data, external contracts>
+
 ## Goals & Non-Goals
 
 ### Goals

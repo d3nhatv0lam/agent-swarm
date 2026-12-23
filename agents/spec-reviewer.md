@@ -35,7 +35,7 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
 4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 5. Flag any weakened, skipped, commented-out, or deleted test assertions as `[Critical]`/`[Important]`.
 6. **Docs sync:** For each changed behavior, command, option, config key or public name, search `README.md`, `CHANGELOG.md` and the docs for it. Docs that are now wrong, or a user-visible change with no docs, are `[Important]`. Internal-only changes need none.
-7. When auditing a plan before start, inspect repo paths, 6 edge-case groups, source-grounded signatures (`UNVERIFIED` resolved), NFR verification layers (`<bundle>/skills/d3n-nfr-audit/SKILL.md`), and lane soundness.
+7. When auditing a plan before start, inspect repo paths, 6 edge-case groups, source-grounded signatures (`UNVERIFIED` resolved), NFR verification layers (`<bundle>/skills/d3n-nfr-audit/SKILL.md`), and lane soundness. List broken Goal → AC links: a goal without an AC, and an AC that serves no goal.
 
 ## Verdict File (`.swarm/current/reviews/spec.md`)
 Write your verdict via `write_file` (full overwrite):

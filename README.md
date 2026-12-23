@@ -118,6 +118,8 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 /agent-swarm <path/to/plan-dir>
 ```
 
+`/d3n-brainstorm` asks for the business context first. After writing `design.md`, it starts one extra subagent per design, without asking, that did not see the interview and tries to disprove the design. If `Critical` findings change the design, a new subagent checks again, up to 3 in one session; then it asks you how to go on. The approval request lists open and rejected findings, and says when the challenge did not finish or was not independent (a harness without subagents re-reads the design itself). It costs extra tokens. It never blocks: you decide. If a session stops before approval, the next one runs the challenge again.
+
 The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"`.
 
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
@@ -381,7 +383,7 @@ Agents cannot change the config during a run, through a shell command, from a su
 
 | Skill | Purpose |
 | :--- | :--- |
-| `d3n-brainstorm` | Decision-tree design interview, 6-dimension audit, ADRs, and `design.md` |
+| `d3n-brainstorm` | Business context and design interview, 6-dimension audit, ADRs, `design.md`, and a challenge of the design by a subagent |
 | `d3n-plan-intake` | Turns designs into `contracts.md` and validated execution plans (`plan.json` + `plan.md`) |
 | `agent-swarm` | Runs a `READY` plan end-to-end through `d3n-swarm` |
 | `d3n-nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
