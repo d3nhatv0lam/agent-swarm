@@ -124,6 +124,17 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 ## Installer
 
+- **`d3n-swarm update`** *(2026-12-23, agreed with the user; not scheduled)*
+  - **Problem:** updating needs a second command, `agent-swarm --update`, that people do not remember. The README's `npm install -g … && agent-swarm --update` also fails when npm's global `bin` folder is not on `PATH`, as happened to a user who had installed with `npx` and a shim. The npm package was then 0.3.0, while the hooks and skills stayed at 0.2.0.
+  - **Idea:** `d3n-swarm update` gets the latest version from npm and re-applies the saved installation, as `npx @d3nhatv0lam/agent-swarm@latest --update` does today. It prints the old and new version, and reminds you to restart open agent sessions. `agent-swarm` stays, so nothing breaks.
+  - **To settle:**
+    - The installed bundle is the old version, so it must download the new one; running its own `install.mjs --update` would only copy the old files again.
+    - Refuse while a run is active. `self-update.mjs` has such a check; `install.mjs` has none, and only the hook stops an agent there. For a global install, runs in other repos are not visible.
+    - The hook rule for installers (`scripts/lib/hook-rules.mjs`) matches `agent-swarm` and the script names, so it must also match `d3n-swarm update`. An agent must not update the guard that checks it.
+    - The command replaces the files it runs from; check this on Windows.
+    - When both a global and a local install exist, say which one is updated.
+  - **Do now, without the command:** make `npx @d3nhatv0lam/agent-swarm@latest --update` the first update instruction in the README.
+
 - **Leftovers from the PR #18 review** *(2026-12-22, low severity)*
   - `self-update --target local` still writes to `<repo>/.agents/plugins/agent-swarm`, which `start` refuses.
   - `--dest` inside the same git repo but outside `--project` installs, then `start` refuses it.
