@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `spec/DISTILL.md`: how to distill the lessons when you ask for it. The agent proposes one action per lesson, and you approve the table before any edit.
 
 ### Changed
+- The README now says which harnesses were tried in real sessions: Antigravity and Claude Code. Codex CLI and generic are marked experimental, and `CONTRIBUTING.md` explains how to test them.
 - `d3n-brainstorm` run on an existing `design.md` does not repeat the interview. It asks only what changed, challenges an unapproved design again, or hands off an approved one.
 - `d3n-plan-intake` also asks the business questions that matter when there is no `design.md`.
 - `d3n-plan-intake` no longer writes plans from a `design.md` that is still `DRAFT`: it goes back to `d3n-brainstorm`, unless you say that you approve the design. When the status is missing or unknown, it asks you once.

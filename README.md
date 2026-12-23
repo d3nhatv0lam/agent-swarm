@@ -1,6 +1,6 @@
 # agent-swarm
 
-Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories.
+Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories. Only Antigravity and Claude Code have been tried in real sessions; Codex CLI and generic are [experimental](#supported-harnesses).
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
@@ -24,12 +24,18 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 
 ## Supported Harnesses
 
-| Harness | Flag | Hooks & Guardrails | Parallel Task Pinning | Adapter Export |
-| :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `agy` | `PreToolUse` + `PostToolUse` (`deny` / `force_ask`) | Auto-pinned via `PostToolUse` (`invoke_subagent`) | Native plugin bundle |
-| **Claude Code** | `claude` | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned from the worker's first prompt | `.claude/agents/*.md`, skills, `settings.json` |
-| **OpenAI Codex CLI** | `codex` | `PreToolUse` (stderr + `exit 2`) | `SWARM_TASK` / `SWARM_ROLE` env | `.codex/agents/*.toml`, `.agents/skills/`, `hooks.json` |
-| **Generic** | `generic` | CLI gates via `d3n-swarm` | Manual via `d3n-swarm` | `AGENTS.md` block, `.agent-swarm/roles/*.md`, and skills in `.agent-swarm/*.md` |
+| Harness | Flag | Tried in real sessions | Hooks & Guardrails | Parallel Task Pinning | Adapter Export |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | `agy` | Yes | `PreToolUse` + `PostToolUse` (`deny` / `force_ask`) | Auto-pinned via `PostToolUse` (`invoke_subagent`) | Native plugin bundle |
+| **Claude Code** | `claude` | Yes | `PreToolUse` + `PostToolUse` (`deny` / `ask`) | Auto-pinned from the worker's first prompt | `.claude/agents/*.md`, skills, `settings.json` |
+| **OpenAI Codex CLI** | `codex` | **No, experimental** | `PreToolUse` (stderr + `exit 2`) | `SWARM_TASK` / `SWARM_ROLE` env | `.codex/agents/*.toml`, `.agents/skills/`, `hooks.json` |
+| **Generic** | `generic` | **No, experimental** | CLI gates via `d3n-swarm` | Manual via `d3n-swarm` | `AGENTS.md` block, `.agent-swarm/roles/*.md`, and skills in `.agent-swarm/*.md` |
+
+- **Yes** means that real sessions were run, not that every feature was tried there. New features are usually tried on Claude Code first; for example, [`autonomy`](#hands-off-runs-autonomy) has not been tried on Antigravity.
+- **Codex CLI** has automated tests only, with sample data written from its public documentation. Nobody has confirmed that its hooks block anything in a real session, so do not rely on them as protection yet.
+- **Generic** has automated tests for the installer and the CLI only. No agent has been seen following the exported instructions, and there are no hooks to stop one that does not.
+
+**Help wanted:** if you use Codex CLI or another agent that reads `AGENTS.md`, see [how to test a harness](CONTRIBUTING.md#testing-codex-cli-and-generic).
 
 See [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md) for wire formats, role binding, and live fixture capture (`scripts/hook-selftest.mjs`).
 
