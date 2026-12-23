@@ -18,12 +18,12 @@ test("agy: real run_command payload", () => {
   assert.deepEqual(ctx.commands, ["git status --short"]);
   assert.deepEqual(ctx.editPaths, []);
   assert.ok(ctx.sessionId && ctx.rootSessionId);
-  assert.equal(ctx.repoRoot, "D:\\Code\\swarm-probe");
+  assert.equal(ctx.repoRoot, "D:\\work\\swarm-probe");
 });
 
 test("agy: real write_file payload gives absolute edit path", () => {
   const ctx = normalize("agy", agy("write_file"));
-  assert.deepEqual(ctx.editPaths, ["D:\\Code\\swarm-probe\\probe.txt"]);
+  assert.deepEqual(ctx.editPaths, ["D:\\work\\swarm-probe\\probe.txt"]);
   assert.deepEqual(ctx.commands, []);
 });
 

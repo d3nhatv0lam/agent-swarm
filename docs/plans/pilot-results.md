@@ -6,8 +6,8 @@
 
 | Run | Harness / mode | Repo | Outcome |
 |---|---|---|---|
-| A | Antigravity — Enforced (`invoke_subagent`) | `D:\Code\pilot-swarm-node` | PASS |
-| B | Antigravity — Enforced (`invoke_subagent`) | `D:\Code\pilot-swarm-dotnet` | PASS |
+| A | Antigravity — Enforced (`invoke_subagent`) | `D:\work\pilot-swarm-node` | PASS |
+| B | Antigravity — Enforced (`invoke_subagent`) | `D:\work\pilot-swarm-dotnet` | PASS |
 | C | Antigravity — Trusted (`/swarm`) | — | NOT RUN |
 | D | Claude Code | — | DEFERRED (user has no Claude access) |
 | E | Codex CLI | — | Deferred (optional per plan) |

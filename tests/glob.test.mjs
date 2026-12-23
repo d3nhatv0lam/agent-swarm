@@ -24,8 +24,8 @@ test("* and ? stay within one segment", () => {
 });
 
 test("regex metacharacters are literal and backslashes normalised", () => {
-  assert.ok(matchesGlob("CTUScheduler.Desktop/App.axaml", "CTUScheduler.Desktop/*.axaml", cs));
-  assert.ok(!matchesGlob("CTUSchedulerXDesktop/App.axaml", "CTUScheduler.Desktop/*.axaml", cs));
+  assert.ok(matchesGlob("DemoApp.Desktop/App.axaml", "DemoApp.Desktop/*.axaml", cs));
+  assert.ok(!matchesGlob("DemoAppXDesktop/App.axaml", "DemoApp.Desktop/*.axaml", cs));
   assert.ok(matchesGlob("src\\a\\b.cs", "src/**", cs));
   assert.ok(matchesGlob("x/(1)+[2].md", "x/(1)+[2].md", cs));
 });

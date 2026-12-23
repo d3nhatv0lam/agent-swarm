@@ -7,9 +7,9 @@
 
 | Run | Harness / mode | Repo & plan | Outcome |
 |---|---|---|---|
-| A | Antigravity — Enforced (`invoke_subagent`, 8 workers) | `D:\Code\pilot-swarm-node-v21` (`docs/plans/2026-12-07-upgrade-v020.md`) | PASS (10/10) |
-| B | Antigravity — Enforced (`invoke_subagent`, 7 workers) | `D:\Code\pilot-swarm-dotnet-v21` (`docs/plans/2026-12-07-dotnet-pilot.md`) | PASS (10/10) |
-| C | Antigravity — Enforced (Negative Intake Gate, `E4`) | `D:\Code\pilot-swarm-node-v21` (`docs/plans/2026-12-13-incomplete-draft.md`) + missing-plan check on `.NET` | PASS (`PLAN_NOT_READY`, `0` workers spawned) |
+| A | Antigravity — Enforced (`invoke_subagent`, 8 workers) | `D:\work\pilot-swarm-node-v21` (`docs/plans/2026-12-07-upgrade-v020.md`) | PASS (10/10) |
+| B | Antigravity — Enforced (`invoke_subagent`, 7 workers) | `D:\work\pilot-swarm-dotnet-v21` (`docs/plans/2026-12-07-dotnet-pilot.md`) | PASS (10/10) |
+| C | Antigravity — Enforced (Negative Intake Gate, `E4`) | `D:\work\pilot-swarm-node-v21` (`docs/plans/2026-12-13-incomplete-draft.md`) + missing-plan check on `.NET` | PASS (`PLAN_NOT_READY`, `0` workers spawned) |
 | D | Antigravity — Trusted (`/swarm`) | — | NOT RUN (optional) |
 | E | Claude Code | `/tmp` scratch repo (`hook-selftest.mjs`) | HOOKS VERIFIED live 2026-12-19 (see addendum); full swarm pilot still DEFERRED |
 | F | Codex CLI | — | DEFERRED / `UNVERIFIED` live (`E2`/`E12`; unit + doc-sourced contract tests green) |
