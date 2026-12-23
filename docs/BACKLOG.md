@@ -2,6 +2,8 @@
 
 Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 
+Plans of finished specs are removed from the tree; read an old one with `git show 0307085:<path>`.
+
 ## Token & Quota Optimization
 
 - **Delta Re-Review on `contentFp` mismatch** *(2026-12-22)*
@@ -34,7 +36,14 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 ## Autonomy
 
 - **Left open after `autonomy`** *(2026-12-23, shipped by [`2026-12-23-autonomy`](specs/2026-12-23-autonomy/design.md))*
-  - **Live checks not done:** Antigravity, Codex CLI, plans of a group running at the same time, a session really killed midway, a branch with a ready PR, no remote, a group with `"merge": "manual"`, and a session killed after the last commit. The other cases passed on Claude Code on 2026-12-23, with very small plans and a fake `gh`. The cases are in the "Live check" section of plan [`02-autonomy-workflow`](specs/2026-12-23-autonomy/plans/02-autonomy-workflow/plan.md).
+  - **Live checks not done:** Antigravity, Codex CLI, plans of a group running at the same time, a session really killed midway, a branch with a ready PR, no remote, a group with `"merge": "manual"`, and a session killed after the last commit. The other cases passed on Claude Code on 2026-12-23, with very small plans and a fake `gh`. Use a scratch repo, a local bare remote and a fake `gh`. Expected for the open cases with `auto`:
+    - a ready PR on the branch: stops before the push, the PR is unchanged;
+    - no remote: stops with the local commits kept;
+    - a group with `"merge": "manual"`: stops before the merge, no push;
+    - killed after both group commits, before the merge: a new session merges and finishes, no plan runs twice;
+    - killed after the last commit: a new session runs the final check, pushes and opens the PR.
+  - **Duplicate plan id:** a committed spec that lists one plan id twice, in groups `g` and `G`, can follow `autonomy` although `G` says `manual`. `spec check`, `start` and `spec worktree open` refuse such a spec, so it must appear after the plans ran. Possible fix: `validateSpecObject` instead of `validate`.
+  - **Forks:** not checked which repository `gh pr create` picks when `origin` is a fork.
   - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
   - **No spending limit:** only the retry caps limit the quota that `auto` uses.
   - **No PR follow-up:** the agent does not watch CI or answer review comments.
@@ -55,10 +64,12 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
     - **Ran as a pilot on 2026-12-23:** a one-sentence prompt found every seeded problem on both models (Opus and Sonnet) in all three rounds, so the full set was skipped. Results are in [`benchmarks/design/README.md`](../benchmarks/design/README.md).
   - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
   - **Rules:** the user starts each run because it uses quota; never in CI. One run per case is a signal, not proof. Add every real defect that slips past a review; the misspelled `"manual"` is the first.
+  - **Fix before the runners are used again** (Minor review findings, not rechecked since): in `benchmarks/design/run.mjs`, `--all --case <unknown>` starts all paid reviews, `--budget` is not validated, and a `bwrap` that cannot start saves an invalid run with an unknown cost. In `benchmarks/review/run.mjs`, one output line that is not JSON discards the whole stream, also a paid result. In `tests/design-benchmark.test.mjs`, "Critical on clean" is not proven to leave out invalid runs.
 
 - **Challenge the design before approval** *(2026-12-22, idea from [`NamIvsb02/project-template`](https://github.com/NamIvsb02/project-template) `/challenge`; after `2026-12-22-review-quality`)*
   - **Status:** done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `02-design-challenge`, in the short variant (one sentence plus common rules, no scenario questions), with the business context and the Goal → AC check. No gain over a one-sentence prompt was measured.
   - **Still open:** the split of the business questions into their own skill (for example `d3n-business-context`), only if people often run that part alone.
+  - **Not tried live:** a harness without subagents, a challenge that does not finish, 3 rounds, a user who changes something at the approval, Antigravity and Codex CLI.
 
 - **`d3n-plan-intake` used a design that was still `DRAFT`** *(2026-12-23, found in plan `02-design-challenge`)*
   - **Status:** done. It writes plans from a `design.md` only when that is `APPROVED`; a `DRAFT` goes back to `d3n-brainstorm`, and a missing or unknown status is asked once.
@@ -81,7 +92,7 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 - **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
   - **Status:** the reminder (`close`, from 40 lessons) and the procedure ([`spec/DISTILL.md`](../spec/DISTILL.md)) are done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `04-lessons-distill`.
   - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated or covered elsewhere, 10 were merged.
-  - **Still open:** whether distilled lessons stop a mistake from coming back is untested.
+  - **Still open:** whether distilled lessons stop a mistake from coming back is untested. Two Minor findings in `spec/DISTILL.md`: a session on another branch does not see the saved table and proposes again; and it tells the agent to commit without saying whether approving the table covers those commits.
 
 ## Review Timing
 

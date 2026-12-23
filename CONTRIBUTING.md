@@ -47,6 +47,10 @@ If `Check tag` or the tests fail, nothing was staged. If `Stage on npm` fails, c
 
 If the staged package is wrong, reject it on npm and release a new patch version. If a bad version is already public, run `npm deprecate` on it and release a patch.
 
+## Finished Specs
+
+Commit `docs/specs/<spec-id>/` while its plans run, because `spec worktree` and `verify-merge` read the committed files. Before a release, remove `plans/` and `spec.json` of finished specs and keep `design.md` and `contracts.md`. First move every open point from the handovers to `docs/BACKLOG.md`. The `2026-12-20-agent-swarm-v3.0` spec stays, because tests read it.
+
 ## Community Translations
 
 `README.md` in English is the canonical documentation. Community translations are welcome:

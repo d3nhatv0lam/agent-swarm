@@ -6,7 +6,7 @@
 
 - `d3n-brainstorm` writes `design.md` and asks for approval without trying to disprove it. Reviewers compare code with the plan, so a wrong design can pass every later gate.
 - Its 6 dimensions are technical. Nobody records the business constraints that decide whether a design is too simple or too heavy.
-- The one real defect we know of was in `contracts.md`, not in `design.md`: a misspelled `"manual"` counted as "not set" (`docs/specs/2026-12-23-autonomy/plans/01-autonomy-config/handover.md`). Only `[plan-audit]` reads contracts before the code is written.
+- The one real defect we know of was in `contracts.md`, not in `design.md`: a misspelled `"manual"` counted as "not set" (found in the quality review of plan `01-autonomy-config`). Only `[plan-audit]` reads contracts before the code is written.
 - `docs/LESSONS.md` only grows. It holds 50 lessons. `close` checks that the file changed or that a reason is given, and nothing merges or removes entries.
 - Benchmark level 1 could not tell its two prompts apart, because Opus and Sonnet found all 8 defects without the skill (`benchmarks/review/README.md`).
 
