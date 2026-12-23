@@ -1,0 +1,105 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "03-challenge-benchmark",
+  "title": "Measure the question set and decide whether it stays",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "THE benchmark SHALL have six seeded cases and two clean cases, with at least two too simple, one overengineered and two contract cases among the seeded ones."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN a new seeded case is written, THE orchestrator SHALL try it with the baseline first, and SHALL apply the limits of C-07."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN the mode is challenge, THE runner SHALL differ from the baseline only in the question part of C-02 for a design case, and only in S1 and its prompt file for a contract case."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHEN the quota choice of INV-01 allows it, THE full set SHALL run in both modes, on Opus and Sonnet, twice per case, in new result folders."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN the results are read by hand, THE keep rule of C-07 SHALL decide the shipped variant, and THE README SHALL record both modes, tokens, cost and the decision."
+    },
+    {
+      "id": "AC-6",
+      "ears": "IF the keep rule fails, THEN spec/CHALLENGE.md SHALL hold the short variant and spec-reviewer SHALL lose S1."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "runner",
+      "role": "code-agent",
+      "globs": [
+        "benchmarks/design/run.mjs",
+        "benchmarks/design/score.mjs"
+      ],
+      "weight": "light",
+      "weightReason": "One more mode.",
+      "deps": [],
+      "acs": [
+        "AC-3",
+        "AC-6"
+      ]
+    },
+    {
+      "id": "cases",
+      "role": "code-agent",
+      "globs": [
+        "benchmarks/design/cases/**",
+        "benchmarks/design/answers.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Four more cases that must be realistic.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2"
+      ]
+    },
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/design-benchmark.test.mjs",
+        "tests/plan-quality.test.mjs"
+      ],
+      "weight": "normal",
+      "weightReason": "Proves that the modes differ in one part only.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-3",
+        "AC-6"
+      ]
+    },
+    {
+      "id": "decision",
+      "role": "docs-agent",
+      "globs": [
+        "spec/CHALLENGE.md",
+        "agents/spec-reviewer.md",
+        "benchmarks/design/README.md",
+        "CHANGELOG.md",
+        "docs/BACKLOG.md"
+      ],
+      "weight": "normal",
+      "weightReason": "Results, and the short variant if needed.",
+      "deps": [],
+      "acs": [
+        "AC-4",
+        "AC-5",
+        "AC-6"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

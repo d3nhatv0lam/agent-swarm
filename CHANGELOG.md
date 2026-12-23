@@ -10,8 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `.swarm/config.json` accepts `autonomy`: `"manual"` (default) or `"auto"`. `close` returns the value and prints it.
 - With `"auto"`, the orchestrator commits after each plan, runs the other ready plans of the spec, merges parallel groups, runs the tests, pushes the feature branch and opens a draft PR. **Code you have not read leaves your machine.** It never merges the PR, releases, publishes, deploys or pushes a protected branch. See "Hands-off runs" in the README for when it stops, and for what has been tried live (small plans and a fake `gh`, on Claude Code only).
 - **On Antigravity with `--dangerously-skip-permissions`, an agent can turn `auto` on without the question being shown.**
+- `d3n-brainstorm` challenges the design before you approve it: it starts an extra subagent, without asking, that did not see the interview and tries to disprove `design.md`. This costs extra tokens. It runs again when `Critical` findings change the design, when you change something at the approval, or when you answer a finding written as a question; after 3 rounds in one session it asks you how to go on. It never blocks; you decide. See the README.
+- `design.md` has a `Business Context` section, and `d3n-brainstorm` asks for it before any technical question.
+- `close` returns `lessons`, the number of lessons in `docs/LESSONS.md`. From 40 up it also returns `distill`, the path of the procedure, and prints a reminder line. It never blocks.
+- `spec/DISTILL.md`: how to distill the lessons when you ask for it. The agent proposes one action per lesson, and you approve the table before any edit.
 
 ### Changed
+- `d3n-brainstorm` run on an existing `design.md` does not repeat the interview. It asks only what changed, challenges an unapproved design again, or hands off an approved one.
+- `d3n-plan-intake` also asks the business questions that matter when there is no `design.md`.
+- The orchestrator opens the changed files before it marks a task done. When a review fails, it reproduces the finding, repeats the check after the fix, and tells you what stays unproven. `test-agent` compares every `TC-xx` sentence with an assertion before it finishes.
+- When `spec-reviewer` audits a plan before start, it lists broken Goal → AC links: a goal without an acceptance criterion, and a criterion that serves no goal.
 - `verify-merge --apply` uses `autonomy` when a group sets no `merge`, so with `"auto"` it merges without asking.
 - The merge policy is now `manual` when the committed `spec.json` does not match the schema, or `groups` has a name that no plan uses. A typo in a plan's own `group` cannot be detected.
 - `d3n-plan-intake` leaves `groups.<name>.merge` out when you choose no policy.

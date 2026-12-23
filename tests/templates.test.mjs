@@ -15,7 +15,7 @@ function countLines(raw) {
 
 test("TC-01: core spec templates exist with expected headings", () => {
   for (const [file, headings] of [
-    ["DESIGN.template.md", ["## Context", "## Architecture", "## ADRs", "## Out of Scope"]],
+    ["DESIGN.template.md", ["## Context", "## Business Context", "## Architecture", "## ADRs", "## Out of Scope"]],
     ["CONTRACTS.template.md", ["## Invariants", "## Contracts"]],
     ["HANDOVER.template.md", ["## Summary", "## Pitfalls & Lessons", "## Next Exact Action"]],
     ["LESSONS.template.md", ["# Lessons Learned", "## [UI]", "## [NFR]", "## [Infra]", "## [Test]", "## [Plan]"]],

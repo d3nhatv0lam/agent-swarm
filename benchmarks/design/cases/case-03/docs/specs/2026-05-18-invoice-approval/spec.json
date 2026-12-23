@@ -1,0 +1,10 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-05-18-invoice-approval",
+  "title": "Two-person approval for supplier invoices",
+  "plans": [
+    {
+      "id": "01-approval-service"
+    }
+  ]
+}

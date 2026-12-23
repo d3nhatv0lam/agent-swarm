@@ -45,47 +45,34 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 - **Order of the next work** *(2026-12-23, agreed with the user)*
   1. Live checks of `autonomy`, then merge its PR.
   2. Benchmark level 1 (below), so later prompt changes have a baseline.
-  3. One new spec for plan quality, with benchmark level 2: "Challenge the design before approval" first, then "Distill `docs/LESSONS.md`".
+  3. One new spec for plan quality, with benchmark level 2: "Challenge the design before approval" first, then "Distill `docs/LESSONS.md`". **Done** in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md); the first distilling took `docs/LESSONS.md` from 53 lessons to 28.
   - **Reason:** in plan `01-autonomy-config`, the contract itself let a misspelled `"manual"` count as "not set". The spec review passed it, and only the quality review found it. This is one case, not proof.
 
 - **Benchmark for prompt changes** *(2026-12-23, agreed with the user)*
   - **Level 1:** run the evaluation in [`2026-12-22-review-quality`](specs/2026-12-22-review-quality/design.md) (section "Evaluation"): 8 diffs with one seeded defect or weak test, plus 2 clean ones, with and without `d3n-test-audit`. Record defects found, false alarms, tokens, model and effort.
     - **Ran on 2026-12-23** with Opus, Sonnet and Haiku: the skill found no extra defect, but the cases were too easy to tell. Results are in [`benchmarks/review/README.md`](../benchmarks/review/README.md). Still open: harder cases, and the skill in `test-agent` and `d3n-plan-intake`.
   - **Level 2:** designs with seeded defects, to decide whether the design challenge stays.
+    - **Ran as a pilot on 2026-12-23:** a one-sentence prompt found every seeded problem on both models (Opus and Sonnet) in all three rounds, so the full set was skipped. Results are in [`benchmarks/design/README.md`](../benchmarks/design/README.md).
   - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
   - **Rules:** the user starts each run because it uses quota; never in CI. One run per case is a signal, not proof. Add every real defect that slips past a review; the misspelled `"manual"` is the first.
 
 - **Challenge the design before approval** *(2026-12-22, idea from [`NamIvsb02/project-template`](https://github.com/NamIvsb02/project-template) `/challenge`; after `2026-12-22-review-quality`)*
-  - **Context:** `d3n-brainstorm` writes `design.md` and asks for approval without trying to disprove it. Reviewers compare code with the plan, so a wrong design can still pass.
-  - **Idea:** Before approval, re-read the design as an outsider and report only problems, each with a location and a level (blocking / should fix / suggestion). Ask concrete scenarios: repeated calls, failure midway, a job running twice, a slow external service, 100x data.
-  - **Business context first** *(2026-12-23, user feedback)*: the 6 dimensions in `d3n-brainstorm` are all technical, so nobody records the business constraints that the challenger needs. The planner asks for them before designing and writes a `Business Context` section in `design.md`: goal, real scale, deadline and budget, who operates it, cost of a failure, what is hard to change later. Ask only what can change the design, with a recommended answer. When brainstorm is skipped, `d3n-plan-intake` asks a short version.
-  - **Updating the context later:** running `d3n-brainstorm` again on an existing `design.md` asks only about what changed, updates `Business Context`, and lists the decisions that relied on the old values so they are reviewed again. It does not restart the interview.
-  - **No separate skill for now:** the questions live in `d3n-brainstorm`, and `d3n-plan-intake` points to them instead of copying them. Split them into their own skill (for example `d3n-business-context`) only if people often run this part alone, such as a PM filling in the context before a developer designs.
-  - **Challenge in both directions:** the scenarios above only find designs that are too simple, so alone they push toward overengineering. Also ask of each component: which requirement does it serve, and which goal breaks without it?
-  - **Tie findings to the business context:** a blocking finding must cite a goal or constraint; otherwise it is a suggestion. If the context is missing, the challenger asks the human instead of guessing. The human decides the trade-offs.
-  - **Traceability:** In `[plan-audit]`, list only broken Goal → AC links: goals without an AC, and ACs that serve no goal. Plan `01-ac-coverage` covers AC → test.
-  - **Unbiased reviewer** (addyosmani `doubt-driven-development`): give the challenger only the design and its constraints, not the author's conclusions or reasoning. Keep evidence that contradicts the design. Stop after 3 rounds and ask the human.
-  - **Trade-off to check:** Prompt-only and unproven. Try it on 1–2 real designs before keeping it. Also try a URL shortener for a marketing campaign with two seeded designs, one overengineered and one too simple; the challenger should catch both. Keep the extra interview questions few.
+  - **Status:** done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `02-design-challenge`, in the short variant (one sentence plus common rules, no scenario questions), with the business context and the Goal → AC check. No gain over a one-sentence prompt was measured.
+  - **Still open:** the split of the business questions into their own skill (for example `d3n-business-context`), only if people often run that part alone.
 
 - **Ideas to distill from other skill repos** *(2026-12-22; after `2026-12-22-review-quality` and its evaluation)*
   - **Rules:** Restate in our own words and credit the source; `trailofbits/skills` is CC BY-SA 4.0, the others are MIT. Extend existing skills and roles instead of adding new ones. Add one idea at a time and keep it only if it finds more seeded defects without more false alarms.
   - **System scale → `d3n-nfr-audit`** (addyosmani `performance-checklist`) — *do first*: only for projects with a server, queue or cache. Instances × pool max stays under the database's `max_connections`; pool exhaustion fails fast; hot cache keys have stampede protection; cache keys include tenant and viewer; origin errors are never cached. Queue backlog and retry storms still need a source.
-  - **Lessons become checks → `docs/LESSONS.md` process** (mattpocock `retro`) — *do first*: when a lesson describes a mechanical mistake, add a test, lint rule or CLI check. Keep prose for judgement calls.
+  - **Lessons become checks** (mattpocock `retro`): done as the `check` action of [`spec/DISTILL.md`](../spec/DISTILL.md).
   - **Reproduce before guessing → `code-agent` rule 5** (mattpocock `diagnosing-bugs`): have one command that fails on the exact symptom before forming a hypothesis. For races, raise the reproduction rate first: loop, run in parallel, inject sleeps.
   - **Prove the finding → `quality-reviewer`, `security-agent`** (trailofbits `fp-check`): before reporting a race, show that both paths can run at the same time; before reporting missing validation, trace the checks that run earlier.
   - **Compare task pairs → `[plan-audit]`** (superpowers `preflight`): for each pair of tasks sharing a file or interface, compare what one produces with what the other consumes.
   - **Observability → `d3n-brainstorm`** (spec-kit `clarify`): ask which logs, metrics or traces will show that the feature is failing. The 6 dimensions do not cover this.
 
 - **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
-  - **Problem:** the file only grows. `close` checks that it changed, and nothing merges or removes entries. The role prompts tell only the orchestrator, `d3n-brainstorm` and `d3n-plan-intake` to read it; workers get a lesson only when a plan carries it. `autonomy: "auto"` will add lessons faster, and the human sees them later.
-  - **Idea:** past a threshold (for example 40 entries; there are 43 today), the agent proposes what to do with each lesson, and the human approves it in a PR:
-    - a mechanical mistake becomes a test, lint rule or CLI check, and the lesson is removed (see "Lessons become checks" above);
-    - a repeated lesson for one role becomes a line in that role's prompt or an existing skill;
-    - duplicates and outdated lessons are merged or removed;
-    - judgement calls that still hold stay.
-  - **In other repos:** agents cannot edit the installed bundle, so lessons go to that repo's tests, `AGENTS.md` or its own skills.
-  - **Not automatic:** a wrong lesson turned into a skill would reach every subagent without review, and more skills cost context.
-  - **To check:** where the threshold is shown (`close` output or prompt only), and whether distilled lessons really stop the mistake from coming back.
+  - **Status:** the reminder (`close`, from 40 lessons) and the procedure ([`spec/DISTILL.md`](../spec/DISTILL.md)) are done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `04-lessons-distill`.
+  - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated or covered elsewhere, 10 were merged.
+  - **Still open:** whether distilled lessons stop a mistake from coming back is untested.
 
 ## Review Timing
 

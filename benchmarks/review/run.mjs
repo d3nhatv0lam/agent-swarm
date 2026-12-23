@@ -10,10 +10,10 @@ import { parseArgs } from "node:util";
 import { exportAdapters } from "../../scripts/sync-adapters.mjs";
 import { buildCase, CASE_IDS } from "./build.mjs";
 
-const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+export const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 export const MODES = ["with", "without"];
-const PARALLEL = 10; // each review is its own process and repo
-const ALLOWED = ["diff", "log", "show", "status", "rev-parse", "ls-files"].flatMap((sub) => [`Bash(git ${sub}:*)`, `Bash(git ${sub})`]);
+export const PARALLEL = 10; // each review is its own process and repo
+export const ALLOWED = ["diff", "log", "show", "status", "rev-parse", "ls-files"].flatMap((sub) => [`Bash(git ${sub}:*)`, `Bash(git ${sub})`]);
 
 /** The exported Claude role. "without" drops the one sentence that points to d3n-test-audit, and nothing else. */
 export function reviewerPrompt(mode, bundle, exportDir) {
@@ -45,6 +45,26 @@ function sandbox(work, cwd, claude) {
   return [...args, "--ro-bind", claude, claude, "--bind", work, work, "--chdir", cwd, "--die-with-parent", claude];
 }
 
+/** Runs Claude in the sandbox, without this machine's settings, and returns its event stream. */
+export async function runClaude(work, cwd, args) {
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).stdout.trim();
+  if (!found) throw new Error("claude not found on PATH"); // realpathSync("") is the current folder
+  const claude = fs.realpathSync(found);
+  // Settings of an outer Claude session must not reach the reviewer.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE")));
+  const child = spawn("bwrap", [
+    ...sandbox(work, cwd, claude), ...args,
+    "--setting-sources", "project", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+    "--output-format", "stream-json", "--verbose"
+  ], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const failed = new Promise((_, reject) => child.once("error", reject));
+  const [stdout, stderr] = await Promise.race([Promise.all([text(child.stdout), text(child.stderr)]), failed]);
+  const log = stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const result = log.findLast((event) => event.type === "result") ?? null;
+  if (!result) console.error(stderr);
+  return { log, result };
+}
+
 async function review(caseId, mode, { model, effort, budget, out }) {
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")));
   const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), "export-"));
@@ -55,25 +75,14 @@ async function review(caseId, mode, { model, effort, budget, out }) {
     copySkills(mode, bundle);
     const agents = { "quality-reviewer": { description: "Independent Code Quality Reviewer", prompt: reviewerPrompt(mode, bundle, exportDir), tools: ["Read", "Glob", "Grep", "Write", "Bash"] } };
     const prompt = `Run the quality review of this repo.\nBase: ${base} (the change is not committed; new files are untracked)\nPlan: docs/plan.md\nScope: full\nThe spec review passed. Write your verdict to .swarm/current/reviews/quality.md.`;
-    const claude = fs.realpathSync(spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).stdout.trim());
-    // Settings of an outer Claude session must not reach the reviewer.
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE")));
-    const child = spawn("bwrap", [
-      ...sandbox(work, repo, claude),
+    const { log, result } = await runClaude(work, repo, [
       "-p", prompt, "--agents", JSON.stringify(agents), "--agent", "quality-reviewer",
       "--model", model, "--effort", effort, "--max-budget-usd", budget,
-      "--setting-sources", "project", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
-      "--add-dir", bundle, "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED.join(","),
-      "--output-format", "stream-json", "--verbose"
-    ], { env, stdio: ["ignore", "pipe", "pipe"] });
-    const failed = new Promise((_, reject) => child.once("error", reject));
-    const [stdout, stderr] = await Promise.race([Promise.all([text(child.stdout), text(child.stderr)]), failed]);
+      "--add-dir", bundle, "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED.join(",")
+    ]);
 
     const verdictFile = path.join(repo, ".swarm", "current", "reviews", "quality.md");
     const verdict = fs.existsSync(verdictFile) ? fs.readFileSync(verdictFile, "utf8") : null;
-    const log = stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
-    const result = log.findLast((event) => event.type === "result") ?? null;
-    if (!result) console.error(stderr);
     fs.writeFileSync(path.join(out, `${caseId}.${mode}.json`), `${JSON.stringify({ caseId, mode, model, effort, work, verdict, result, log }, null, 1)}\n`);
     return result;
   } finally {

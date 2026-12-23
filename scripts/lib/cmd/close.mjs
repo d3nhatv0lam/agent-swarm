@@ -24,6 +24,16 @@ import { archiveRun, readRun, resolveRun } from "../run.mjs";
 import { readConfig } from "../schema.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const DISTILL_THRESHOLD = 40;
+
+function countLessons(fsImpl, file) {
+  try {
+    if (!fsImpl.lstatSync(file).isFile()) return 0;
+    return fsImpl.readFileSync(file, "utf8").split("\n").filter((l) => l.startsWith("- ")).length;
+  } catch {
+    return 0;
+  }
+}
 
 function parseArgs(args) {
   const { flags } = parseFlags(args, {
@@ -268,6 +278,8 @@ export async function run(args = [], ctx = {}) {
       );
     }
 
+    const lessons = countLessons(fsImpl, path.join(paths.repoRoot, "docs", "LESSONS.md"));
+
     // Step 2: set outcome and archive
     let archived;
     try {
@@ -306,7 +318,15 @@ export async function run(args = [], ctx = {}) {
     // Step 4: return result
     return {
       exitCode: 0,
-      result: envelope({ archived, handover: handoverRel, autonomy: config?.autonomy ?? "manual" })
+      result: envelope({
+        archived,
+        handover: handoverRel,
+        autonomy: config?.autonomy ?? "manual",
+        lessons,
+        ...(lessons >= DISTILL_THRESHOLD
+          ? { distill: path.resolve(bundleRoot, "spec", "DISTILL.md") }
+          : {})
+      })
     };
   } catch (err) {
     if (err instanceof SwarmError) {
