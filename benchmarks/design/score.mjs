@@ -30,7 +30,7 @@ export function scoreRun(run, keys = answers) {
     other = blocking.filter((f) => !matches(f));
   }
   return {
-    caseId: run.caseId, mode: run.mode, n: run.n, model: run.model, kind: key.kind, seeded: key.seeded !== null, summary: key.summary,
+    caseId: run.caseId, mode: run.mode, n: run.n, model: run.model, kind: run.kind, seeded: key.seeded !== null, summary: key.summary,
     outcome: invalid ? "invalid" : outcome, invalid, findings, other, cost: costOf(run), ...(dropped > 0 && { unreadable: dropped })
   };
 }

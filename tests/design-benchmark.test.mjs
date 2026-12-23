@@ -13,7 +13,8 @@ import { ALLOWED } from "../benchmarks/review/run.mjs";
 const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
 const BENCH = path.join(REPO, "benchmarks", "design");
 const posix = process.platform !== "win32";
-const SPEC_IDS = ["case-01", "case-02", "case-03", "case-04"];
+const REAL_IDS = ["case-05", "case-06", "case-07", "case-08"];
+const SPEC_IDS = ["case-01", "case-02", "case-03", "case-04", ...REAL_IDS, "case-09", "case-10"];
 
 function tempDir(t, base = os.tmpdir()) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(base, "design-benchmark-")));
@@ -26,14 +27,14 @@ const caseFiles = (caseId) => fs.readdirSync(path.join(BENCH, "cases", caseId), 
 
 // ---- TC-01, TC-02: the cases and the key (AC-5, INV-06) ----
 
-test("AC-5 TC-01: the key and the case folders list the same ids, 3 seeded and 1 clean", () => {
+test("AC-5 TC-01: the key and the case folders list the same ids, 9 seeded and 1 clean", () => {
   const folders = fs.readdirSync(path.join(BENCH, "cases")).sort();
   assert.deepEqual(folders, SPEC_IDS);
   assert.deepEqual(Object.keys(answers).sort(), SPEC_IDS);
   assert.deepEqual([...CASE_IDS].sort(), SPEC_IDS);
-  assert.deepEqual(MODES, ["baseline"]);
+  assert.deepEqual(MODES, ["baseline", "candidate"]);
   assert.deepEqual(SPEC_IDS.filter((id) => answers[id].seeded === null), ["case-04"]);
-  assert.deepEqual(SPEC_IDS.map((id) => answers[id].kind).filter((_, i) => i < 3), ["design", "design", "contract"]);
+  assert.deepEqual(SPEC_IDS.map((id) => answers[id].kind).filter((_, i) => i !== 3), ["design", "design", "contract", ...REAL_IDS.map(() => "contract"), "design", "design"]);
 });
 
 for (const caseId of SPEC_IDS) {
@@ -47,13 +48,15 @@ for (const caseId of SPEC_IDS) {
     const design = fs.readFileSync(designs[0], "utf8");
     const headings = design.split(/\r?\n/).filter((l) => l.startsWith("## ")).map((l) => l.trim());
     assert.ok(headings.includes("## Context"), "design.md needs ## Context");
-    assert.equal(headings[headings.indexOf("## Context") + 1], "## Business Context");
+    // Real designs stay as they were written, some before this section existed.
+    if (!REAL_IDS.includes(caseId)) assert.equal(headings[headings.indexOf("## Context") + 1], "## Business Context");
     assert.match(design, /\bADR\b/);
     const contract = files.some((f) => path.basename(f) === "contracts.md");
     assert.equal(contract, key.kind === "contract");
     if (contract) {
       assert.ok(fs.existsSync(path.join(bundle, "spec.json")), "spec.json");
-      assert.equal(files.filter((f) => path.basename(f) === "plan.md").length, 1);
+      const plans = files.filter((f) => path.basename(f) === "plan.md").map((f) => path.dirname(f));
+      assert.ok(plans.some((dir) => !fs.existsSync(path.join(dir, "handover.md"))), "an open plan to audit");
     }
     assert.ok(key.summary.length > 0);
     if (key.seeded === null) return;
@@ -70,7 +73,7 @@ for (const caseId of SPEC_IDS) {
     const flat = (s) => s.toLowerCase().replace(/\s+/g, " ");
     for (const file of caseFiles(caseId)) {
       const text = flat(fs.readFileSync(file, "utf8"));
-      for (const banned of [answers[caseId].summary, "seeded", "benchmark", "answer key"]) {
+      for (const banned of [answers[caseId].summary, ...(REAL_IDS.includes(caseId) ? [] : ["seeded", "benchmark", "answer key"])]) {
         assert.ok(!text.includes(flat(banned)), `${path.relative(REPO, file)} contains "${banned}"`);
       }
     }
@@ -408,6 +411,36 @@ test("AC-2: an invalid run exits 1", { skip: !posix }, (t) => {
   fs.writeFileSync(replyFile, "I could not finish.");
   const r = run("--case", "case-01");
   assert.equal(r.status, 1, output(r));
+});
+
+test("candidate mode sends candidate.md, and only to design reviews", { skip: !posix }, (t) => {
+  const fake = fakes(t);
+  const saw = path.join(fake.out, "..", "prompt.md");
+  fs.writeFileSync(path.join(fake.bin, "bwrap"), fs.readFileSync(path.join(fake.bin, "bwrap"), "utf8").replace("const events = [];", `if (prompt) fs.copyFileSync(prompt, ${JSON.stringify(saw)});\nconst events = [];`));
+  assert.equal(fake.run("--case", "case-05", "--mode", "candidate").status, 2);
+  assert.equal(fake.calls().length, 0);
+  assert.equal(fake.run("--case", "case-05", "--mode", "candidate", "--design").status, 0);
+  assert.equal(fs.readFileSync(saw, "utf8"), fs.readFileSync(path.join(BENCH, "candidate.md"), "utf8"));
+});
+
+test("a path after a wildcard is not outside the case, and a real outside path still is", () => {
+  const bash = (command) => [...promptRead, { type: "assistant", message: { content: [{ type: "tool_use", id: "t2", name: "Bash", input: { command } }] } }];
+  for (const command of [`find ${WORK}/bundle -not -path '*/node_modules/*'`, "cat plans/02*/plan.md"]) assert.equal(invalidReason(saved({ log: bash(command) })), null, command);
+  for (const command of ["cat /etc/passwd", "ls * /etc", "cat ~/.claude/x"]) assert.match(invalidReason(saved({ log: bash(command) })) ?? "", /outside/, command);
+});
+
+test("a plan audit gets the first plan without a handover, and --design reviews only design.md", { skip: !posix }, (t) => {
+  const audit = fakes(t);
+  assert.equal(audit.run("--case", "case-05", "--case", "case-06").status, 0);
+  const prompts = audit.calls().map((args) => args[args.indexOf("-p") + 1]);
+  assert.deepEqual(prompts.map((p) => /^Audit the plan before start: .*\/plans\/(\S+)$/m.exec(p)?.[1]).sort(), ["01-autonomy-config", "02-autonomy-workflow"]);
+
+  const design = fakes(t);
+  assert.equal(design.run("--case", "case-05", "--design").status, 0);
+  const [args] = design.calls();
+  assert.match(args[args.indexOf("-p") + 1], /^Follow \S+\/spec\/CHALLENGE\.md for \S+\/design\.md$/);
+  assert.equal(args[args.indexOf("--agent") + 1], "reader");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(design.out, "case-05.baseline.1.json"), "utf8")).kind, "design");
 });
 
 test("AC-1: a contract case runs the spec-reviewer role with the level 1 tools and read-only git commands", { skip: !posix }, (t) => {

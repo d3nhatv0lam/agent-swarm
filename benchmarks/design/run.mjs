@@ -11,9 +11,10 @@ import { ALLOWED, PARALLEL, REPO_ROOT, runClaude } from "../review/run.mjs";
 import { auditLog } from "../review/score.mjs";
 
 const CASES_DIR = fileURLToPath(new URL("./cases", import.meta.url));
-export const MODES = ["baseline"];
+/** Each mode is the prompt file of that name. `candidate` is only for design reviews. */
+export const MODES = ["baseline", "candidate"];
 export const CASE_IDS = fs.existsSync(CASES_DIR) ? fs.readdirSync(CASES_DIR).sort() : [];
-const USAGE = `Usage: node benchmarks/design/run.mjs (--all | --case <id> ...) [--mode ${MODES.join("|")}] [--model opus] [--effort high] [--budget 3] [--repeat 1] [--out <dir>]\nCases: ${CASE_IDS.join(", ")}`;
+const USAGE = `Usage: node benchmarks/design/run.mjs (--all | --case <id> ...) [--mode ${MODES.join("|")}] [--model opus] [--effort high] [--budget 3] [--repeat 1] [--design] [--out <dir>]\nCases: ${CASE_IDS.join(", ")}`;
 
 /** Why a saved run does not count, or null. Needs no answer key. */
 export function invalidReason({ kind, work, result, log }) {
@@ -35,12 +36,12 @@ export function readRun(file) {
   }
 }
 
-/** The message and the flags of one review. A case with contracts.md is a plan audit, the others a design review. */
-function request(kind, spec, bundle, exportDir) {
+/** The message and the flags of one review. A case with contracts.md is a plan audit, the others and `--design` a design review. */
+function request(kind, mode, spec, bundle, exportDir) {
   if (kind === "design") {
     const challenge = path.join(bundle, "spec", "CHALLENGE.md");
     fs.mkdirSync(path.dirname(challenge), { recursive: true });
-    fs.copyFileSync(fileURLToPath(new URL("./baseline.md", import.meta.url)), challenge);
+    fs.copyFileSync(fileURLToPath(new URL(`./${mode}.md`, import.meta.url)), challenge);
     const agents = { reader: { description: "Reader", prompt: "You are a helpful assistant.", tools: ["Read", "Glob", "Grep"] } };
     return [`Follow ${challenge} for ${path.join(spec, "design.md")}`, "--agents", JSON.stringify(agents), "--agent", "reader"];
   }
@@ -48,17 +49,18 @@ function request(kind, spec, bundle, exportDir) {
   const { agentsDir } = exportAdapters({ target: "claude", outDir: exportDir, bundleRoot: REPO_ROOT, preferAbsolute: true });
   const role = fs.readFileSync(path.join(agentsDir, "spec-reviewer.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").replaceAll(REPO_ROOT, bundle);
   const agents = { "spec-reviewer": { description: "Independent Spec Compliance Reviewer", prompt: role, tools: ["Read", "Glob", "Grep", "Write", "Bash"] } };
-  const [plan] = fs.readdirSync(path.join(spec, "plans"));
+  // As in a real spec, the plans before the audited one are closed and have a handover.
+  const plan = fs.readdirSync(path.join(spec, "plans")).sort().find((id) => !fs.existsSync(path.join(spec, "plans", id, "handover.md")));
   const prompt = `Audit the plan before start: ${path.join(spec, "plans", plan)}
 Spec folder: ${spec}
-No run exists, and the base is HEAD. Do not write a verdict file. Reply with your findings instead, in this block, with nothing after it:
+No run exists, and the base is HEAD. This checkout holds only the documents, so do not report that the source files are missing. Do not write a verdict file. Reply with your findings instead, in this block, with nothing after it:
 Findings:
 - [Critical|Important|Minor] <section or file> — <problem>; <goal or constraint it breaks>
 Without problems, the block is \`Findings:\` followed by \`- none\`.`;
   return [prompt, "--agents", JSON.stringify(agents), "--agent", "spec-reviewer", "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED.join(",")];
 }
 
-async function review({ caseId, mode, n, file }, { model, effort, budget }) {
+async function review({ caseId, mode, n, file }, { model, effort, budget, design }) {
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")));
   const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), "export-"));
   let started = false;
@@ -71,8 +73,8 @@ async function review({ caseId, mode, n, file }, { model, effort, budget }) {
     git(repo, "commit", "-q", "-m", "docs: spec");
     const specs = path.join(repo, "docs", "specs");
     const spec = path.join(specs, fs.readdirSync(specs)[0]);
-    const kind = fs.existsSync(path.join(spec, "contracts.md")) ? "contract" : "design";
-    const [prompt, ...flags] = request(kind, spec, bundle, exportDir);
+    const kind = !design && fs.existsSync(path.join(spec, "contracts.md")) ? "contract" : "design";
+    const [prompt, ...flags] = request(kind, mode, spec, bundle, exportDir);
     const run = { caseId, mode, n, kind, model, effort, work, result: null, log: [] };
     const save = () => fs.writeFileSync(file, `${JSON.stringify(run, null, 1)}\n`);
     // Saved before the start, so that a killed or unreadable run still counts as an invalid one.
@@ -125,6 +127,7 @@ function readArgs() {
         effort: { type: "string", default: "high" },
         budget: { type: "string", default: "3" },
         repeat: { type: "string", default: "1" },
+        design: { type: "boolean", default: false },
         out: { type: "string" }
       }
     }).values;
@@ -138,11 +141,11 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const values = readArgs();
   const cases = [...new Set(values.all ? CASE_IDS : (values.case ?? []))];
   const modes = [...new Set(values.mode)];
-  if (cases.length === 0 || cases.some((c) => !CASE_IDS.includes(c)) || modes.some((m) => !MODES.includes(m)) || !/^[1-9]\d*$/.test(values.repeat)) {
+  if (cases.length === 0 || cases.some((c) => !CASE_IDS.includes(c)) || modes.some((m) => !MODES.includes(m)) || (modes.includes("candidate") && !values.design) || !/^[1-9]\d*$/.test(values.repeat)) {
     console.error(USAGE);
     process.exit(2);
   }
-  const out = path.resolve(values.out ?? fileURLToPath(new URL(`./results/${values.model}-${values.effort}`, import.meta.url)));
+  const out = path.resolve(values.out ?? fileURLToPath(new URL(`./results/${values.model}-${values.effort}${values.design ? "-design" : ""}`, import.meta.url)));
   fs.mkdirSync(out, { recursive: true });
   const label = (job) => `${job.caseId} ${job.mode} ${job.n}`;
   const queue = cases

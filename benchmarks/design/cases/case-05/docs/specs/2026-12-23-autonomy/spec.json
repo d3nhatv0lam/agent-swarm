@@ -1,0 +1,16 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-23-autonomy",
+  "title": "One autonomy switch for hands-off runs",
+  "plans": [
+    {
+      "id": "01-autonomy-config"
+    },
+    {
+      "id": "02-autonomy-workflow",
+      "deps": [
+        "01-autonomy-config"
+      ]
+    }
+  ]
+}

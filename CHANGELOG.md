@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- `d3n-swarm update` says "Already the latest version" and why it reinstalled, instead of `(installed again)`.
+- The installer prints one line per agent, also for Antigravity, which loads the bundle directly. The Codex `/hooks` note is on the Codex line.
+
 ### Fixed
 - `start` and `spec worktree open` refuse a branch with a group merge whose tests failed or never finished (`E_MERGE_UNVERIFIED`). Before, the merged plans counted as `CLOSED`, so a new session could build the next plan on broken code. Fix the branch and run `verify-merge --apply` again, or reset it. Merges made by an older version, and a renamed branch, are not detected.
 

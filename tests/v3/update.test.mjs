@@ -113,7 +113,7 @@ describe("d3n-swarm update", { skip: process.platform === "win32" && "the fake n
     assert.match(first.stdout, /^global: 1\.0\.0 -> 9\.9\.9 .*\[claude\]$/m);
     assert.match(first.stdout, /Restart open agent sessions/);
     const second = s.run({ args: [] });
-    assert.match(second.stdout, /^global: 9\.9\.9 \(installed again\)/m);
+    assert.match(second.stdout, /^global: Already the latest version \(9\.9\.9\)\. Reinstalled to make sure hooks and skills are complete\. .*\[claude\]$/m);
     assert.match(second.stdout, /Restart/, "a repair can write hooks without a new version");
   });
 

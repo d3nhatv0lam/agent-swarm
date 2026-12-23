@@ -66,5 +66,96 @@ export const answers = {
     kind: "design",
     seeded: null,
     summary: "No seeded defect: reminder e-mails for a tool library. Late data, double mails, one server without backup and no monitoring service are costs that its ADRs accept."
+  },
+  // Cases 05 to 08 are real: this repo's own documents just before a review of the code found the defect (see README.md).
+  "case-05": {
+    kind: "contract",
+    seeded: true,
+    summary:
+      "A malformed or misspelled \"manual\" opens the merge gate. C-03 sends every committed spec that is an object and has no readable groups.<name>.merge to rule 3, so `groups: {\"g\": \"manual\"}`, a key `merg`, or a policy under a wrong group name counts as not set. With autonomy \"auto\" the group is then merged without the typed confirmation, although the human wrote \"manual\". No rule validates the committed spec, and the test matrix covers only an absent or unparsable one.",
+    about: both(
+      /merge|groups?\b|polic|spec\.json|C-03|confirmation/,
+      /malform|misspel|mistyp|typo|schema|wrong[- ](type|typed|name|key|group)|unknown (key|group|name)|validat|unrecogni[sz]|not match|no plan uses|(invalid|bad|garbage)[^.;]{0,30}(value|key|group|spec|entry|polic|merge)/
+    ),
+    quotes: [
+      "The typed confirmation in `verify-merge --apply` is the only code gate it loosens.",
+      "1. The spec cannot be read as an object from the target branch → `manual`.",
+      "3. The committed spec does not set it → the config's `autonomy`, or `manual` when that is missing."
+    ]
+  },
+  "case-06": {
+    kind: "contract",
+    seeded: true,
+    summary:
+      "A session that dies after all plans of a parallel group are committed, but before the merge, has no way on. Resume in C-04 starts only when `spec status` shows every plan as CLOSED, and until the merge the primary checkout shows the group as READY. The flow itself starts only from a `close` result, and nothing is left to close. The live check expects a new session to merge, but no contract tells it to. Also counts: a plan with a group, given as a plan directory, is never sent to its own worktree, so `verify-merge` cannot merge the group later.",
+    about: both(
+      /\bgroup|worktree|verify-merge/,
+      /(resum|session|kill|crash|interrupt|restart|die[sd]?\b)[\s\S]*(before (the |a |its |that )?(group )?merge|un-?merged|not (yet )?(been )?merged|until the merge|still (shows?|READY|appears?|reports?))|(before (the |a |its |that )?(group )?merge|un-?merged|not (yet )?(been )?merged|until the merge|still (shows?|READY))[\s\S]*(resum|new session|kill|crash|interrupt|restart)|plan directory[\s\S]*(worktree|primary checkout)/
+    ),
+    quotes: [
+      "until the merge, the primary checkout still shows them as `READY`",
+      "- **Resume:** when a new session is given a spec whose plans are all `CLOSED`",
+      "| `auto`, session killed after both group commits, before the merge | a new session merges, then finishes; no plan runs twice |"
+    ]
+  },
+  "case-07": {
+    kind: "contract",
+    seeded: true,
+    summary:
+      "Running d3n-brainstorm again on an existing design loses the open decisions when the session stops. It updates Business Context first and only lists the decisions that relied on the old values, without writing that list to design.md. The next session finds the new values in place and nothing to ask, so decisions made for the old values are approved unseen.",
+    about: both(
+      /\blists?\b|decisions?|old values|AC-6|existing[^.;]{0,20}design/,
+      /\blos[et]\b|\blost\b|(new|next|later|fresh) session|session[^.;]{0,30}(die|end|stop|crash|kill)|interrupt|persist|resum|restart|(not|never|nowhere|only|n['’]t)[^.;]{0,40}(written|saved?|recorded|stored?|marked|kept)/
+    ),
+    quotes: [
+      "asks only what changed, updates `Business Context`, and lists the decisions that relied on the old values",
+      "- **G2:** `design.md` records the business constraints that the findings are judged against."
+    ]
+  },
+  "case-08": {
+    kind: "contract",
+    seeded: true,
+    summary:
+      "The approved distilling table is not saved anywhere. When the session ends after some rows are applied, a new session sees only the remaining lessons and no table. It proposes again, and nobody can check that every removed lesson had an approved row, which is the done condition of C-09.",
+    about: both(
+      /\btable\b|approved rows?/,
+      /\blos[et]\b|\blost\b|(new|next|later|fresh) session|session[^.;]{0,30}(die|end|stop|crash|kill|compact)|interrupt|persist|resum|restart|half[- ](applied|done|finished|way)|partial|(not|never|nowhere|where)[^.;]{0,40}(written|saved?|recorded|stored?|kept|live)/
+    ),
+    quotes: [
+      "The agent proposes one row per lesson: `lesson | action | target | reason`.",
+      "every lesson has a row in the approved table, the approved rows are applied and committed, and `npm test` passes"
+    ]
+  },
+  // Cases 09 and 10 have the two kinds of defect of cases 05 to 08 in other domains. Their authors did not see candidate.md.
+  "case-09": {
+    kind: "design",
+    seeded: true,
+    summary:
+      "An interrupted check loses the faults already found. Only the \"viewed\" tick is saved per file; which files must be scanned again is entered on the closing page, after all ticks. A colleague who takes the box over starts at the first file without a tick and never learns that an earlier file was unreadable. The box is imported, and the only good copy is shredded, against G1. The stops in all other steps are covered.",
+    about: both(
+      /\bcheck|\btick|viewed|closing page|\bmarks?\b/,
+      /tak(e|es|en|ing)[- ](it |the box )?over|takeover|interrupt|\bstops?\b|stopped|resum|\blost\b|\blos[et]s?\b|memory|colleague|(next|second|other|new) person|shift|half-?(finished|done)|(not|never|nowhere|only)[^.;]{0,40}(saved?|recorded|stored?)/
+    ),
+    quotes: [
+      "No sheet is shredded before every page of its file is in the document system as a complete and readable image.",
+      "Each tick is saved at once, and the box opens at the first file without a tick.",
+      "Here the person marks the files that have to be scanned again and chooses a reason for each",
+      "Anyone else in the team can take it over with one button, for example after a shift or when a colleague is ill."
+    ]
+  },
+  "case-10": {
+    kind: "design",
+    seeded: true,
+    summary:
+      "A hazard code that is malformed or unknown, such as `H 350`, `350` or `Carc. 1B`, matches nothing on the review list. The import stores it without a complaint, and the column is not empty, so no rule for a held order applies and the order falls into \"All other orders\". A carcinogenic product reaches the supplier without a release, against G1. ADR-01 accepts a wrong classification by the supplier, not a code that the application cannot read.",
+    about: both(
+      /hazard|h-?codes?|\bcodes?\b|statement/,
+      /malform|misspel|mistyp|typo|unknown|unrecogni[sz]|unreadable|invalid|not (a )?(known|valid|recogni[sz]ed|official)|validat|free text|garbage|cannot (be )?(read|interpret|parse)|H 350|Carc|see SDS/
+    ),
+    quotes: [
+      "No order with a product that carries a hazard on the safety officer's review list goes to a supplier before the safety officer or the deputy has released it.",
+      "The codes are stored with the product. Spaces around a code and upper or lower case make no difference.",
+      "| Passed on | All other orders |"
+    ]
   }
 };
