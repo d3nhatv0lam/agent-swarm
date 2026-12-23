@@ -6,11 +6,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { normalize } from "../scripts/lib/normalize.mjs";
 import { decide, render } from "../scripts/lib/run-hook.mjs";
 import { relativeTo } from "../scripts/lib/glob.mjs";
+
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const FIXTURES = [
   { harness: "claude", url: new URL("./fixtures/claude/doc-sourced-contracts.json", import.meta.url), expectedHost: "docs.anthropic.com" },
@@ -171,4 +173,20 @@ test("TC-10: README.md documents v3 CLI, config.json, models.json, skills, and n
   for (const removed of ["check-plan.mjs", "check-task.mjs", "check-close.mjs", "run-locked.mjs", "detect-presets.mjs", "resume.mjs", "archive-run.mjs", "worktree.mjs", "fast-executor"]) {
     assert.equal(readme.includes(removed), false, `README.md must not reference deleted "${removed}"`);
   }
+});
+
+test("tracked files name no real home folder", () => {
+  // Invented names used by fixtures and tests.
+  const allowed = new Set(["me", "dev", "bob", "carol", "dave"]);
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: REPO_ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  assert.ok(files.length > 0);
+  const found = [];
+  for (const file of files) {
+    const abs = path.join(REPO_ROOT, file);
+    if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) continue;
+    for (const [match, name] of fs.readFileSync(abs, "utf8").matchAll(/(?:\/home|\/Users|\b[a-z]:[\\/]+Users)[\\/]+([a-z0-9][\w.-]*)/gi)) {
+      if (!allowed.has(name.toLowerCase())) found.push(`${file}: ${match}`);
+    }
+  }
+  assert.deepEqual(found, []);
 });
