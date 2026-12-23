@@ -667,6 +667,7 @@ export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs
   const { specObj, errors, planIds, uniqueEntries } = readSpecJson(absSpecDir, activeSchemas, fsImpl);
   const specId = typeof specObj?.id === "string" && specObj.id ? specObj.id : path.basename(absSpecDir);
   const plans = [];
+  const warnings = [];
   if (typeof specObj?.id === "string" && specObj.id.length > MAX_SPEC_ID_LEN) {
     errors.push({ kind: "schema", file: "spec.json", path: "$.id", message: `longer than ${MAX_SPEC_ID_LEN} characters` });
   }
@@ -696,6 +697,12 @@ export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs
 
     for (const comp of findCyclicSccs(planIds, adj)) {
       errors.push({ kind: "cycle", ids: witnessCycle(comp, adj) });
+    }
+
+    // `verify-merge` then trusts no policy in this spec
+    const unused = Object.keys(specObj.groups ?? {}).filter((g) => !specObj.plans.some((p) => p?.group === g));
+    if (unused.length > 0) {
+      warnings.push({ kind: "group-unused", groups: unused, effect: "every group of this spec needs a human to merge it" });
     }
 
     const groupPlans = new Map();
@@ -750,7 +757,7 @@ export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs
   }
 
   sortErrors(errors);
-  return { specId, errors, plans };
+  return { specId, errors, plans, warnings };
 }
 
 export function specStatus(

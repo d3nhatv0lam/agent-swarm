@@ -419,6 +419,7 @@ function makeClosedGroup(t, { files = {}, extra = {}, test: verifyTest = ["node"
   gitExec(repoRoot, ["checkout", "-q", "feat/epic"]);
   return {
     repoRoot,
+    specRel,
     write,
     commit,
     ranFile: path.join(repoRoot, ".swarm", "tests-ran"),
@@ -497,6 +498,24 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
       dryPolicy(r, "manual", `committed spec: ${text}`);
       refused(r.merge("--apply"), "E_BAD_BASE");
       assert.equal(r.sha(), before);
+    }
+  });
+
+  test("spec check warns about a group name that no plan uses, exactly when it turns the merge policy manual", (t) => {
+    const r = makeClosedGroup(t);
+    const check = (...flags) => runSwarmCli(["spec", "check", r.specRel, ...flags], { cwd: r.repoRoot });
+    for (const [groups, policy, unused] of [
+      [undefined, "manual", null],
+      [{ g: { merge: "auto" } }, "auto", null],
+      [{ g: { merge: "auto" }, old: { merge: "manual" } }, "manual", ["old"]]
+    ]) {
+      r.writeSpec(groups);
+      r.commit(JSON.stringify(groups ?? "no groups"));
+      dryPolicy(r, policy, JSON.stringify(groups));
+      const res = check("--json");
+      assert.equal(res.status, 0, res.stdout);
+      assert.deepEqual(res.json.warnings.map((w) => [w.kind, w.groups]), unused ? [["group-unused", unused]] : []);
+      assert.equal(/^warning: group-unused groups=\["old"\] effect=every group/m.test(check().stdout), Boolean(unused));
     }
   });
 

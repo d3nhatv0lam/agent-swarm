@@ -42,7 +42,6 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - a group with `"merge": "manual"`: stops before the merge, no push;
     - killed after both group commits, before the merge: a new session merges and finishes, no plan runs twice;
     - killed after the last commit: a new session runs the final check, pushes and opens the PR.
-  - **Unused group name:** a name in `groups` that no plan uses turns the whole spec `manual`, and neither `spec check` nor the refusal of `verify-merge` says why.
   - **Duplicate plan id:** a committed spec that lists one plan id twice, in groups `g` and `G`, can follow `autonomy` although `G` says `manual`. `spec check`, `start` and `spec worktree open` refuse such a spec, so it must appear after the plans ran. Possible fix: `validateSpecObject` instead of `validate`.
   - **Forks:** not checked which repository `gh pr create` picks when `origin` is a fork.
   - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
