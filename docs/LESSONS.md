@@ -34,6 +34,7 @@
 - A question that asks for approval must show the whole change or be refused: cutting long values at 200 characters hid `publish.mode: "allow"`. — 2026-12-22-repo-config
 - When a guard skips a prefix to find the real command, test it with a quoted script, no command at all, stdin and `cd` after the prefix. An independent review found all four open after a green suite. — 2026-12-22-repo-config
 ## [Plan]
+- When a setting becomes the default for a missing value, "missing" must mean valid and absent. A malformed or misspelled "no" must never fall through to the looser default: validate the whole file first, and test wrong types, misspelled keys and unknown names. — 2026-12-23-autonomy
 - A fixed list of what an account offers goes stale when the user switches accounts, not only when versions change. Store the preference, and look up availability when it is used. — 2026-12-22-repo-config
 - A review of only the changed files is safe only if the previous review read everything: require reviewers to finish their scope before PASS or FAIL, and check that the stored file list matches the recorded fingerprint. — 2026-12-22-review-quality
 - Before choosing an install location, check it against the rules that protect it: a bundle inside the repo made `start` refuse every `--local` install. Run the installed copy through `start`, not only the installer. — PR #18

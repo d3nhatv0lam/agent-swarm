@@ -10,7 +10,7 @@ import { confirmHuman } from "../human.mjs";
 import { checkSpec, loadTestGlobs, specStatus as computeSpecStatus } from "../plancheck.mjs";
 import { runArgv } from "../proc.mjs";
 import { readRun, resolveRun } from "../run.mjs";
-import { loadSchemas, readConfig } from "../schema.mjs";
+import { loadSchemas, readConfig, validate } from "../schema.mjs";
 import {
   addWorktree,
   branchExists,
@@ -322,7 +322,11 @@ export async function verifyMerge(args = [], ctx = {}) {
     // Read mergePolicy strictly from COMMITTED spec.json on targetBranch (anti-spoof)
     const specJsonRel = toPosix(path.posix.join(specRelFromPrimary, "spec.json"));
     const committedSpec = readCommittedJson(primaryRoot, targetBranch, specJsonRel, gitOpts);
-    const rawPolicy = committedSpec?.groups?.[group]?.merge;
+    // Only a readable, valid spec whose groups keys all name a plan group may fall back to autonomy (C-03).
+    const trusted =
+      validate(schemas["spec.schema.json"], committedSpec, { schemas }).ok &&
+      Object.keys(committedSpec.groups ?? {}).every((g) => committedSpec.plans.some((p) => p.group === g));
+    const rawPolicy = trusted ? (committedSpec.groups?.[group]?.merge ?? config?.autonomy) : "manual";
     const mergePolicy = rawPolicy === "auto" ? "auto" : "manual";
 
     // Check every group plan branch exists, its worktree (if still open) is clean & has no active run, and handover is CLOSED

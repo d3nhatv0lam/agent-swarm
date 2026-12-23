@@ -22,8 +22,8 @@
 
 ### C-03 — Merge policy of a parallel group
 - `verify-merge` picks `mergePolicy` in this order:
-  1. The spec cannot be read as an object from the target branch → `manual`.
-  2. The committed spec sets `groups.<name>.merge` → `auto` when it is exactly `"auto"`, otherwise `manual`.
+  1. The spec on the target branch cannot be read, does not match `spec.schema.json`, or has a `groups` key that no plan uses as its `group` → `manual`. A misspelled "manual" must not open the gate.
+  2. The committed spec sets `groups.<name>.merge` → that value.
   3. The committed spec does not set it → the config's `autonomy`, or `manual` when that is missing.
 - An invalid config still makes the command refuse, as today.
 - `--apply` into a protected branch is still refused, before the policy is used.

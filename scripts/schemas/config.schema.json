@@ -37,6 +37,14 @@
       "type": "string",
       "default": "main"
     },
+    "autonomy": {
+      "enum": [
+        "manual",
+        "auto"
+      ],
+      "default": "manual",
+      "description": "auto lets agents commit, merge groups, push the feature branch and open a draft PR without asking; no commit or push while a run exists, and publish.mode still applies."
+    },
     "testGlobs": {
       "type": "array",
       "items": {

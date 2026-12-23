@@ -42,7 +42,7 @@ Let the human set `autonomy` in `.swarm/config.json`, and let `close` and `verif
 - [ADDED] C-01, C-02. [MODIFIED] C-03. All in `../../contracts.md`.
 - An invalid config already makes `close` refuse: `diffGate` calls `loadTestGlobs`, which fails with `E_PLAN_INVALID` before `readConfig` is used. Keep that.
 - `close.mjs` already calls `readConfig(paths, { bundleRoot, fs })` and sets `config` to `null` unless its status is `ok`. Reuse that value; do not read the file again.
-- `worktree.mjs` reads the policy at `committedSpec?.groups?.[group]?.merge`. `readCommittedJson(repoRoot, ref, relPosixPath, gitOpts)` returns `null` when the file is absent or not JSON. That case must stay `manual`, so it must be told apart from a missing `merge` key.
+- `worktree.mjs` reads the policy at `committedSpec?.groups?.[group]?.merge`. `readCommittedJson(repoRoot, ref, relPosixPath, gitOpts)` returns `null` when the file is absent or not JSON. That case must stay `manual`, so it must be told apart from a missing `merge` key. Check the committed spec with `validate(schemas["spec.schema.json"], …)`; `schemas` is already in scope in `verify-merge`.
 - `CONTROLS` in `config-edit.mjs` maps each key to its explanation. Add `autonomy: "whether agents commit, merge groups, push the feature branch and open a draft PR without asking"`.
 - `spec.schema.json`: update only the text. Remove `"default": "manual"` from `merge`, because the default now comes from the config, and say so in the description.
 - Allowed existing-test edits: `tests/v3/spec-worktree.test.mjs` may gain cases: TC-07 to TC-11 go there, because its fixture helpers are local. Existing assertions stay unchanged.
@@ -68,6 +68,7 @@ Problem types: many conditions (merge policy) and permission (a human gate is lo
 
 - TC-08: the spec sets `manual` on the target branch and the working copy removes the key, `autonomy: "auto"` → a dry run returns `mergePolicy: "manual"`.
 - TC-09: the spec is absent or not valid JSON on the target branch and valid in the working copy, `autonomy: "auto"` → a dry run returns `mergePolicy: "manual"`; `--apply` returns `E_BAD_BASE` because the tree is dirty.
+- TC-09b, `autonomy: "auto"`, dry run, each of these committed `groups` → `mergePolicy: "manual"`: `{"g": "manual"}`, `{"g": {"merg": "manual"}}`, `"manual"`, `[]`, and `{"G": {"merge": "manual"}}` when the plans use `g`.
 - TC-10: `autonomy: "auto"` with `--into main --apply` → `E_PUBLISH_BLOCKED`; with an overlapping file or a text conflict → `E_OUT_OF_SCOPE`. The target branch keeps its commit.
 - TC-11: `autonomy: "auto"` and tests that fail after the merge → `E_NO_EVIDENCE`.
 - TC-12: `autonomy: "auto"` with an active run: `git commit` and `git push origin feat/x` from the main session and a subagent → deny.

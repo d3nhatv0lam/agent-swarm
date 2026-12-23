@@ -176,7 +176,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
         `tasks: ${Array.isArray(result.tasks) ? result.tasks.length : 0}`
       ].join("\n") + "\n";
     case "close":
-      return `archived: ${result.archived}\nhandover: ${result.handover}\n`;
+      return `archived: ${result.archived}\nhandover: ${result.handover}\nautonomy: ${result.autonomy}\n`;
     case "pause":
       return `status: ${result.status}\n`;
     case "resume": {
