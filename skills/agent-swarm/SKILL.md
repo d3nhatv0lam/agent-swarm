@@ -36,7 +36,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
    - On `FAIL`: run `d3n-swarm task reopen <id> --reason "<finding>" --token <t>`, re-dispatch the owning worker to fix the root cause, mark `task done`, re-run `d3n-swarm verify --token <t>`, and re-run affected reviews.
    - On `INCONCLUSIVE`: there is no defect to fix, so do not reopen a task. Run `review start` again if the reviewer can finish now. If it lacks something you cannot give it, such as a browser, stop and ask the human.
 2. Write `<planDir>/handover.md` (including a non-empty `## Pitfalls & Lessons` section) and distil reusable rules into `docs/LESSONS.md` (or record `Lessons: none — <reason>`). With `autonomy: "auto"`, a plan in a parallel group keeps its lessons in `handover.md` only and records `Lessons: none — collected after the group merge`.
-3. Close the run: `d3n-swarm close --token <t>` (archives `.swarm/current/` into `.swarm/archive/`).
+3. Close the run: `d3n-swarm close --token <t>` (archives `.swarm/current/` into `.swarm/archive/`). If `close` returns `distill` (plain text: a `lessons:` line), pass the reminder with the count and the path on to the human; never start distilling yourself, also with `autonomy: "auto"`.
 4. **Law #5 (Human Gate):** Never run `git commit` or `git push`, or change history, during a run. After `close`, follow section 4. Whatever `autonomy` says, never run `gh pr merge`, create a release, publish, deploy, or push to a protected branch.
 
 ## 4. After Close (`autonomy`)

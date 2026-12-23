@@ -12,6 +12,7 @@
 | 2026-12-23 | Pilot round 3, Opus, baseline | 4 | $0.70 | $3.38 |
 | 2026-12-23 | Plan 02 live check, `d3n-brainstorm` on Claude Code, Sonnet, 2 turns with 2 challenge rounds | 1 session | $0.59 | $3.97 |
 | 2026-12-23 | Plan 02 live check, restart on a design with a decision marked `to settle again`, Sonnet, 1 turn | 1 session | $0.11 | $4.08 |
+| 2026-12-23 | Plan 04 check of a review finding: `spec/DISTILL.md` before and after the fix, session stopped after one row, Sonnet, 2 × 2 sessions | 4 sessions | $0.38 | $4.46 |
 
 Highest price measured per review: Opus $0.34, Sonnet $0.20.
 

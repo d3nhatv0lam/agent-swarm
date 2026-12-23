@@ -118,9 +118,9 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 /agent-swarm <path/to/plan-dir>
 ```
 
-`/d3n-brainstorm` asks for the business context first. After writing `design.md`, it starts one extra subagent per design, without asking, that did not see the interview and tries to disprove the design. If `Critical` findings change the design, a new subagent checks again, up to 3 in one session; then it asks you how to go on. The approval request lists open and rejected findings, and says when the challenge did not finish or was not independent (a harness without subagents re-reads the design itself). It costs extra tokens. It never blocks: you decide. If a session stops before approval, the next one runs the challenge again.
+`/d3n-brainstorm` asks for the business context first. After writing `design.md`, it starts one extra subagent per design, without asking, that did not see the interview and tries to disprove the design. If `Critical` findings change the design, a new subagent checks again, up to 3 in one session; then it asks you how to go on. A change you make at the approval, or your answer to a finding written as a question, also starts it again, within the same limit. The approval request lists open and rejected findings, and says when the challenge did not finish or was not independent (a harness without subagents re-reads the design itself). It costs extra tokens. It never blocks: you decide. If a session stops before approval, the next one runs the challenge again.
 
-The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"`.
+The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"`. Once `docs/LESSONS.md` has 40 lessons, `close` also prints a reminder with the path of [`spec/DISTILL.md`](spec/DISTILL.md). It never blocks: the agent passes it on and distills only when you ask, and you approve the table of proposed actions before any edit.
 
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
 
@@ -145,7 +145,7 @@ d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --tok
 # The repeated review covers only what changed; add --full to review everything again:
 # d3n-swarm task reopen <task-id> --reason "<reason>" --token <token>
 
-# 6. Close the run after writing handover.md and updating docs/LESSONS.md (prints the autonomy value)
+# 6. Close the run after writing handover.md and updating docs/LESSONS.md (prints the autonomy value; from 40 lessons, a reminder to distill them)
 d3n-swarm close --token <token>
 ```
 
@@ -232,7 +232,7 @@ flowchart LR
 | `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`) |
 | `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
 | `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort) and `scope`: a repeated review lists only the files changed since the last one, unless `--full` is given |
-| `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy`. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
+| `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy` and `lessons` (the number of lessons), plus from 40 up `distill`, the path of `spec/DISTILL.md`, which never blocks. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
 | `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
 
 #### Installer Options (`agent-swarm` / `npx @d3nhatv0lam/agent-swarm`)
