@@ -1,4 +1,4 @@
-/** Repo-owned models and commands in .swarm/config.json (docs/plans/2026-12-22-repo-config.md). */
+/** Repo-owned models and commands in .swarm/config.json. */
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
