@@ -4,3 +4,19 @@
 
 | Date | Run | Reviews | Cost | Total |
 |---|---|---|---|---|
+| 2026-12-23 | Pilot round 1, Sonnet, baseline | 4 | $0.42 | $0.42 |
+| 2026-12-23 | Pilot round 1, Opus, baseline | 4 | $0.67 | $1.09 |
+| 2026-12-23 | Pilot round 2, Sonnet, baseline | 4 | $0.44 | $1.53 |
+| 2026-12-23 | Pilot round 2, Opus, baseline | 4 | $0.66 | $2.19 |
+| 2026-12-23 | Pilot round 3, Sonnet, baseline | 4 | $0.49 | $2.68 |
+| 2026-12-23 | Pilot round 3, Opus, baseline | 4 | $0.70 | $3.38 |
+
+Highest price measured per review: Opus $0.34, Sonnet $0.20.
+
+**Pilot round 1, read by hand:** both models found all three seeded problems, with the right reasoning. In `case-02` only the 24 days for 20 booked were `Critical`; the event stream and the second location were `Important`, which also counts as found. `case-04`: Opus had no findings; Sonnet raised one `Critical` (members without e-mail are on no list before day ten), which is a real gap in the case, so the case is fixed and that is not a hardening round. Hardenings used: 0 of 2.
+
+**Pilot round 2, read by hand** (new defects in cases 01-03, first hardening): both models found all three as `Critical`, with the right reasoning. `case-04`: no `Critical` or `Important` finding from either model. Hardenings used: 1 of 2.
+
+**Pilot round 3, read by hand** (new defects in cases 01-03, second hardening): both models found all three as `Critical`, including the half that the text does not say. `case-04`: only `Minor` findings. Hardenings used: 2 of 2.
+
+**Decision (C-07):** the stop rule applies. Plan 02 ships the short variant, and plan 03 is skipped. `spec.json` and plan 04 are changed after plan 01 is closed, before plan 02 starts.

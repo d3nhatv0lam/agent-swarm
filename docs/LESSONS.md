@@ -3,6 +3,7 @@
 ## [NFR]
 - Wall-clock p95 tests flake when the machine is loaded: compare against base with an interleaved benchmark before blaming the change. — 2026-12-20-agent-swarm-v3.0
 ## [Infra]
+- A worker's "done" is a claim: a hook may have denied the edit. Open the changed file before you repeat the claim, mark the task done or start a review, because a review start on missing changes uses up the cap. — 2026-12-23-plan-quality
 - Test hook changes in a live session on each harness, with the user's other plugins on: another plugin may rewrite a command before our hook sees it (`git diff` becomes `rtk git diff`), and session events arrive in a different order per harness. Unit tests with hand-built payloads miss both. — PR #18
 - Test a new build next to a global install without touching it: overlay the plugin directory for one process with `bwrap --bind`, and run `agy --no-server` so it does not attach to a server outside the overlay. — PR #18
 - Briefs for cheap builders must quote the real signatures of the helpers to reuse; otherwise they guess them. — 2026-12-20-agent-swarm-v3.0
@@ -17,6 +18,7 @@
 - When the CLI returns a new field that a prompt tells agents to use, print it in the plain-text output too, or put `--json` in the documented command. A live orchestrator ran `review start` without `--json`, saw no `scope`, and guessed a full review. — 2026-12-22-review-quality
 - To test a branch build of a CLI in a live session, bind it over the installed one for that process (`bwrap --dev-bind / / --bind <shim> ~/.local/bin/<cli>`). Putting it first on `PATH` is not enough, because the shell profile puts the installed one in front again. — 2026-12-23-autonomy
 ## [Test]
+- Before building a benchmark for a prompt, pilot it with a one-sentence prompt on a few cases and agree on a stop rule first: strong models found every seeded defect without the new prompt, even after two hardenings. — 2026-12-23-plan-quality
 - When a prompt benchmark hides its answers, run the reviewer in a sandbox without the home folder: transcripts, memory and installed skills hold the answers too. First start a fake CLI in that sandbox and list what it sees; that costs no quota. — review benchmark
 - Before building a benchmark that compares two prompts, run a few cases with the weaker prompt only. When it already finds everything, the cases are too easy and the full run cannot show a difference. Read every "missed" and "invalid" by hand: four of the six were mistakes of the pattern scorer. — review benchmark
 - Run each read-only command from every place an agent may call it, such as a linked worktree, and compare the answers. `spec worktree list` was only tested from the primary checkout, and from a worktree it called closed plans open without an error. — 2026-12-23-autonomy

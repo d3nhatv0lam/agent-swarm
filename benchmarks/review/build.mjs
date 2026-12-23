@@ -18,7 +18,7 @@ export function exec(cwd, [cmd, ...args]) {
 
 export const runTests = (repo) => exec(repo, TEST_CMD);
 
-function git(repo, ...args) {
+export function git(repo, ...args) {
   const id = ["-c", "user.name=dev", "-c", "user.email=dev@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"];
   const res = exec(repo, ["git", ...id, ...args]);
   if (res.status !== 0) throw new Error(`git ${args[0]} failed: ${res.output}`);

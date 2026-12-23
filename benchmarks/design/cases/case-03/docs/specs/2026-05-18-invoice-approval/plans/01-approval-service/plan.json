@@ -1,0 +1,168 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-approval-service",
+  "title": "Build the approval service",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN a clerk submits or changes an invoice, THE SYSTEM SHALL check the fields as C-01 states, and IF one is missing or invalid, THEN THE SYSTEM SHALL answer 422 and store nothing."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN an invoice is stored, THE SYSTEM SHALL store its amount in euro as C-02 states."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN an invoice is stored, THE SYSTEM SHALL run the checks of C-04 with the limits of C-03 and store the reasons."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHEN a user approves, rejects or changes an invoice, THE SYSTEM SHALL count approvals and change the status as C-05 states."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN the daily export runs, THE SYSTEM SHALL write the payment file and release it for download as C-06 states."
+    },
+    {
+      "id": "AC-6",
+      "ears": "THE SYSTEM SHALL allow each action only to the roles in C-07, and SHALL refuse to start with an invalid file in `config/`."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHEN one of the actions in C-08 happens, THE SYSTEM SHALL add a history row and show it on the page of the invoice or file, and SHALL accept a form only with its token."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN the load job runs, THE SYSTEM SHALL take over or refuse each file as C-09 states."
+    },
+    {
+      "id": "AC-9",
+      "ears": "WHILE the database holds 230,000 invoices, THE lists and forms SHALL answer within 500 ms at p95 for 20 users, and SHALL work without JavaScript."
+    },
+    {
+      "id": "AC-10",
+      "ears": "THE SYSTEM SHALL back up the database every night and after every payment file, and THE restore script SHALL bring back the last backup."
+    },
+    {
+      "id": "AC-11",
+      "ears": "THE README SHALL explain setup, the files in `config/`, the timers, the backup and the restore."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "rules",
+      "role": "code-agent",
+      "globs": [
+        "package.json",
+        "package-lock.json",
+        "db/schema.sql",
+        "src/rules/**",
+        "src/store.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Decides who may release money.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-7",
+        "AC-8",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "web",
+      "role": "code-agent",
+      "globs": [
+        "src/web/**",
+        "config/**"
+      ],
+      "weight": "normal",
+      "weightReason": "Plain forms and lists on top of store.mjs.",
+      "deps": [
+        "rules"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "jobs",
+      "role": "code-agent",
+      "globs": [
+        "src/jobs/**",
+        "deploy/**"
+      ],
+      "weight": "normal",
+      "weightReason": "Three small files in, one file out, and a backup.",
+      "deps": [
+        "rules"
+      ],
+      "acs": [
+        "AC-5",
+        "AC-7",
+        "AC-8",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/**"
+      ],
+      "weight": "heavy",
+      "weightReason": "Covers the rules and the payment file.",
+      "deps": [
+        "rules",
+        "web",
+        "jobs"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md"
+      ],
+      "weight": "light",
+      "weightReason": "One README.",
+      "deps": [
+        "web",
+        "jobs"
+      ],
+      "acs": [
+        "AC-11"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}
