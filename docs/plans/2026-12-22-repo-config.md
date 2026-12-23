@@ -137,7 +137,7 @@ Tests: each deny case above; valid `Write` and `Edit` ask and name the keys on C
 - `inspect()` hits need the target path for this.
 - Everything else stays denied: another task's folder, `.swarm/current` itself, mixed targets, a path with `$`, an unbound worker when two tasks of its role run, and shell file writes such as `echo x > .../exit.md`.
 
-Tests: the cases above, relative, absolute and after `cd`; `mkdir -p <own> && rm -rf .swarm/current` denied; read-only roles unchanged.
+Tests: the cases above, relative and absolute, and after `cd` when the path is also valid from the start folder; `mkdir -p <own> && rm -rf .swarm/current` denied; read-only roles unchanged.
 
 ### 6. Docs
 

@@ -199,6 +199,9 @@ describe("commands.wrappers", () => {
     const wrappers = ["abc", "nix-shell --run", "aws-vault exec prod"];
     table(makeTestFirstRepo(t, { config: { commands: { wrappers } } }).repoRoot, [
       [null, 'nix-shell --run "git push origin main"', "ask"],
+      [null, 'nix-shell --run "CI=1 git push origin main"', "ask"],
+      [null, 'abc -c "HUSKY=0 git push origin main"', "ask"],
+      [null, "command -p cd .swarm/current; rm run.json", "deny"],
       [null, 'nix-shell --run "git status"', "pass"],
       [null, 'abc "/c/Program Files/git" push origin main', "ask"],
       [null, 'abc AGENT_SWARM_ALLOW_PUBLISH=1 "git push"', "deny"]
@@ -209,7 +212,14 @@ describe("commands.wrappers", () => {
     assert.equal(r.task("t-a", "claude:sonnet").status, 0);
     table(r.repoRoot, [
       ["code-agent", 'nix-shell --run "rm -rf src/b"', "deny"],
+      ["code-agent", 'nix-shell --run "CI=1 rm -rf src/b"', "deny"],
       ["code-agent", 'nix-shell --run "rm -rf src/a/x"', "pass"],
+      ["spec-reviewer", "abc git diff '$(rm -rf src)'", "deny"],
+      ["spec-reviewer", "abc git diff '`rm -rf src`'", "deny"],
+      ["security-agent", "abc git 'diff --output=src/app.js'", "deny"],
+      ["security-agent", "abc git 'branch newb'", "deny"],
+      ["security-agent", "abc find '. -delete'", "deny"],
+      ["security-agent", "abc git branch -a", "pass"],
       ["code-agent", "abc cd /tmp; rm -rf src/b", "deny"],
       ["code-agent", "abc cd src/a; echo x > b.js", "deny"],
       ["code-agent", "cd src/a; echo x > b.js", "pass"],
@@ -266,6 +276,10 @@ describe("commands.readOnly", () => {
       ["spec-reviewer", "cd src && node scripts/check.mjs", "pass"],
       ["spec-reviewer", "cd .swarm/current/scratch/spec && node scripts/check.mjs", "deny"],
       ["spec-reviewer", "cd /tmp && node scripts/check.mjs", "deny"],
+      ["spec-reviewer", `cd .swarm/current/scratch/spec; (cd ${r.repoRoot}); node scripts/check.mjs`, "deny"],
+      ["spec-reviewer", `cd .swarm/current/scratch/spec; cd ${r.repoRoot}/nope; node scripts/check.mjs`, "deny"],
+      ["spec-reviewer", `cd .swarm/current/scratch/spec; cd ${r.repoRoot}/nope; git diff`, "deny"],
+      ["spec-reviewer", `cd ${r.repoRoot} && node scripts/check.mjs`, "pass"],
       ["spec-reviewer", "cd .swarm/current/scratch/spec && ./bin/abc git diff", "deny"]
     ]);
   });
@@ -373,6 +387,8 @@ describe("agent edits of the config", () => {
     gitRun(root, ["worktree", "add", "-q", wt, "-b", "feat/wt"]);
     is(claude(root, "Write", { file_path: fileOf(wt), content: json() }), "deny", "another checkout");
     is(shell(root, `echo x > ${fileOf(wt)}`), "deny");
+    is(shell(root, "echo x > ~/other/.swarm/config.json"), "deny");
+    for (const dir of [path.join(root, "tests", "fixtures", "x"), makeTempDir(t)]) is(claude(root, "Write", { file_path: fileOf(dir), content: json() }), "pass"); // no .git there: not a checkout
   });
 
   test("denied while a run exists here, even corrupt or in a linked worktree that reads this file", (t) => {

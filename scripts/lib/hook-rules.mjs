@@ -122,8 +122,9 @@ const expandHome = (p) => p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.h
 function protectedGroup(raw, { repoRoot, protectedRoots }) {
   let p = path.posix.normalize(expandHome(raw ?? "").replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".")).replace(/(.)\/$/, "$1");
   if (protectedRoots.some((r) => inRoot(p, r))) return "bundle";
+  if (/\/\.swarm\/config\.json$/i.test(p)) return "state"; // any checkout's
   if (/^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
-  if (p.startsWith("/")) { if (!inRoot(p, repoRoot)) return /\/\.swarm\/config\.json$/i.test(p) ? "state" : null; p = p.slice(repoRoot.length + 1); }
+  if (p.startsWith("/")) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
   if (/(^|\/)\.agents\/plugins\/agent-swarm($|\/)/.test(p)) return "bundle";
   if (STATE.test(p)) return "state";
   return HOOK_FILE.test(p) || /(^|\/)\.(claude|codex)(\/?\*)?$/.test(p) ? "hookConfig" : null;
@@ -199,12 +200,16 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       const argv = argvOf(seg.words, wrappers);
       if (seg.words.slice(0, seg.words.length - argv.length + 1).some((w) => OPT_IN.test(w)) || (/^(export|declare|typeset|setx?)$/.test(argv[0]) && argv.slice(1).some((w) => /^AGENT_SWARM_ALLOW_PUBLISH(=|$)/.test(w)))) hits.push({ group: "optIn", argv: seg.words });
       for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words, false);
+      const lead = seg.words.slice(0, seg.words.length - argv.length);
+      if (wrappers.length > 0 && depth < 3) {
+        // abc "git push" or abc "CI=1 git push": the wrapper may pass the text to a shell
+        for (const w of [...lead, seg.words[lead.length] ?? ""]) if (/\s/.test(w)) visit(scan(w), depth + 1, base, curDir);
+      }
       if (!argv.length) continue;
-      const prog = argv[0], args = argv.slice(1), lead = seg.words.slice(0, -argv.length), script = seg.words[lead.length];
-      if (wrappers.length > 0 && depth < 3 && /\s/.test(script)) visit(scan(script), depth + 1, base, curDir); // abc "git push": the wrapper may pass it to a shell
+      const prog = argv[0], args = argv.slice(1);
       moved ||= moves(prog, args);
       if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
-        if (!lead.every((w) => KEYWORDS.has(w) || /^(command|builtin|\w+\+?=.*)$/s.test(w))) continue; // `sudo cd x` does not move this shell
+        if (!lead.every((w) => KEYWORDS.has(w) || /^(command|builtin|-p|\w+\+?=.*)$/s.test(w))) continue; // `sudo cd x` does not move this shell
         const to = args.find((a) => !a.startsWith("-")) ?? "~";
         base = keepBase(path.posix.normalize(base && !/^[/~$]/.test(to) ? `${base}/${to}` : to).replace(/(.)\/$/, "$1"));
         curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(/^[/]|^[A-Za-z]:[/\\]/.test(to) || !curDir ? to : `${curDir}/${to}`);

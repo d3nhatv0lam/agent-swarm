@@ -74,12 +74,13 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, 
     const cmd = commands[idx];
     const segs = scan(cmd);
     let dir = inspected[idx]?.cwd ?? repoReal ?? "";
+    let left = false; // a later `cd` back may fail or run in a subshell, so once outside counts for the whole command
     const resolveDir = (to) => path.resolve(dir, to.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()).replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, "."));
     for (const seg of segs) {
       const start = commandStart(seg.words, wrappers);
       const argv = seg.words.slice(start);
       const wrapped = start > commandStart(seg.words); // rtk alone does not count: it never starts a shell
-      if (wrapped && allow && (argv.length === 0 || argv.some((w) => /[;&|<>\n]/.test(w)) || /\s/.test(argv[0]))) {
+      if (wrapped && allow && (argv.length === 0 || argv.some((w) => /[;&|<>$`\n]/.test(w)) || /\s/.test(argv[0]))) {
         return `[Law #2] Role "${roleEntry.role}" may use a wrapper only with one plain command (${seg.words.join(" ")}).`;
       }
       const isCd = argv[0] === "cd" && seg.words.slice(0, start).every((w) => w.includes("=")); // a wrapped cd does not move this shell
@@ -94,14 +95,17 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, 
         return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
       }
       // A declared command may name a relative script, and the role can write its own files under the state folder.
-      if (roleEntry.readOnly && segText && !isCd && (wrapped || !builtIn) && gitDirEscapes(dir, repoReal, stateReal)) {
+      if (roleEntry.readOnly && segText && !isCd && (wrapped || !builtIn) && (left || gitDirEscapes(dir, repoReal, stateReal))) {
         return `[Law #2] Read-only role "${roleEntry.role}" can run commands from the repo config only inside the repo and outside the run state folder (${segText}).`;
       }
-      if (isCd) dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
-      if (roleEntry.readOnly && argv[0] === "git" && gitDirEscapes(gitDir, repoReal, stateReal)) {
+      if (isCd) {
+        dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
+        left ||= gitDirEscapes(dir, repoReal, stateReal);
+      }
+      if (roleEntry.readOnly && argv[0] === "git" && (left || gitDirEscapes(gitDir, repoReal, stateReal))) {
         return `[Law #2] Read-only role "${roleEntry.role}" can run git only inside the repo and outside the run state folder (${seg.words.join(" ")}).`;
       }
-      if (roleEntry.readOnly && readOnlyCommandWrites(seg.words, wrappers)) {
+      if (roleEntry.readOnly && (readOnlyCommandWrites(seg.words, wrappers) || (wrapped && readOnlyCommandWrites(segText.split(/\s+/))))) {
         return `[Law #2] Read-only role "${roleEntry.role}" cannot use options that write files or run programs (${seg.words.join(" ")}).`;
       }
     }
@@ -237,7 +241,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     const protectedFilesReals = [
       ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name)))
     ];
-    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir);
+    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir) && fs.existsSync(path.join(path.dirname(real), "..", ".git"));
     for (const p of editPaths) {
       const real = normAbs(p);
       if (protectedFilesReals.includes(real) || isSameOrInside(real, archiveReal)) {
