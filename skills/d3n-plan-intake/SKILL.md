@@ -14,7 +14,7 @@ Turn `docs/specs/<spec>/design.md` (from `d3n-brainstorm`) or an already-clear t
 2. Read `docs/LESSONS.md` (if present) and carry relevant Prevention Rules into plan contracts, pitfalls, and test cases.
 3. If a `design.md` exists for this work (`docs/specs/<spec>/design.md` or the path you were given), read its status first:
    - **`APPROVED`:** use it as the primary input and skip already-settled decisions.
-   - **`DRAFT`:** stop. Write no contracts and no plan, and tell the user that the design is not approved. Continue with `<bundle>/skills/d3n-brainstorm/SKILL.md`, which finishes the challenge and asks for approval. Only when the user explicitly says that they approve this design, set its status to `APPROVED` and go on here. A request to write the plans is not an approval.
+   - **`DRAFT`:** stop. Write no contracts and no plan, and tell the user that the design is not approved. Continue with `<bundle>/skills/d3n-brainstorm/SKILL.md`, which finishes the challenge and asks for approval. Only when the user explicitly says that they approve this design, settle every decision marked `to settle again` with them and remove its mark, then set its status to `APPROVED` and go on here. A request to write the plans is not an approval.
    - **No status, or any other one:** ask the user once whether they approved this design. If yes, set its status to `APPROVED` and go on. If no, treat it as `DRAFT`. Without an answer, write no plan.
 
    If the request is a vague Epic/MVP with no `design.md`, run `<bundle>/skills/d3n-brainstorm/SKILL.md` first.

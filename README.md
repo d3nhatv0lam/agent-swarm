@@ -120,7 +120,7 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 
 `/d3n-brainstorm` asks for the business context first. After writing `design.md`, it starts one extra subagent per design, without asking, that did not see the interview and tries to disprove the design. If `Critical` findings change the design, a new subagent checks again, up to 3 in one session; then it asks you how to go on. A change you make at the approval, or your answer to a finding written as a question, also starts it again, within the same limit. The approval request lists open and rejected findings, and says when the challenge did not finish or was not independent (a harness without subagents re-reads the design itself). It costs extra tokens. It never blocks: you decide. If a session stops before approval, the next one runs the challenge again.
 
-`/d3n-plan-intake` writes plans only from a design whose status is `APPROVED`. With a `DRAFT` it goes back to `/d3n-brainstorm`, unless you say that you approve the design. When the status is missing or unknown, it asks you once.
+When a `design.md` exists, `/d3n-plan-intake` writes plans from it only if its status is `APPROVED`. With a `DRAFT` it goes back to `/d3n-brainstorm`, unless you say that you approve the design. When the status is missing or unknown, it asks you once.
 
 The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"`. Once `docs/LESSONS.md` has 40 lessons, `close` also prints a reminder with the path of [`spec/DISTILL.md`](spec/DISTILL.md). It never blocks: the agent passes it on and distills only when you ask, and you approve the table of proposed actions before any edit.
 
@@ -144,8 +144,9 @@ d3n-swarm verify --token <token>
 # 5. Start independent reviews once all tasks are done
 d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --token <token>
 # If a review fails, check the finding first. If it holds, reopen the task, fix it, re-verify, and re-review.
-# If it does not hold, or the review is INCONCLUSIVE, start the review again without reopening a task.
-# The repeated review covers only what changed; add --full to review everything again:
+# If it does not hold, start the review again without reopening a task. Do the same for INCONCLUSIVE
+# if the reviewer can finish now; otherwise a human decides.
+# After a fix, the repeated review covers only what changed; add --full to review everything again:
 # d3n-swarm task reopen <task-id> --reason "<reason>" --token <token>
 
 # 6. Close the run after writing handover.md and updating docs/LESSONS.md (prints the autonomy value; from 40 lessons, a reminder to distill them)

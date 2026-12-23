@@ -168,16 +168,17 @@ describe("plan intake uses only an approved design", () => {
   const UNKNOWN = /^\s+- \*\*No status, or any other one/;
   for (const [name, selector, patterns] of [
     ["reads the status first, also of a given path", /^3\. If a `design\.md` exists/, [/or the path you were given\), read its status first:$/]],
-    ["APPROVED is the primary input", /^\s+- \*\*`APPROVED`/, [/use it as the primary input and skip already-settled decisions/]],
-    ["DRAFT stops without contracts or a plan", DRAFT, [/\*\* stop\. Write no contracts and no plan/]],
+    ["APPROVED is the primary input", /^\s+- \*\*`APPROVED`/, [/`APPROVED`:\*\* use it as the primary input and skip already-settled decisions\.$/]],
+    ["DRAFT stops without contracts or a plan", DRAFT, [/`DRAFT`:\*\* stop\. Write no contracts and no plan, and tell the user/]],
     ["DRAFT tells the user", DRAFT, [/tell the user that the design is not approved/]],
     ["DRAFT continues with d3n-brainstorm", DRAFT, [/Continue with `<bundle>\/skills\/d3n-brainstorm\/SKILL\.md`, which finishes the challenge and asks for approval/]],
-    ["DRAFT: only an explicit approval", DRAFT, [/Only when the user explicitly says that they approve this design, set its status to `APPROVED` and go on here/]],
-    ["DRAFT: asking for plans is not an approval", DRAFT, [/A request to write the plans is not an approval/]],
-    ["unknown status: asks once", UNKNOWN, [/ask the user once whether they approved this design/]],
+    ["DRAFT: only an explicit approval", DRAFT, [/Only when the user explicitly says that they approve this design, settle every decision marked `to settle again` with them and remove its mark, then set its status to `APPROVED` and go on here\./]],
+    ["DRAFT: asking for plans is not an approval", DRAFT, [/A request to write the plans is not an approval\.$/]],
+    ["unknown status: asks once", UNKNOWN, [/any other one:\*\* ask the user once whether they approved this design\./]],
     ["unknown status: yes", UNKNOWN, [/If yes, set its status to `APPROVED` and go on/]],
     ["unknown status: no", UNKNOWN, [/If no, treat it as `DRAFT`/]],
-    ["unknown status: no answer", UNKNOWN, [/Without an answer, write no plan/]]
+    ["unknown status: no answer", UNKNOWN, [/Without an answer, write no plan\.$/]],
+    ["no design.md: a vague Epic starts with d3n-brainstorm", /^\s+If the request is a vague Epic/, [/with no `design\.md`, run `<bundle>\/skills\/d3n-brainstorm\/SKILL\.md` first\.$/]]
   ]) {
     test(name, () => has(line(start, selector), patterns));
   }

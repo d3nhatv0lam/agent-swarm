@@ -61,8 +61,8 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
   - **Still open:** the split of the business questions into their own skill (for example `d3n-business-context`), only if people often run that part alone.
 
 - **`d3n-plan-intake` used a design that was still `DRAFT`** *(2026-12-23, found in plan `02-design-challenge`)*
-  - **Status:** done. It writes plans only from an `APPROVED` design; a `DRAFT` goes back to `d3n-brainstorm`, and a missing or unknown status is asked once.
-  - **Tried live on 2026-12-23** (Claude Code, Sonnet, one run per case): the old prompt wrote a plan from a `DRAFT`; the new one stopped, ran the challenge and asked for approval. A missing status was asked, and an `APPROVED` design got its plan.
+  - **Status:** done. It writes plans from a `design.md` only when that is `APPROVED`; a `DRAFT` goes back to `d3n-brainstorm`, and a missing or unknown status is asked once.
+  - **Tried live on 2026-12-23** (Claude Code, Sonnet, one run per case): the old prompt wrote a plan from a `DRAFT`; the new one stopped, ran the challenge and asked for approval. A missing status was asked, and an `APPROVED` design, or a `DRAFT` that the user approved in the request, got its plan. A decision marked `to settle again` was asked before the status changed.
   - **Still open:** it is only an instruction. `plan check` does not read `design.md`, so nothing stops an agent that ignores it.
 
 - **The orchestrator's `On FAIL` step** *(2026-12-23, added in `2026-12-23-plan-quality`)*
