@@ -143,7 +143,8 @@ d3n-swarm verify --token <token>
 
 # 5. Start independent reviews once all tasks are done
 d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --token <token>
-# If a review fails, reopen the task, fix it, re-verify, and re-review.
+# If a review fails, check the finding first. If it holds, reopen the task, fix it, re-verify, and re-review.
+# If it does not hold, or the review is INCONCLUSIVE, start the review again without reopening a task.
 # The repeated review covers only what changed; add --full to review everything again:
 # d3n-swarm task reopen <task-id> --reason "<reason>" --token <token>
 
@@ -201,7 +202,8 @@ flowchart LR
     S --> E["3. Execute Tasks (Tier 1 / Tier 2)"]
     E --> V["4. Green Verify"]
     V --> R["5. Independent Reviews"]
-    R -->|FAIL / INCONCLUSIVE| O["Reopen Task"]
+    R -->|FAIL, finding holds| O["Reopen Task"]
+    R -->|INCONCLUSIVE, or finding does not hold| R
     O --> E
     R -->|All PASS| C["6. Handover, Lessons & Close"]
 ```
