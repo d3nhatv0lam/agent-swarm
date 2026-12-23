@@ -15,7 +15,7 @@ Let the human set `autonomy` in `.swarm/config.json`, and let `close` and `verif
 
 - [ ] AC-1 [ADDED] WHEN .swarm/config.json sets autonomy to manual or auto, THE SYSTEM SHALL accept the config, and IF it holds any other value, THEN THE SYSTEM SHALL treat the config as invalid.
 - [ ] AC-2 [ADDED] WHEN the main session proposes an edit that changes autonomy, THE hook SHALL ask with the old value, the new value and what the setting controls.
-- [ ] AC-3 [MODIFIED] WHEN close succeeds, THE SYSTEM SHALL return autonomy in JSON and print it in plain text, using manual when the config is missing or invalid.
+- [ ] AC-3 [MODIFIED] WHEN close succeeds, THE SYSTEM SHALL return autonomy in JSON and print it in plain text, using manual when the config or the key is missing.
 - [ ] AC-4 [MODIFIED] WHERE the committed spec sets no merge policy for a group, verify-merge SHALL use the config's autonomy as the policy.
 - [ ] AC-5 [MODIFIED] WHERE the committed spec sets a merge policy, or cannot be read from the target branch, verify-merge SHALL ignore autonomy as C-03 states.
 - [ ] AC-6 [MODIFIED] WHILE a run exists and autonomy is auto, THE hook SHALL still deny git commit and git push.
@@ -40,11 +40,12 @@ Let the human set `autonomy` in `.swarm/config.json`, and let `close` and `verif
 ## Contracts
 
 - [ADDED] C-01, C-02. [MODIFIED] C-03. All in `../../contracts.md`.
+- An invalid config already makes `close` refuse: `diffGate` calls `loadTestGlobs`, which fails with `E_PLAN_INVALID` before `readConfig` is used. Keep that.
 - `close.mjs` already calls `readConfig(paths, { bundleRoot, fs })` and sets `config` to `null` unless its status is `ok`. Reuse that value; do not read the file again.
 - `worktree.mjs` reads the policy at `committedSpec?.groups?.[group]?.merge`. `readCommittedJson(repoRoot, ref, relPosixPath, gitOpts)` returns `null` when the file is absent or not JSON. That case must stay `manual`, so it must be told apart from a missing `merge` key.
 - `CONTROLS` in `config-edit.mjs` maps each key to its explanation. Add `autonomy: "whether agents commit, merge groups, push the feature branch and open a draft PR without asking"`.
 - `spec.schema.json`: update only the text. Remove `"default": "manual"` from `merge`, because the default now comes from the config, and say so in the description.
-- Allowed existing-test edits: `tests/v3/spec-worktree.test.mjs` may export or move its fixture helpers and gain cases. Existing assertions stay unchanged.
+- Allowed existing-test edits: `tests/v3/spec-worktree.test.mjs` may gain cases: TC-07 to TC-11 go there, because its fixture helpers are local. Existing assertions stay unchanged.
 
 ## Test Matrix
 
@@ -52,7 +53,7 @@ Problem types: many conditions (merge policy) and permission (a human gate is lo
 
 - TC-01: config with `manual`, `auto` → valid. `"AUTO"`, `""`, `true`, `null` → invalid.
 - TC-02: a proposed edit from no value to `auto`, and from `manual` to `auto` → `ask`; the reason has both values and the explanation. The same edit during a run or from a subagent → deny.
-- TC-03: `close` with `auto`, `manual`, no key, no config, and broken JSON → `auto`, `manual`, `manual`, `manual`, `manual`; every run closes.
+- TC-03: `close` with `auto`, `manual`, no key and no config → `auto`, `manual`, `manual`, `manual`. Broken JSON or `"AUTO"`, written just before `close` → `E_PLAN_INVALID` and the run stays open.
 - TC-04: `close` without `--json` → prints `autonomy: auto` after `handover:`.
 - TC-05: `close` in a linked worktree without its own config, primary config says `auto` → `auto`.
 - TC-06: the config changes from `auto` to `manual` after `start` → `close` returns `manual`.
@@ -65,9 +66,9 @@ Problem types: many conditions (merge policy) and permission (a human gate is lo
 | `manual` | `auto` | `E_HUMAN_REQUIRED` |
 | `auto` | `manual` | applied |
 
-- TC-08: the spec sets `manual` on the target branch and the working copy removes the key, `autonomy: "auto"` → policy stays `manual`.
-- TC-09: the spec is absent or not valid JSON on the target branch, `autonomy: "auto"` → never `auto`; nothing is merged.
-- TC-10: `autonomy: "auto"` with `--into main`, with an overlapping file, and with a text conflict → refused; the target branch keeps its commit.
+- TC-08: the spec sets `manual` on the target branch and the working copy removes the key, `autonomy: "auto"` → a dry run returns `mergePolicy: "manual"`.
+- TC-09: the spec is absent or not valid JSON on the target branch and valid in the working copy, `autonomy: "auto"` → a dry run returns `mergePolicy: "manual"`; `--apply` returns `E_BAD_BASE` because the tree is dirty.
+- TC-10: `autonomy: "auto"` with `--into main --apply` → `E_PUBLISH_BLOCKED`; with an overlapping file or a text conflict → `E_OUT_OF_SCOPE`. The target branch keeps its commit.
 - TC-11: `autonomy: "auto"` and tests that fail after the merge → `E_NO_EVIDENCE`.
 - TC-12: `autonomy: "auto"` with an active run: `git commit` and `git push origin feat/x` from the main session and a subagent → deny.
 

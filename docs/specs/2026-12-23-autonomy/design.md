@@ -54,8 +54,8 @@ Unchanged:
 2. If it is `"manual"`, hand over to the human as today.
 3. If it is `"auto"`, commit the run's changes, leaving out `.swarm/`. Never use `--no-verify`.
 4. Continue with the next `READY` plan. For a parallel group, use the existing `spec worktree` commands: each plan is committed on its own worktree branch, then `verify-merge --apply` merges them and runs the tests.
-5. After the last plan, run the repo's `verify.test` command once on the final commit.
-6. Push the feature branch by name. Open a draft PR against `defaultBranch`, or reuse the open PR of that branch.
+5. After the last plan, run the repo's test command once on the final commit (`contracts.md`, C-04).
+6. Push the feature branch by name. Open a draft PR against `defaultBranch`, or reuse the open draft PR of that branch.
 7. Report the commits, test result, PR link and `autonomy: auto`. The PR body also says that the run was hands-off.
 
 When the user gives one plan directory instead of a spec, steps 4 and 5 cover only that plan. If that plan belongs to a parallel group, the agent stops after the commit, because its branch must be merged with the others first.
@@ -94,6 +94,7 @@ The agent leaves the local work as it is, pushes nothing more, and reports the r
 - the commit fails, or the tree is still dirty after it (for example, a pre-commit hook changed files);
 - `verify-merge` reports a conflict or overlap, or the tests fail after the merge or at the end;
 - the committed spec says `"merge": "manual"` for the group;
+- the branch already has an open PR that is ready for review. The agent stops before the push and does not change the PR;
 - the push is rejected, or the hook asks or denies. The agent never force-pushes;
 - there is no remote, `gh` is missing or not logged in, or the repo does not support draft PRs. It never opens a ready PR instead.
 
@@ -111,12 +112,13 @@ If one plan of a parallel group is stuck, the others may finish, but nothing is 
 - **Functional / Failure:**
   - `close` reads the config each time, so changing it to `"manual"` between plans stops the chain after the next `close`. The hook only limits agents; the human can edit the file at any time.
   - If the session dies between `close` and the commit, the next `start` refuses the dirty tree. A new session asks the human, because nothing proves that the files are still the reviewed ones.
-  - If the session dies between plans, running the command again continues from `spec status`.
+  - If the session dies between plans, running the command again continues from `spec status`. For a parallel group it uses `spec worktree list`, because the primary checkout sees those plans as closed only after the merge.
+  - If it dies after the last commit, the next session sees that every plan is closed and continues with the final check, push and PR.
   - If the tests fail after a group merge, the merge commits stay on the local branch and are not pushed.
 - **Data Scale / NFR:** see above.
 - **Architecture:** `autonomy` sets a default; an explicit `merge` in the committed `spec.json` wins in both directions. If the spec is not committed on the target branch, the policy is `manual`.
 - **Security:**
-  - A missing or invalid config means `manual`, or the command refuses as it does today.
+  - A missing config means `manual`. An invalid config makes `close` and `verify-merge` refuse, as today.
   - Pushed code leaves the machine before the human has read it. That is what `auto` means, and the README must say so. Reviews do not guarantee that a secret is caught.
   - On a public repo, the branch and the draft PR are public.
 - **UI / UX:** N/A, apart from the approval question and the final report.
@@ -126,7 +128,7 @@ If one plan of a parallel group is stuck, the others may finish, but nothing is 
 |---|---|
 | Accepted values, default, invalid value | config schema tests |
 | Approval question shows `autonomy "manual" -> "auto"` | config edit test |
-| `close` returns and prints the value; missing or broken config gives `manual` | CLI test |
+| `close` returns and prints the value; missing config gives `manual`, broken config refuses | CLI test |
 | Merge policy: `autonomy` × (`merge` missing, `manual`, `auto`, spec not committed) | `spec-worktree` test |
 | `auto` still refuses a protected branch, conflicts and overlaps | `spec-worktree` test |
 | Commit and push during a run are still denied with `auto` | hook test |
@@ -149,7 +151,7 @@ Unit tests cannot prove that an agent follows the prompts. Until the live sessio
 
 ### ADR-03 — Open the PR as a draft (user decision)
 - **Context:** The PR is the first point where the human sees the code.
-- **Decision:** Always open a draft. If drafts are not supported, stop after the push and report it.
+- **Decision:** Always open a draft. If drafts are not supported, stop after the push and report it. If the branch already has a ready PR, stop before the push (user decision, after the plan audit).
 - **Trade-off:** One more click. A ready PR could be merged by auto-merge or a bot before the human reads it.
 
 ### ADR-04 — Keep the no-commit rule during a run

@@ -13,7 +13,7 @@
     },
     {
       "id": "AC-3",
-      "ears": "WHEN close succeeds, THE SYSTEM SHALL return autonomy in JSON and print it in plain text, using manual when the config is missing or invalid."
+      "ears": "WHEN close succeeds, THE SYSTEM SHALL return autonomy in JSON and print it in plain text, using manual when the config or the key is missing."
     },
     {
       "id": "AC-4",

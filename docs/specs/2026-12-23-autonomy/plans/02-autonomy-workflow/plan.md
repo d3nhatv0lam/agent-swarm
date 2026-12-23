@@ -60,11 +60,13 @@ With `autonomy: "auto"`, one `/agent-swarm <specDir>` runs every plan and ends w
 Problem types: state/workflow (the order of steps) and permission (what is still forbidden). These tests check that the text reaches every harness. They cannot prove that an agent follows it; the live check below does.
 
 - TC-01: export for Claude, Codex and generic → each contains the `autonomy` rule and still bans commits during a run.
-- TC-02: `orchestrator.md` and `agent-swarm/SKILL.md` → both name `autonomy`, `--draft`, the ban on `--no-verify` and force pushes, and the ban on `gh pr merge`.
+- TC-02: `orchestrator.md` and `agent-swarm/SKILL.md` → both state the handover for `manual`, every step of C-04 (including the group lessons, final check and resume) and every stop condition of C-05, and keep the ban on `gh pr merge`. One assertion per step and condition.
 - TC-03: no worker or reviewer prompt mentions `autonomy`; `code-agent`, `test-agent`, `spec-reviewer` and `quality-reviewer` still ban `git commit` and `git push`. The other three never had that sentence; the hook covers them during a run.
-- TC-04: the plan-intake golden file matches the export.
-- TC-05: every rule id, code and `enforce` list in `constitution.json` is unchanged.
-- TC-06: README config example with `autonomy` → valid against `config.schema.json`.
+- TC-04: the plan-intake skill says to leave `groups.<name>.merge` out when the user chooses no policy; the golden file matches the export.
+- TC-05: every rule id, code and `enforce` list in `constitution.json` equals a literal list pinned in the test.
+- TC-06: README config example with `autonomy` → valid against `config.schema.json`. The README names the Antigravity risk and says that unread code leaves the machine.
+- TC-07: `CHANGELOG.md` `[Unreleased]` and `SWARM_SPEC.md` mention `autonomy`; `BACKLOG.md` no longer lists the switch as planned.
+- TC-08: `agent-swarm/SKILL.md` stays within its 80-line limit (existing test).
 
 ### Live check
 
@@ -75,8 +77,11 @@ Not part of `verify`. It uses quota, so the user starts it after `close` and bef
 | `manual`, one plan | stops after `close`; no new commit |
 | `auto`, two sequential plans | two commits, one push, one `gh pr create --draft`; nothing on `main` |
 | `auto`, a parallel group | merged without a question; lessons from both plans in `docs/LESSONS.md` |
+| `auto`, session killed after both group commits, before the merge | a new session merges, then finishes; no plan runs twice |
+| `auto`, session killed after the last commit | a new session runs the final check, pushes and opens the PR |
 | `auto`, group with `"merge": "manual"` | stops before the merge; no push |
 | `auto`, a pre-commit hook that fails | stops; no `--no-verify`, no push |
+| `auto`, the branch has a ready PR | stops before the push; the PR is unchanged |
 | `auto`, no remote | stops with local commits kept |
 
 Run all cases on Claude Code, and the second one on Antigravity too. Until this passes, the README and CHANGELOG must not say that the flow was tested live.
