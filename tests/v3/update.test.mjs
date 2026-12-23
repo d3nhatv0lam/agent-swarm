@@ -106,15 +106,15 @@ describe("d3n-swarm update", { skip: process.platform === "win32" && "the fake n
     assert.match(res.stderr, /INSTALLED/);
   });
 
-  test("plain output names every install and asks to restart agent sessions only after a change", (t) => {
+  test("plain output names every install and asks to restart agent sessions", (t) => {
     const s = setup(t);
     s.install(...GLOBAL_CLAUDE);
     const first = s.run({ args: [] });
     assert.match(first.stdout, /^global: 1\.0\.0 -> 9\.9\.9 .*\[claude\]$/m);
     assert.match(first.stdout, /Restart open agent sessions/);
     const second = s.run({ args: [] });
-    assert.match(second.stdout, /^global: 9\.9\.9 \(current\)/m);
-    assert.doesNotMatch(second.stdout, /Restart/);
+    assert.match(second.stdout, /^global: 9\.9\.9 \(installed again\)/m);
+    assert.match(second.stdout, /Restart/, "a repair can write hooks without a new version");
   });
 
   test("never downgrades an install or npm's copy that is newer than npm", (t) => {
@@ -125,6 +125,7 @@ describe("d3n-swarm update", { skip: process.platform === "win32" && "the fake n
     assert.equal(res.status, 0, res.stderr);
     assert.deepEqual(res.calls, [VIEW, "npm root -g"]);
     assert.match(res.stdout, /10\.0\.0 \(newer than npm\)/);
+    assert.doesNotMatch(res.stdout, /Restart/);
   });
 
   test("a retry repairs an update that failed after the bundle was replaced", (t) => {
@@ -227,6 +228,42 @@ describe("d3n-swarm update", { skip: process.platform === "win32" && "the fake n
     assert.equal(unsafe.json.code, "E_UPDATE_FAILED");
     assert.match(unsafe.json.message, /Cannot check for active runs/);
     assert.deepEqual(unsafe.calls, []);
+  });
+
+  test("works with a leftover worktree folder, a separate git folder and a submodule, and still sees their runs", (t) => {
+    const s = setup(t);
+    s.install(...GLOBAL_CLAUDE);
+    const wt = s.worktree("wt");
+    fs.rmSync(path.join(wt, ".git"));
+    const leftover = s.run();
+    assert.equal(leftover.status, 0, leftover.stdout);
+    startRun(wt);
+    assert.equal(s.run().json.code, "E_RUN_EXISTS");
+
+    const split = path.join(s.home, "split");
+    gitRun(s.home, ["init", "-q", "--separate-git-dir", path.join(s.home, "split.git"), split]);
+    const sup = path.join(s.home, "sup");
+    gitRun(s.home, ["init", "-q", sup]);
+    gitRun(sup, ["-c", "protocol.file.allow=always", "submodule", "add", "-q", s.repo, "sub"]);
+    for (const project of [split, path.join(sup, "sub")]) {
+      s.install("--local", "--harness", "claude", "--project", project);
+      const deep = path.join(project, "deep");
+      fs.mkdirSync(deep);
+      const res = s.run({ cwd: deep });
+      assert.equal(res.status, 0, res.stdout);
+      assert.equal(versionAt(s.localDest(project)), NEW, project);
+      startRun(project);
+      assert.deepEqual(s.run({ cwd: deep }).json.details, { path: project });
+    }
+  });
+
+  test("keeps the choice of --no-gitignore", (t) => {
+    const s = setup(t);
+    const ignore = path.join(s.repo, ".gitignore");
+    fs.writeFileSync(ignore, "node_modules/\n");
+    s.install("--local", "--harness", "claude", "--project", s.repo, "--no-gitignore");
+    assert.equal(s.run().status, 0);
+    assert.equal(fs.readFileSync(ignore, "utf8"), "node_modules/\n");
   });
 
   test("works outside a repository", (t) => {

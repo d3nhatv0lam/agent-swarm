@@ -112,7 +112,7 @@ d3n-swarm update
 
 It updates the CLI, hooks and skills to the latest npm version, for the harnesses you chose before. Then restart open agent sessions.
 
-- It updates the project's local install, your global install, and the npm package if you installed with `npm install -g`, and it lists each one. It only warns about a local install in another worktree of the repository.
+- It updates the project's local install, your global install, and the npm package if you installed with `npm install -g`, and it lists each one. From a linked worktree it updates the main checkout's local install, so commit the changed files there. It only warns about a local install in another worktree of the repository.
 - If an update fails, fix the problem it shows and run it again. It installs again even when the version is current.
 - It does not find an install made with `--dest`: run the installer again with the same options. Copies installed with pnpm, yarn or bun are updated with that tool.
 - It refuses while a run exists in the repository or one of its worktrees. It cannot see runs in other repositories, so close those before you update a global install.

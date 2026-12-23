@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { detectExistingInstall, detectGlobalInstalls } from "../../install.mjs";
 import { runNpm } from "../proc.mjs";
-import { resolveRun } from "../run.mjs";
+import { resolveRun, runDirOf } from "../run.mjs";
 import { PACKAGE_NAME, compareSemver } from "../update-check.mjs";
 import { listWorktrees } from "../worktree.mjs";
 import { SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
@@ -15,16 +15,26 @@ function realOrNull(p) {
   }
 }
 
-/** Existing worktrees of the repository around `cwd`; none outside a repository, no primary one when it is bare. */
-function existingTrees(cwd, env) {
+/**
+ * The worktree around `cwd`, the primary one, and every worktree folder that exists. All empty outside a repository.
+ * git's list names the git folder, not the checkout, for a submodule or `--separate-git-dir`, so `root` is asked for separately.
+ */
+function findTrees(cwd, env) {
+  let listed;
   try {
-    const listed = listWorktrees(cwd, { env: { ...env, LC_ALL: "C" } }).map((w) => (w.bare ? null : realOrNull(w.path)));
-    return { primary: listed[0], trees: listed.filter(Boolean) };
+    listed = listWorktrees(cwd, { env: { ...env, LC_ALL: "C" } }).map((w) => (w.bare ? null : realOrNull(w.path)));
   } catch (err) {
-    if (/not a git repository/i.test(err?.message)) return { primary: null, trees: [] };
+    if (/not a git repository/i.test(err?.message)) return { root: null, primary: null, trees: [] };
     // Any other git problem may hide a run
     fail("E_UPDATE_FAILED", {}, `Cannot check for active runs: ${err.message}`);
   }
+  let root = null;
+  try {
+    root = realOrNull(resolveRun(cwd).repoRoot);
+  } catch (err) {
+    if (err?.code !== "E_NO_REPO") throw err; // the folder of a bare repository has no worktree of its own
+  }
+  return { root, primary: listed[0], trees: [...new Set([root, ...listed])].filter(Boolean) };
 }
 
 /** `cwd` and its parents up to the root of its worktree. */
@@ -34,7 +44,6 @@ function foldersUpTo(root, cwd) {
   return folders;
 }
 
-const isInside = (dir, root) => dir === root || dir.startsWith(root + path.sep);
 const localInstallAt = (projectRoot) => {
   const found = detectExistingInstall({ projectRoot, preferredTarget: "local" });
   return found && { ...found, projectRoot };
@@ -53,12 +62,11 @@ function update(args, ctx) {
   };
 
   const cwd = fs.realpathSync(ctx.cwd);
-  const { primary, trees } = existingTrees(cwd, ctx.env);
-  const busy = trees.find((tree) => fs.existsSync(resolveRun(tree).currentDir));
+  const { root, primary, trees } = findTrees(cwd, ctx.env);
+  const busy = trees.find((tree) => fs.existsSync(runDirOf(tree)));
   if (busy) fail("E_RUN_EXISTS", { path: busy }, `A run exists in ${busy}; close or abort it before updating`);
 
-  const here = trees.filter((tree) => isInside(cwd, tree)).sort((a, b) => b.length - a.length)[0];
-  const projects = new Set([...foldersUpTo(here, cwd), ...(primary ? [primary] : [])]);
+  const projects = new Set([...foldersUpTo(root, cwd), ...(primary ? [primary] : [])]);
   const installs = [...[...projects].map(localInstallAt).filter(Boolean), ...detectGlobalInstalls()];
   const self = realOrNull(ctx.bundleRoot);
   if (installs.length === 0) {
@@ -73,7 +81,10 @@ function update(args, ctx) {
   const isOlder = (version) => !isNewer(version) && compareSemver(version, latest) !== 0;
   const pkg = `${PACKAGE_NAME}@${latest}`;
   const updated = [];
-  const done = () => (updated.length > 0 ? ` Already updated: ${updated.map((u) => u.dest).join(", ")}.` : "");
+  const done = () => {
+    const dests = updated.filter((u) => u.to === latest).map((u) => u.dest);
+    return dests.length > 0 ? ` Already updated: ${dests.join(", ")}.` : "";
+  };
 
   // With `npm install -g`, the d3n-swarm on PATH is npm's own copy, which the installer does not touch.
   const isNpmGlobal =
@@ -94,7 +105,7 @@ function update(args, ctx) {
       updated.push({ target: install.target, dest: install.dest, from: install.version, to: install.version, harnesses: install.harnesses });
       continue;
     }
-    const where = install.target === "local" ? ["--local", "--project", install.projectRoot] : ["--global", "--dest", install.dest];
+    const where = install.target === "local" ? ["--local", "--project", install.projectRoot, "--no-gitignore"] : ["--global", "--dest", install.dest];
     must("npx", ["--yes", pkg, "--update", ...where, "--harness", install.harnesses.join(",")], {}, `The installer failed for ${install.dest}`, `. Fix the problem above and run the update again.${done()}`);
     const now = install.target === "local" ? localInstallAt(install.projectRoot) : detectGlobalInstalls().find((g) => g.dest === install.dest);
     if (now?.version !== latest) {

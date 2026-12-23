@@ -302,11 +302,11 @@ async function formatHumanSuccess(subcmd, rest, result) {
     }
     case "update": {
       const lines = result.installs.map((u) => {
-        const change = u.from === u.to ? `${u.to} (${u.to === result.latest ? "current" : "newer than npm"})` : `${u.from} -> ${u.to}`;
+        const change = u.from === u.to ? `${u.to} (${u.to === result.latest ? "installed again" : "newer than npm"})` : `${u.from} -> ${u.to}`;
         return `${u.target}: ${change} ${u.dest}${u.harnesses ? ` [${u.harnesses.join(", ")}]` : ""}`;
       });
       if (result.warnings.length > 0) lines.push(...warningLines(result.warnings));
-      if (result.installs.some((u) => u.from !== u.to)) lines.push("Restart open agent sessions, so they load the new hooks and skills.");
+      if (result.installs.some((u) => u.to === result.latest)) lines.push("Restart open agent sessions, so they load the new hooks and skills.");
       return `${lines.join("\n")}\n`;
     }
     default:
