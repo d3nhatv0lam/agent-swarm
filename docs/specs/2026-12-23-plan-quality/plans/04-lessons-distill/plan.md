@@ -3,7 +3,7 @@
 ## Plan Metadata
 
 - Spec-Folder: `docs/specs/2026-12-23-plan-quality`
-- Depends-On: `03-challenge-benchmark`
+- Depends-On: `02-design-challenge`
 - Parallel-Group: None
 - Inherited-Invariants: `INV-02`, `INV-03`, `INV-05`, `INV-07`
 

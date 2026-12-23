@@ -5,7 +5,6 @@
   "plans": [
     { "id": "01-challenge-pilot" },
     { "id": "02-design-challenge", "deps": ["01-challenge-pilot"] },
-    { "id": "03-challenge-benchmark", "deps": ["02-design-challenge"] },
-    { "id": "04-lessons-distill", "deps": ["03-challenge-benchmark"] }
+    { "id": "04-lessons-distill", "deps": ["02-design-challenge"] }
   ]
 }
