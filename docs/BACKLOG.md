@@ -25,10 +25,16 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 - **Adapter for Kimi Code CLI** *(2026-12-23, blocked: needs someone with a Kimi account to test it live)*
   - Its docs describe `PreToolUse` hooks and subagents, so a full adapter looks possible. Until then, the README explains how to use Kimi through Claude Code.
 
+- **Not tested for the repo config** *(2026-12-23, plan `2026-12-22-repo-config`)*
+  - **The question in an interactive session:** only headless sessions were tried. Check that Claude Code and Antigravity show the whole question.
+  - **Codex CLI:** config edits and declared commands have unit tests only, no live session.
+  - **Windows and macOS:** only read, not run. If `agy` is installed as `agy.cmd`, the CLI cannot start it, so `review start` refuses a reviewer from the builder's family even when the account has no other.
+  - **Hook timeout:** what each harness does when the hook takes longer than 10 s.
+
 ## Autonomy
 
 - **One `autonomy` switch for hands-off runs** *(2026-12-22, direction agreed; separate spec after `2026-12-22-review-quality`)*
-  - **Config:** `.swarm/config.json` `autonomy: "manual" | "auto"`, default `"manual"`. Only the human can set it, because agents cannot write that file.
+  - **Config:** `.swarm/config.json` `autonomy: "manual" | "auto"`, default `"manual"`. Only the human can set it, because an agent edit of that file needs the human's approval.
   - **`auto`:** after `close`, the agent commits, merges plans into the feature branch, runs integration tests, pushes the branch and opens a PR. It stops there.
   - **Kept separate:** `publish.mode` alone controls protected-branch pushes, PR merges, publishing and deploys. `autonomy: "auto"` never changes it.
   - **Precedence:** an explicit `groups.<name>.merge` in the committed `spec.json` wins; otherwise `autonomy` sets the default.

@@ -123,7 +123,7 @@ function protectedGroup(raw, { repoRoot, protectedRoots }) {
   let p = path.posix.normalize(expandHome(raw ?? "").replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".")).replace(/(.)\/$/, "$1");
   if (protectedRoots.some((r) => inRoot(p, r))) return "bundle";
   if (/^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
-  if (p.startsWith("/")) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
+  if (p.startsWith("/")) { if (!inRoot(p, repoRoot)) return /\/\.swarm\/config\.json$/i.test(p) ? "state" : null; p = p.slice(repoRoot.length + 1); }
   if (/(^|\/)\.agents\/plugins\/agent-swarm($|\/)/.test(p)) return "bundle";
   if (STATE.test(p)) return "state";
   return HOOK_FILE.test(p) || /(^|\/)\.(claude|codex)(\/?\*)?$/.test(p) ? "hookConfig" : null;
@@ -192,17 +192,19 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       writes.push(full);
       writeEntries.push({ target: curDir && !/^[/~$]/.test(target) && !/^[A-Za-z]:[/\\]/.test(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
       const group = protectedGroup(full, opts) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, expandHome(full).replace(/(\/\*?)+$/, ""))) ? "bundle" : null);
-      // The guard lets a worker create its own task folder, so it needs the target.
-      if (group) hits.push({ group, argv, ...(isMaker && /^(mkdir|md)$/.test(argv[0]) ? { mkdir: writeEntries.at(-1).target } : {}) });
+      // The guard lets a worker create its own task folder. It checks the target from here and from the start folder, since a `cd` may fail or end with its subshell.
+      if (group) hits.push({ group, argv, ...(isMaker && /^(mkdir|md)$/.test(argv[0]) ? { mkdir: [writeEntries.at(-1).target, target] } : {}) });
     };
     for (const seg of segs) {
       const argv = argvOf(seg.words, wrappers);
       if (seg.words.slice(0, seg.words.length - argv.length + 1).some((w) => OPT_IN.test(w)) || (/^(export|declare|typeset|setx?)$/.test(argv[0]) && argv.slice(1).some((w) => /^AGENT_SWARM_ALLOW_PUBLISH(=|$)/.test(w)))) hits.push({ group: "optIn", argv: seg.words });
       for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words, false);
       if (!argv.length) continue;
-      const prog = argv[0], args = argv.slice(1);
+      const prog = argv[0], args = argv.slice(1), lead = seg.words.slice(0, -argv.length), script = seg.words[lead.length];
+      if (wrappers.length > 0 && depth < 3 && /\s/.test(script)) visit(scan(script), depth + 1, base, curDir); // abc "git push": the wrapper may pass it to a shell
       moved ||= moves(prog, args);
       if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
+        if (!lead.every((w) => KEYWORDS.has(w) || /^(command|builtin|\w+\+?=.*)$/s.test(w))) continue; // `sudo cd x` does not move this shell
         const to = args.find((a) => !a.startsWith("-")) ?? "~";
         base = keepBase(path.posix.normalize(base && !/^[/~$]/.test(to) ? `${base}/${to}` : to).replace(/(.)\/$/, "$1"));
         curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(/^[/]|^[A-Za-z]:[/\\]/.test(to) || !curDir ? to : `${curDir}/${to}`);

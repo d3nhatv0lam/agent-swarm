@@ -286,8 +286,8 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 - `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
 - `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` or `abort`.
 - `models`: your own lists for `light`, `normal`, `heavy` and `reviewer`. Each list you give replaces that list in the bundle's [`models.json`](models.json); `models` in a `plan.json` wins over both. See [Model lists](#model-lists).
-- `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
-- `commands.readOnly`: extra commands for `spec-reviewer`, `quality-reviewer`, `security-agent` or `ui-agent`, matched by whole words. **The hook cannot tell whether a program it does not know writes files:** adding `node` or `npm test` lets that reviewer change the repo.
+- `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped, and it must be followed by one plain command. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
+- `commands.readOnly`: extra commands for `spec-reviewer`, `quality-reviewer`, `security-agent` or `ui-agent`, matched by whole words. **The hook cannot tell whether a program it does not know writes files:** adding `node` or `npm test` lets that reviewer change the repo. Reviewers can run these commands only inside the repo and outside `.swarm/`.
 
 ### Model lists
 
@@ -301,7 +301,7 @@ Each list names models in order of preference. The orchestrator uses the first o
 
 ### Changing the config through an agent
 
-Ask the agent for the change. When no run is active, the hook checks the new content and asks you, naming every setting that changes.
+Ask the agent for the change. When no run is active, the hook checks the new content and asks you, naming every setting that changes. A change too long to show in full is denied.
 
 | Harness | What happens |
 | :--- | :--- |
@@ -310,7 +310,7 @@ Ask the agent for the change. When no run is active, the hook checks the new con
 | Codex CLI | Its hooks cannot ask, so the edit is denied and the agent prints the JSON for you to paste. |
 | Generic | No hooks, so nothing is blocked or asked. |
 
-Agents cannot change the config during a run, through a shell command, or from a subagent. You can edit it by hand at any time; new model lists apply to the next `task start` or `review start`.
+Agents cannot change the config during a run, through a shell command, from a subagent, or in another checkout or worktree. You can edit it by hand at any time; new model lists apply to the next `task start` or `review start`.
 
 ---
 

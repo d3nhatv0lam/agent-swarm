@@ -144,7 +144,8 @@ export async function start(args = [], ctx = {}) {
     }
     const builders = Array.from(builderSet);
     const warnings = [];
-    if (builders.includes(model)) {
+    const family = list.filter((e) => matchesModel(e, model));
+    if (builders.some((b) => family.some((e) => matchesModel(e, b)))) {
       const harnessPrefix = `${run.owner?.harness ?? ""}:`;
       const unused = list.filter((e) => e.model.startsWith(harnessPrefix) && !builders.some((b) => matchesModel(e, b)));
       // The list names more models than one agy account may have, so ask agy before refusing.

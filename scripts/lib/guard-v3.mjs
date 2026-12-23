@@ -78,6 +78,10 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, 
     for (const seg of segs) {
       const start = commandStart(seg.words, wrappers);
       const argv = seg.words.slice(start);
+      const wrapped = start > commandStart(seg.words); // rtk alone does not count: it never starts a shell
+      if (wrapped && allow && (argv.length === 0 || argv.some((w) => /[;&|<>\n]/.test(w)) || /\s/.test(argv[0]))) {
+        return `[Law #2] Role "${roleEntry.role}" may use a wrapper only with one plain command (${seg.words.join(" ")}).`;
+      }
       const isCd = argv[0] === "cd" && seg.words.slice(0, start).every((w) => w.includes("=")); // a wrapped cd does not move this shell
       let gitDir = dir;
       if (argv[0] === "git" && argv[1] === "-C") gitDir = resolveDir(argv.splice(1, 2)[1] ?? "");
@@ -85,8 +89,13 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, 
       if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
         return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
       }
-      if (allow && segText && !isCd && !allow.some((re) => re.test(segText)) && !declared.some((d) => d.every((w, k) => argv[k] === w))) {
+      const builtIn = !allow || allow.some((re) => re.test(segText));
+      if (!builtIn && segText && !isCd && !declared.some((d) => d.every((w, k) => argv[k] === w))) {
         return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
+      }
+      // A declared command may name a relative script, and the role can write its own files under the state folder.
+      if (roleEntry.readOnly && segText && !isCd && (wrapped || !builtIn) && gitDirEscapes(dir, repoReal, stateReal)) {
+        return `[Law #2] Read-only role "${roleEntry.role}" can run commands from the repo config only inside the repo and outside the run state folder (${segText}).`;
       }
       if (isCd) dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
       if (roleEntry.readOnly && argv[0] === "git" && gitDirEscapes(gitDir, repoReal, stateReal)) {
@@ -226,13 +235,16 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     const archiveReal = normAbs(paths.archiveDir);
     const configReal = normAbs(paths.configFile);
     const protectedFilesReals = [
-      ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name))),
-      ...(sharedConfig ? [normAbs(sharedConfig)] : [])
+      ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name)))
     ];
+    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir);
     for (const p of editPaths) {
       const real = normAbs(p);
       if (protectedFilesReals.includes(real) || isSameOrInside(real, archiveReal)) {
         return deny(`[E_STATE_WRITE] Direct edits to v3 state or archive are forbidden: ${p}`);
+      }
+      if (real !== configReal && isConfig(real)) {
+        return deny(`[E_STATE_WRITE] [R-021] This config belongs to another checkout; change it from a session there: ${p}`);
       }
     }
     if (editPaths.some((p) => normAbs(p) === configReal)) {
@@ -258,7 +270,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   // 3. Shell writes to run state. A worker may create its own running task's folder, as its Write tool does.
   let worker;
   const makesOwnTaskDir = (hit, base) => {
-    if (!hit.mkdir || /[$`*?[{]/.test(hit.mkdir) || !paths) return false;
+    if (!hit.mkdir || hit.mkdir.some((p) => /[$`*?[{~]/.test(p)) || !paths) return false;
     if (worker === undefined) {
       worker = null;
       try {
@@ -267,7 +279,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         if (run.status === "ACTIVE" && s.role && s.role !== "orchestrator" && !s.roleDefaults[s.role]?.readOnly) worker = { run, ...s };
       } catch {} // no run, or a corrupt one: stays denied
     }
-    return worker !== null && allowedWrite(worker.run, worker.role, path.resolve(base ?? repoReal, hit.mkdir), { paths, taskId: worker.taskId, allowGlobParents: true });
+    return worker !== null && hit.mkdir.every((p) => allowedWrite(worker.run, worker.role, path.resolve(base ?? repoReal, p), { paths, taskId: worker.taskId, allowGlobParents: true }));
   };
   h = inspected.flatMap((item) => item.hits.filter((hit) => hit.group === "state" && !makesOwnTaskDir(hit, item.cwd)))[0];
   if (h) {

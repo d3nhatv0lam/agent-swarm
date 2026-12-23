@@ -59,7 +59,7 @@
       "properties": {
         "model": {
           "type": "string",
-          "pattern": "^(claude|agy|codex|generic):(?=.*[A-Za-z0-9])[A-Za-z0-9._/-]*\\*?[A-Za-z0-9._/-]*$",
+          "pattern": "^(claude|agy|codex|generic):(?=.*[A-Za-z0-9])[A-Za-z0-9._/-]*(\\*[A-Za-z0-9._/-]*)?$",
           "description": "Prefer harness aliases (claude:opus) over pinned ids. One * stands for a version: agy:gemini-*neon matches gemini-4-neon."
         },
         "effort": {

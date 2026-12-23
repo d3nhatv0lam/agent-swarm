@@ -66,11 +66,11 @@ export function modelList(key, { plan, models, paths, bundleRoot, fs: fsImpl }) 
   return plan?.models?.[key] ?? cfg.config?.models?.[key] ?? (key === "reviewer" ? models.reviewer : models.weights[key]);
 }
 
-/** `*` in an entry stands for a version (digits, dots, hyphens, or nothing), so a new release needs no edit. */
+/** `*` in an entry stands for a version (`4-`, `4.1-`, `5-5`, or nothing), so a new release needs no edit. */
 export function matchesModel(entry, model) {
   if (typeof entry?.model !== "string") return false;
   const parts = entry.model.split("*").map((s) => s.replace(/[.]/g, "\\."));
-  return new RegExp(`^${parts.join("[\\d.-]*")}$`).test(model);
+  return new RegExp(`^${parts.join("(\\d+([.-]\\d+)*-?)?")}$`).test(model);
 }
 
 /** First entry that allows `model`, carrying the real name instead of the pattern. */

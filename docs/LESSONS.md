@@ -31,6 +31,8 @@
 - To get a real review FAIL in a live test, finish the tasks by script with code that breaks one acceptance criterion and tests that miss it, then let the live session start at the reviews. — 2026-12-22-review-quality
 - When the order of writes is a safety rule, test it by making one write fail and checking the files left behind. Finishing the command and then restoring a file does not test the order: swapping two writes kept the whole suite green. — 2026-12-22-review-quality
 - Test a hook's `ask` in every approval mode of each harness: Antigravity with `--dangerously-skip-permissions` approved it without showing it, and nothing in the payload said so. — 2026-12-22-repo-config
+- A question that asks for approval must show the whole change or be refused: cutting long values at 200 characters hid `publish.mode: "allow"`. — 2026-12-22-repo-config
+- When a guard skips a prefix to find the real command, test it with a quoted script, no command at all, stdin and `cd` after the prefix. An independent review found all four open after a green suite. — 2026-12-22-repo-config
 ## [Plan]
 - A fixed list of what an account offers goes stale when the user switches accounts, not only when versions change. Store the preference, and look up availability when it is used. — 2026-12-22-repo-config
 - A review of only the changed files is safe only if the previous review read everything: require reviewers to finish their scope before PASS or FAIL, and check that the stored file list matches the recorded fingerprint. — 2026-12-22-review-quality

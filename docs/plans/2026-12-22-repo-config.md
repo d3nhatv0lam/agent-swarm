@@ -164,7 +164,7 @@ Tests: the cases above, relative, absolute and after `cd`; `mkdir -p <own> && rm
 
 ## Risks
 
-- **Wrapper skipping hides a dangerous command.** Mitigated by exact matching for reviewers and refusing known programs. Main target of the independent review.
+- **Wrapper skipping hides a dangerous command.** Mitigated by exact matching for reviewers, one plain command after a wrapper, scanning quoted scripts, and refusing known programs. The independent review (2026-12-23) found the quoted-script, bare-wrapper, wrapped-`cd` and scratch-folder gaps; all have tests.
 - **`ask` changes behavior in a later harness version.** The hook cannot detect that. The final report lists the versions tested.
 - **The config can run commands** (`verify.test`, `worktree.bootstrap`). An approved edit is as powerful as approving that command, so the prompt names those keys.
 

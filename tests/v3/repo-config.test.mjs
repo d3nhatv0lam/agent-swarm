@@ -49,7 +49,7 @@ describe("model families", () => {
     assert.deepEqual(pickEntry(list, "agy:gemini-4.1-neon", "high"), { model: "agy:gemini-4.1-neon", effort: "high" });
     assert.deepEqual(pickEntry(list, HELIUM), { model: HELIUM });
     assert.deepEqual(pickEntry(list, "claude:opus"), { model: "claude:opus" });
-    for (const no of ["agy:gemini-pro-orchestrator-neon", "agy:gemini-4-neon-high", "agy:gemini-*neon", "claude:gemini-4-neon", "claude:opusx", "agy:gemini-4-neon;rm"]) {
+    for (const no of ["agy:gemini-pro-orchestrator-neon", "agy:gemini-4-neon-high", "agy:gemini-*neon", "claude:gemini-4-neon", "claude:opusx", "agy:gemini--neon", "agy:gemini-..-neon", "agy:gemini-4-neon;rm"]) {
       assert.equal(pickEntry(list, no), null, no);
     }
   });
@@ -139,6 +139,7 @@ describe("reviewer diversity on agy", { skip: process.platform === "win32" && "n
     const alone = r.review("spec", HELIUM, fakeAgy(t, ["gemini-helium-high", "gemini-helium-xhigh", "gemini-4-hydrogen-low"]));
     assert.equal(alone.status, 0, alone.stdout || alone.stderr);
     assert.equal(alone.json.warnings[0].kind, "model-diversity");
+    refused(r.review("quality", "agy:gemini-4-helium", fakeAgy(t, null)), "E_MODEL_DIVERSITY"); // another spelling of the builder's family
     assert.deepEqual(r.review("quality", "agy:gemini-4-carbon", fakeAgy(t, null)).json.warnings, []);
   });
 });
@@ -194,13 +195,42 @@ describe("commands.wrappers", () => {
     table(r.repoRoot, [["spec-reviewer", "abc git diff", "deny"], ["spec-reviewer", "git diff", "pass"], ["code-agent", "git push", "deny"]]);
   });
 
+  test("a quoted script, a bare wrapper or a wrapped cd does not slip past", (t) => {
+    const wrappers = ["abc", "nix-shell --run", "aws-vault exec prod"];
+    table(makeTestFirstRepo(t, { config: { commands: { wrappers } } }).repoRoot, [
+      [null, 'nix-shell --run "git push origin main"', "ask"],
+      [null, 'nix-shell --run "git status"', "pass"],
+      [null, 'abc "/c/Program Files/git" push origin main', "ask"],
+      [null, 'abc AGENT_SWARM_ALLOW_PUBLISH=1 "git push"', "deny"]
+    ]);
+    const plan = makePlanObject({ tasks: [{ id: "t-a", role: "code-agent", globs: ["src/a/**"], weight: "normal", deps: [], acs: ["AC-1"] }] });
+    const r = startRepo(t, { plan, as: "claude", config: { commands: { wrappers } } });
+    r.finishTests();
+    assert.equal(r.task("t-a", "claude:sonnet").status, 0);
+    table(r.repoRoot, [
+      ["code-agent", 'nix-shell --run "rm -rf src/b"', "deny"],
+      ["code-agent", 'nix-shell --run "rm -rf src/a/x"', "pass"],
+      ["code-agent", "abc cd /tmp; rm -rf src/b", "deny"],
+      ["code-agent", "abc cd src/a; echo x > b.js", "deny"],
+      ["code-agent", "cd src/a; echo x > b.js", "pass"],
+      ["spec-reviewer", 'nix-shell --run "git diff; rm -rf src"', "deny"],
+      ["spec-reviewer", 'abc git "diff; rm -rf src"', "deny"],
+      ["spec-reviewer", 'abc git "diff > src/x"', "deny"],
+      ["spec-reviewer", "abc git log --oneline", "pass"],
+      ["spec-reviewer", "rtk git log '--format=%h|%s'", "pass"],
+      ["spec-reviewer", "aws-vault exec prod <<EOF\nrm -rf src\nEOF", "deny"],
+      ["spec-reviewer", "git diff | abc", "deny"],
+      ["spec-reviewer", "abc < x.sh", "deny"]
+    ]);
+  });
+
   test("an entry that would hide a program the hook checks is refused", (t) => {
     const configFile = path.join(makeTempDir(t), "config.json");
     const status = (w) => {
       fs.writeFileSync(configFile, JSON.stringify({ schema: "d3n-swarm/config@1", commands: { wrappers: [w] } }));
       return readConfig({ configFile }, { bundleRoot: REPO_ROOT }).status;
     };
-    for (const w of ["git", "/usr/bin/git", "Git.exe", "rm", "npm", "sh", "node", "python3", "sudo", "sudo -u", "timeout -s", "abc git", "gh", "kubectl", "rtk git", "abc | x", "$X", "-x", ""]) assert.equal(status(w), "invalid", w);
+    for (const w of ["git", "/usr/bin/git", "Git.exe", "rm", "npm", "sh", "node", "python3", "sudo", "sudo -u", "timeout -s", "abc git", "gh", "kubectl", "rtk git", "rtk sudo", "abc timeout", "abc env", "abc | x", "$X", "-x", ""]) assert.equal(status(w), "invalid", w);
     for (const w of ["abc", "abc run", "tool -c f", "rtk proxy", "./bin/abc", "aws-vault exec prod"]) assert.equal(status(w), "ok", w);
   });
 });
@@ -226,6 +256,17 @@ describe("commands.readOnly", () => {
       ["spec-reviewer", "git push", "deny"],
       ["quality-reviewer", "jq . package.json", "deny"],
       ["code-agent", "jq . package.json", "pass"]
+    ]);
+  });
+
+  test("a declared command cannot run the reviewer's own files or leave the repo", (t) => {
+    const r = startRepo(t, { config: { commands: { wrappers: ["./bin/abc"], readOnly: { "spec-reviewer": ["node scripts/check.mjs"] } } }, as: "claude" });
+    table(r.repoRoot, [
+      ["spec-reviewer", "node scripts/check.mjs", "pass"],
+      ["spec-reviewer", "cd src && node scripts/check.mjs", "pass"],
+      ["spec-reviewer", "cd .swarm/current/scratch/spec && node scripts/check.mjs", "deny"],
+      ["spec-reviewer", "cd /tmp && node scripts/check.mjs", "deny"],
+      ["spec-reviewer", "cd .swarm/current/scratch/spec && ./bin/abc git diff", "deny"]
     ]);
   });
 
@@ -260,7 +301,7 @@ describe("agent edits of the config", () => {
     fs.mkdirSync(path.dirname(fileOf(root)));
     fs.writeFileSync(fileOf(root), json({ defaultBranch: "main", retries: { maxReopens: 2 } }));
     const res = write(root, json({ defaultBranch: "main", commands: { wrappers: ["abc"] }, testGlobs: ["t/**"] }));
-    is(res, "ask", "commands", "testGlobs", "retries (removed)");
+    is(res, "ask", "commands", "testGlobs", "retries.maxReopens 2 -> (none)");
     assert.ok(!res.reason.includes("defaultBranch"), res.reason);
     for (const permission_mode of ["acceptEdits", "auto", "plan"]) is(write(root, json(), { permission_mode }), "ask");
     is(claude(root, "Write", { file_path: "src/../.swarm/config.json", content: json() }), "ask");
@@ -275,7 +316,7 @@ describe("agent edits of the config", () => {
     is(edit(root, { old_string: '"retries"', new_string: '"retry"' }), "deny", "retry");
     is(edit(root, { old_string: '"maxReopens": 2', new_string: '"maxReopens": "$&"' }), "deny");
     const multi = (edits) => claude(root, "MultiEdit", { file_path: fileOf(root), edits });
-    is(multi([{ old_string: '"maxReopens": 2', new_string: '"maxReopens": 4' }, { old_string: '"maxReopens": 4', new_string: '"maxReopens": 5' }]), "ask", ":5");
+    is(multi([{ old_string: '"maxReopens": 2', new_string: '"maxReopens": 4' }, { old_string: '"maxReopens": 4', new_string: '"maxReopens": 5' }]), "ask", "retries.maxReopens 2 -> 5");
     is(multi([]), "deny", "Write");
   });
 
@@ -311,6 +352,29 @@ describe("agent edits of the config", () => {
     is(write(root, json()), "deny");
   });
 
+  test("the question shows every change in full, or the edit is denied", (t) => {
+    const root = idle(t, { publish: { mode: "pr-only" } });
+    const branches = Array.from({ length: 12 }, (_, i) => `release/stable-line-${i}`);
+    is(write(root, json({ publish: { protectedBranches: branches, mode: "allow" } })), "ask", 'publish.mode "pr-only" -> "allow"', branches[11]);
+    is(write(root, json({ testGlobs: ["a\u202eb"] })), "ask", "a\\u{202e}b");
+    is(write(root, json({ publish: { protectedBranches: Array.from({ length: 400 }, (_, i) => `release/stable-${i}`), mode: "allow" } })), "deny", "paste");
+    const Path = fileOf(root);
+    fs.writeFileSync(Path, json({ publish: { mode: "pr-only" } }));
+    is(agy(root, "edit_file", { Path, Edits: [{ Target: "pr-only", Replacement: "allow" }, { Target: "allow", Replacement: "pr-only" }] }), "deny", "Write");
+    is(agy(root, "edit_file", { Path, Edits: [{ Target: "pr-only", Replacement: "allow" }] }), "ask", "allow");
+    const started = Date.now();
+    is(write(root, json({ models: { light: [{ model: `agy:${"a".repeat(500_000)}!` }] } })), "deny");
+    assert.ok(Date.now() - started < 2000, "a long invalid name must not stall the hook");
+  });
+
+  test("another checkout's config is out of reach", (t) => {
+    const root = idle(t, { defaultBranch: "main" });
+    const wt = path.join(makeTempDir(t), "wt");
+    gitRun(root, ["worktree", "add", "-q", wt, "-b", "feat/wt"]);
+    is(claude(root, "Write", { file_path: fileOf(wt), content: json() }), "deny", "another checkout");
+    is(shell(root, `echo x > ${fileOf(wt)}`), "deny");
+  });
+
   test("denied while a run exists here, even corrupt or in a linked worktree that reads this file", (t) => {
     const root = idle(t, { defaultBranch: "main" });
     const wt = path.join(makeTempDir(t), "wt");
@@ -344,7 +408,10 @@ test("a worker may mkdir its own task folder and nothing else in the run state",
   table(r.repoRoot, [
     ["code-agent", `mkdir -p ${own}`, "pass"],
     ["code-agent", `mkdir -p ${r.repoRoot}/${own}/notes src/a/x`, "pass"],
-    ["code-agent", "cd .swarm/current/tasks && mkdir t-a", "pass"],
+    ["code-agent", `cd ${r.repoRoot} && mkdir -p ${own}`, "pass"],
+    ["code-agent", `(cd ${own} && ls); mkdir -p .swarm/current/run.lock`, "deny"],
+    ["code-agent", `cd ${own}; cd -; mkdir -p .swarm/current/run.lock`, "deny"],
+    ["code-agent", `pushd ${own}; popd; mkdir .swarm/archive/x`, "deny"],
     ["code-agent", `abc mkdir -p ${own}`, "pass"],
     ["code-agent", `mkdir -p ${own} && rm -rf .swarm/current`, "deny"],
     ["code-agent", `mkdir -p ${own} .swarm/current/tasks/t-b`, "deny"],

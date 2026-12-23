@@ -2,9 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { MAX_FILE_BYTES } from "./errors.mjs";
-import { configErrors, loadSchemas, readConfig } from "./schema.mjs";
+import { configErrors, loadSchemas, primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
 import { listWorktrees } from "./worktree.mjs";
 
+const MAX_SUMMARY = 4000; // a cut question could hide the setting that matters
 const PASTE = "print the full new JSON and ask the user to paste it into the file";
 // Every key either loosens a limit or runs a command, so the prompt says what each one controls.
 const CONTROLS = {
@@ -21,6 +22,8 @@ function contentAfter(changes, before, harness) {
       continue;
     }
     if (!change.hunks?.length) return null;
+    // Several agy edits apply to the original text at once, so each target must be there.
+    if (change.simultaneous && change.hunks.some((h) => !h.oldText || !text?.includes(h.oldText))) return null;
     for (const { oldText, newText, replaceAll, startLine, endLine } of change.hunks) {
       if (startLine !== undefined || endLine !== undefined || typeof oldText !== "string") return null;
       if (oldText === "" && text === null) {
@@ -36,9 +39,19 @@ function contentAfter(changes, before, harness) {
   return text;
 }
 
+const show = (v) => (v === undefined ? "(none)" : JSON.stringify(v).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** Every changed setting as `publish.mode "pr-only" -> "allow"`. */
+function changesBetween(a, b, at) {
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  if (!isObject(a ?? {}) || !isObject(b ?? {}) || (a === undefined && b === undefined)) return [`${at} ${show(a)} -> ${show(b)}`];
+  return Object.keys({ ...a, ...b }).flatMap((k) => changesBetween(a?.[k], b?.[k], `${at}.${k}`));
+}
+
 /** A linked worktree with a run and no config of its own: it reads this file. */
 function dependentRun({ repoRoot, currentDir, configFile }) {
-  if (!fs.lstatSync(path.join(repoRoot, ".git")).isDirectory()) return null; // this is a linked worktree itself
+  if (primaryConfigFileForLinkedWorktree({ repoRoot, configFile })) return null; // only the primary checkout's config is shared
   const inTree = (tree, p) => path.join(tree, path.relative(repoRoot, p));
   return listWorktrees(repoRoot).map((w) => w.path).find((tree) => fs.existsSync(inTree(tree, currentDir)) && !fs.existsSync(inTree(tree, configFile))) ?? null;
 }
@@ -71,11 +84,13 @@ export function configEditDecision(changes, { paths, bundleRoot, harness, isRoot
     if (!canAsk) return deny(`this session cannot ask the human; ${PASTE}`);
 
     const now = readConfig(paths, opts).config ?? {};
-    const short = (v) => (v === undefined ? "(removed)" : JSON.stringify(v).replace(/^(.{200}).+$/, "$1…"));
-    const changed = Object.keys({ ...now, ...next })
-      .filter((k) => JSON.stringify(now[k]) !== JSON.stringify(next[k]))
-      .map((k) => `${k} ${short(next[k])}${CONTROLS[k] ? ` [${CONTROLS[k]}]` : ""}`);
-    return { verdict: "ask", reason: `[R-021] An agent wants to change ${paths.configFile}: ${changed.join("; ") || "no setting changes"}` };
+    const changed = Object.keys({ ...now, ...next }).flatMap((k) => {
+      const lines = changesBetween(now[k], next[k], k);
+      return lines.length > 0 ? [`${lines.join(", ")}${CONTROLS[k] ? ` [${CONTROLS[k]}]` : ""}`] : [];
+    });
+    const summary = changed.join("; ") || "no setting changes";
+    if (summary.length > MAX_SUMMARY) return deny(`the change is too long to show in one question; make smaller changes, or ${PASTE}`);
+    return { verdict: "ask", reason: `[R-021] An agent wants to change ${paths.configFile}: ${summary}` };
   } catch (err) {
     return deny(`the edit could not be checked (${err?.message ?? "error"}); ${PASTE}`);
   }

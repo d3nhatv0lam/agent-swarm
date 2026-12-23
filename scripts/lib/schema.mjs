@@ -390,7 +390,8 @@ export function primaryConfigFileForLinkedWorktree(paths, fsImpl = fs) {
 function wrapperProblem(entry) {
   const [first, ...rest] = entry.split(" ").map(progOf);
   const rtk = first === "rtk" && rest.length > 0; // `rtk proxy`: rtk itself is skipped already
-  const bad = !rtk && LAUNCHERS.has(first) ? first : [first, ...rest].find((w, i) => CHECKED.has(w) && !(rtk && i === 0));
+  // `exec` as a later word is a common subcommand (`aws-vault exec prod`) and takes no options here.
+  const bad = [first, ...rest].find((w, i) => (i === 0 ? !rtk && LAUNCHERS.has(w) : w !== "exec" && LAUNCHERS.has(w)) || (CHECKED.has(w) && !(rtk && i === 0)));
   return bad ? `"${entry}" cannot be a wrapper: the hook already checks "${bad}"` : null;
 }
 
