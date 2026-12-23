@@ -41,6 +41,18 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 
 ## Design Quality
 
+- **Order of the next work** *(2026-12-23, agreed with the user)*
+  1. Live checks of `autonomy`, then merge its PR.
+  2. Benchmark level 1 (below), so later prompt changes have a baseline.
+  3. One new spec for plan quality, with benchmark level 2: "Challenge the design before approval" first, then "Distill `docs/LESSONS.md`".
+  - **Reason:** in plan `01-autonomy-config`, the contract itself let a misspelled `"manual"` count as "not set". The spec review passed it, and only the quality review found it. This is one case, not proof.
+
+- **Benchmark for prompt changes** *(2026-12-23, agreed with the user)*
+  - **Level 1:** run the evaluation in [`2026-12-22-review-quality`](specs/2026-12-22-review-quality/design.md) (section "Evaluation"), which has not been run yet: 8 diffs with one seeded defect or weak test, plus 2 clean ones, with and without `d3n-test-audit`. Record defects found, false alarms, tokens, model and effort.
+  - **Level 2:** designs with seeded defects, to decide whether the design challenge stays.
+  - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
+  - **Rules:** the user starts each run because it uses quota; never in CI. One run per case is a signal, not proof. Add every real defect that slips past a review; the misspelled `"manual"` is the first.
+
 - **Challenge the design before approval** *(2026-12-22, idea from [`NamIvsb02/project-template`](https://github.com/NamIvsb02/project-template) `/challenge`; after `2026-12-22-review-quality`)*
   - **Context:** `d3n-brainstorm` writes `design.md` and asks for approval without trying to disprove it. Reviewers compare code with the plan, so a wrong design can still pass.
   - **Idea:** Before approval, re-read the design as an outsider and report only problems, each with a location and a level (blocking / should fix / suggestion). Ask concrete scenarios: repeated calls, failure midway, a job running twice, a slow external service, 100x data.
