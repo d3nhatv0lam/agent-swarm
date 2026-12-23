@@ -15,7 +15,9 @@
 - Mode B `claude -p` reviews must pass `--allowedTools` so non-interactive Claude does not auto-deny `Write`/`git` before the `PreToolUse` hook runs. — 2026-12-20-agent-swarm-v3.0
 - When an installed file moves, list everything that points at it before deleting the old copy: CLI shims, hooks of harnesses not selected this time, committed configs, open sessions. Test the upgrade from the released version, not only a fresh install. — PR #18
 - When the CLI returns a new field that a prompt tells agents to use, print it in the plain-text output too, or put `--json` in the documented command. A live orchestrator ran `review start` without `--json`, saw no `scope`, and guessed a full review. — 2026-12-22-review-quality
+- To test a branch build of a CLI in a live session, bind it over the installed one for that process (`bwrap --dev-bind / / --bind <shim> ~/.local/bin/<cli>`). Putting it first on `PATH` is not enough, because the shell profile puts the installed one in front again. — 2026-12-23-autonomy
 ## [Test]
+- Run each read-only command from every place an agent may call it, such as a linked worktree, and compare the answers. `spec worktree list` was only tested from the primary checkout, and from a worktree it called closed plans open without an error. — 2026-12-23-autonomy
 - When a rule limits a role to "read-only" commands, test the options of each allowed command too: `find -delete`, `curl -o`, `git diff --output` and `GIT_EXTERNAL_DIFF=...` all write or execute behind an allowed name. Allowlist regexes ignore case, so `-C` also matches `-c`. — PR #18
 - Before pinning "allowed existing-test edits" for a new gate, have a test author try them on every affected test and list the exceptions; tests that index `tasks[0]` or hand-build state need their own row. — 2026-12-20-agent-swarm-v3.0
 - A negative-match fixture must not contain the forbidden token anywhere, including its own description (an `AC-10` file that says "not AC-1"). — 2026-12-20-agent-swarm-v3.0
@@ -33,7 +35,10 @@
 - Test a hook's `ask` in every approval mode of each harness: Antigravity with `--dangerously-skip-permissions` approved it without showing it, and nothing in the payload said so. — 2026-12-22-repo-config
 - A question that asks for approval must show the whole change or be refused: cutting long values at 200 characters hid `publish.mode: "allow"`. — 2026-12-22-repo-config
 - When a guard skips a prefix to find the real command, test it with a quoted script, no command at all, stdin and `cd` after the prefix. An independent review found all four open after a green suite. — 2026-12-22-repo-config
+- When testing instruction text, also assert the sentences that lead from one step to the next ("when every plan is closed, go to step 5"), and delete each clause once to see a test go red. Tests of the steps alone stayed green without them. — 2026-12-23-autonomy
 ## [Plan]
+- When a prompt describes a flow that can be resumed, walk through it as a new session that starts at the top, once for each point where the old session can die. A rule placed in a later section is not read in time, and a state that no paragraph names has no next step. — 2026-12-23-autonomy
+- When a setting becomes the default for a missing value, "missing" must mean valid and absent. A malformed or misspelled "no" must never fall through to the looser default: validate the whole file first, and test wrong types, misspelled keys and unknown names. — 2026-12-23-autonomy
 - A fixed list of what an account offers goes stale when the user switches accounts, not only when versions change. Store the preference, and look up availability when it is used. — 2026-12-22-repo-config
 - A review of only the changed files is safe only if the previous review read everything: require reviewers to finish their scope before PASS or FAIL, and check that the stored file list matches the recorded fingerprint. — 2026-12-22-review-quality
 - Before choosing an install location, check it against the rules that protect it: a bundle inside the repo made `start` refuse every `--local` install. Run the installed copy through `start`, not only the installer. — PR #18

@@ -33,21 +33,36 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 
 ## Autonomy
 
-- **One `autonomy` switch for hands-off runs** *(2026-12-22, direction agreed; separate spec after `2026-12-22-review-quality`)*
-  - **Config:** `.swarm/config.json` `autonomy: "manual" | "auto"`, default `"manual"`. Only the human can set it, because an agent edit of that file needs the human's approval.
-  - **`auto`:** after `close`, the agent commits, merges plans into the feature branch, runs integration tests, pushes the branch and opens a PR. It stops there.
-  - **Kept separate:** `publish.mode` alone controls protected-branch pushes, PR merges, publishing and deploys. `autonomy: "auto"` never changes it.
-  - **Precedence:** an explicit `groups.<name>.merge` in the committed `spec.json` wins; otherwise `autonomy` sets the default.
-  - **Still stops for the human:** exhausted retry caps, risky plan amendments and merge conflicts. Every review, verify and scope gate still applies.
+- **Left open after `autonomy`** *(2026-12-23, shipped by [`2026-12-23-autonomy`](specs/2026-12-23-autonomy/design.md))*
+  - **Live checks not done:** Antigravity, Codex CLI, plans of a group running at the same time, a session really killed midway, a branch with a ready PR, no remote, a group with `"merge": "manual"`, and a session killed after the last commit. The other cases passed on Claude Code on 2026-12-23, with very small plans and a fake `gh`. The cases are in the "Live check" section of plan [`02-autonomy-workflow`](specs/2026-12-23-autonomy/plans/02-autonomy-workflow/plan.md).
+  - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
+  - **No spending limit:** only the retry caps limit the quota that `auto` uses.
+  - **No PR follow-up:** the agent does not watch CI or answer review comments.
+  - **GitHub only:** the PR step needs `gh`; on other hosts the PR is opened by hand.
 
 ## Design Quality
+
+- **Order of the next work** *(2026-12-23, agreed with the user)*
+  1. Live checks of `autonomy`, then merge its PR.
+  2. Benchmark level 1 (below), so later prompt changes have a baseline.
+  3. One new spec for plan quality, with benchmark level 2: "Challenge the design before approval" first, then "Distill `docs/LESSONS.md`".
+  - **Reason:** in plan `01-autonomy-config`, the contract itself let a misspelled `"manual"` count as "not set". The spec review passed it, and only the quality review found it. This is one case, not proof.
+
+- **Benchmark for prompt changes** *(2026-12-23, agreed with the user)*
+  - **Level 1:** run the evaluation in [`2026-12-22-review-quality`](specs/2026-12-22-review-quality/design.md) (section "Evaluation"), which has not been run yet: 8 diffs with one seeded defect or weak test, plus 2 clean ones, with and without `d3n-test-audit`. Record defects found, false alarms, tokens, model and effort.
+  - **Level 2:** designs with seeded defects, to decide whether the design challenge stays.
+  - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
+  - **Rules:** the user starts each run because it uses quota; never in CI. One run per case is a signal, not proof. Add every real defect that slips past a review; the misspelled `"manual"` is the first.
 
 - **Challenge the design before approval** *(2026-12-22, idea from [`NamIvsb02/project-template`](https://github.com/NamIvsb02/project-template) `/challenge`; after `2026-12-22-review-quality`)*
   - **Context:** `d3n-brainstorm` writes `design.md` and asks for approval without trying to disprove it. Reviewers compare code with the plan, so a wrong design can still pass.
   - **Idea:** Before approval, re-read the design as an outsider and report only problems, each with a location and a level (blocking / should fix / suggestion). Ask concrete scenarios: repeated calls, failure midway, a job running twice, a slow external service, 100x data.
+  - **Business context first** *(2026-12-23, user feedback)*: the 6 dimensions in `d3n-brainstorm` are all technical, so nobody records the business constraints that the challenger needs. The planner asks for them before designing and writes a `Business Context` section in `design.md`: goal, real scale, deadline and budget, who operates it, cost of a failure, what is hard to change later. Ask only what can change the design, with a recommended answer. When brainstorm is skipped, `d3n-plan-intake` asks a short version.
+  - **Challenge in both directions:** the scenarios above only find designs that are too simple, so alone they push toward overengineering. Also ask of each component: which requirement does it serve, and which goal breaks without it?
+  - **Tie findings to the business context:** a blocking finding must cite a goal or constraint; otherwise it is a suggestion. If the context is missing, the challenger asks the human instead of guessing. The human decides the trade-offs.
   - **Traceability:** In `[plan-audit]`, list only broken Goal → AC links: goals without an AC, and ACs that serve no goal. Plan `01-ac-coverage` covers AC → test.
   - **Unbiased reviewer** (addyosmani `doubt-driven-development`): give the challenger only the design and its constraints, not the author's conclusions or reasoning. Keep evidence that contradicts the design. Stop after 3 rounds and ask the human.
-  - **Trade-off to check:** Prompt-only and unproven. Try it on 1–2 real designs before keeping it.
+  - **Trade-off to check:** Prompt-only and unproven. Try it on 1–2 real designs before keeping it. Also try a URL shortener for a marketing campaign with two seeded designs, one overengineered and one too simple; the challenger should catch both. Keep the extra interview questions few.
 
 - **Ideas to distill from other skill repos** *(2026-12-22; after `2026-12-22-review-quality` and its evaluation)*
   - **Rules:** Restate in our own words and credit the source; `trailofbits/skills` is CC BY-SA 4.0, the others are MIT. Extend existing skills and roles instead of adding new ones. Add one idea at a time and keep it only if it finds more seeded defects without more false alarms.
@@ -57,6 +72,17 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
   - **Prove the finding → `quality-reviewer`, `security-agent`** (trailofbits `fp-check`): before reporting a race, show that both paths can run at the same time; before reporting missing validation, trace the checks that run earlier.
   - **Compare task pairs → `[plan-audit]`** (superpowers `preflight`): for each pair of tasks sharing a file or interface, compare what one produces with what the other consumes.
   - **Observability → `d3n-brainstorm`** (spec-kit `clarify`): ask which logs, metrics or traces will show that the feature is failing. The 6 dimensions do not cover this.
+
+- **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
+  - **Problem:** the file only grows. `close` checks that it changed, and nothing merges or removes entries. The role prompts tell only the orchestrator, `d3n-brainstorm` and `d3n-plan-intake` to read it; workers get a lesson only when a plan carries it. `autonomy: "auto"` will add lessons faster, and the human sees them later.
+  - **Idea:** past a threshold (for example 40 entries; there are 43 today), the agent proposes what to do with each lesson, and the human approves it in a PR:
+    - a mechanical mistake becomes a test, lint rule or CLI check, and the lesson is removed (see "Lessons become checks" above);
+    - a repeated lesson for one role becomes a line in that role's prompt or an existing skill;
+    - duplicates and outdated lessons are merged or removed;
+    - judgement calls that still hold stay.
+  - **In other repos:** agents cannot edit the installed bundle, so lessons go to that repo's tests, `AGENTS.md` or its own skills.
+  - **Not automatic:** a wrong lesson turned into a skill would reach every subagent without review, and more skills cost context.
+  - **To check:** where the threshold is shown (`close` output or prompt only), and whether distilled lessons really stop the mistake from coming back.
 
 ## Review Timing
 

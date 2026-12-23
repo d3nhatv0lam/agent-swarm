@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { verifyMerge } from "../../scripts/lib/cmd/worktree.mjs";
 import { readConfig } from "../../scripts/lib/schema.mjs";
+import { worktreeBranchFor } from "../../scripts/lib/worktree.mjs";
 import { resolveRun } from "../../scripts/lib/run.mjs";
 import { REPO_ROOT, makePlanObject, runSwarmCli } from "./helpers.mjs";
 
@@ -273,6 +274,16 @@ describe("Tier 2: spec.json parallel group worktrees, cross-worktree status, and
     completeAndCommitPlanInWorktree(wtAuth.path, `${specRel}/plans/01-auth`, "src/auth/a.js", "export const a = 1;\n", "tests/auth/a.test.js");
     completeAndCommitPlanInWorktree(wtBill.path, `${specRel}/plans/02-billing`, "src/billing/b.js", "export const b = 2;\n", "tests/billing/b.test.js");
 
+    // `list` gives the same answer from the primary checkout and from a linked worktree
+    for (const cwd of [repoRoot, wtAuth.path]) {
+      const res = runSwarmCli(["spec", "worktree", "list", specRel, "--group", "phase-1", "--json"], { cwd });
+      assert.deepEqual(res.json.worktrees.map((w) => [w.planId, w.closed, w.dirty]), [["01-auth", true, false], ["02-billing", true, false]], `list from ${cwd}`);
+    }
+    for (const [spec, cwd] of [[specAbs, wtAuth.path], [path.join(wtBill.path, specRel), repoRoot]]) {
+      const res = runSwarmCli(["spec", "worktree", "list", spec, "--json"], { cwd });
+      assert.ok(res.json.worktrees.length === 2 && res.json.worktrees.every((w) => w.closed), `absolute ${spec} from ${cwd}`);
+    }
+
     // 3a. Dry-run verify-merge reports clean, 0 conflicts, 0 overlaps, manual policy
     const dryRes = runSwarmCli(["spec", "worktree", "verify-merge", specRel, "--group", "phase-1", "--json"], { cwd: repoRoot });
     assert.equal(dryRes.status, 0, dryRes.stderr || dryRes.stdout);
@@ -381,5 +392,181 @@ describe("Tier 2: spec.json parallel group worktrees, cross-worktree status, and
     assert.equal(vmConflict.json.code, "E_OUT_OF_SCOPE");
     assert.ok(vmConflict.json.details.overlaps.some((o) => o.path === "README.md"));
     assert.ok(vmConflict.json.details.conflicts.length > 0);
+  });
+});
+
+/** A group whose plan branches are already closed. Built with git only: verify-merge reads branches, not worktrees. */
+function makeClosedGroup(t, { files = {}, extra = {}, test: verifyTest = ["node", "-e", "require('fs').writeFileSync('.swarm/tests-ran', '')"] } = {}) {
+  const { repoRoot, specId, specRel, specAbs } = makeSpecRepo(t, { plans: twoDisjointPlans("g") });
+  const specFile = path.join(specAbs, "spec.json");
+  const spec = JSON.parse(fs.readFileSync(specFile, "utf8"));
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(repoRoot, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, rel), text);
+  };
+  const commit = (message) => {
+    gitExec(repoRoot, ["add", "-A"]);
+    gitExec(repoRoot, ["commit", "--allow-empty", "-m", message]);
+  };
+  for (const [rel, text] of Object.entries(extra)) write(rel, text);
+  commit("base");
+  for (const [planId, rel] of [["01-auth", "src/auth/a.js"], ["02-billing", "src/billing/b.js"]]) {
+    gitExec(repoRoot, ["checkout", "-q", "-b", worktreeBranchFor(specId, planId), "feat/epic"]);
+    for (const [file, text] of Object.entries({ [rel]: "export {};\n", ...files[planId] })) write(file, text);
+    write(`${specRel}/plans/${planId}/handover.md`, "Outcome: closed\n");
+    commit(planId);
+  }
+  gitExec(repoRoot, ["checkout", "-q", "feat/epic"]);
+  return {
+    repoRoot,
+    write,
+    commit,
+    ranFile: path.join(repoRoot, ".swarm", "tests-ran"),
+    sha: (ref = "feat/epic") => gitExec(repoRoot, ["rev-parse", ref]),
+    /** groups: undefined leaves the key out. */
+    writeSpec: (groups, more = {}) => write(`${specRel}/spec.json`, JSON.stringify({ ...spec, ...more, groups }, null, 2)),
+    writeRawSpec: (text) => (text === null ? fs.rmSync(specFile) : fs.writeFileSync(specFile, text)),
+    setAutonomy: (autonomy) => write(".swarm/config.json", JSON.stringify({ schema: "d3n-swarm/config@1", verify: { test: verifyTest }, autonomy })),
+    merge: (...flags) => runSwarmCli(["spec", "worktree", "verify-merge", specRel, "--group", "g", ...flags, "--json"], { cwd: repoRoot })
+  };
+}
+
+describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, C-03)", () => {
+  const refused = (res, code) => {
+    assert.notEqual(res.status, 0, res.stdout);
+    assert.equal(res.json?.code, code, res.stdout || res.stderr);
+  };
+  const dryPolicy = (r, expected, note) => {
+    const res = r.merge();
+    assert.equal(res.status, 0, res.stdout || res.stderr);
+    assert.equal(res.json.mergePolicy, expected, note);
+  };
+
+  test("AC-4, AC-5 (TC-07): committed merge policy x autonomy, --apply without a TTY", (t) => {
+    const r = makeClosedGroup(t);
+    for (const [groups, autonomy, applied] of [
+      [undefined, undefined, false],
+      [undefined, "manual", false],
+      [undefined, "auto", true],
+      [{ g: {} }, "auto", true],
+      [{ g: { merge: "manual" } }, "auto", false],
+      [{ g: { merge: null } }, "auto", false],
+      [{ g: { merge: "auto" } }, "manual", true]
+    ]) {
+      const row = `groups=${JSON.stringify(groups)} autonomy=${autonomy}`;
+      r.writeSpec(groups);
+      r.commit("set policy");
+      r.setAutonomy(autonomy);
+      fs.rmSync(r.ranFile, { force: true });
+      const before = r.sha();
+      const res = r.merge("--apply");
+      if (applied) {
+        assert.equal(res.status, 0, `${row}: ${res.stdout || res.stderr}`);
+        assert.equal(res.json.applied, true, row);
+        assert.equal(res.json.mergePolicy, "auto", row);
+        assert.ok(fs.existsSync(path.join(r.repoRoot, "src/billing/b.js")), row);
+      } else {
+        assert.equal(res.json?.code, "E_HUMAN_REQUIRED", `${row}: ${res.stdout || res.stderr}`);
+        assert.equal(r.sha(), before, row);
+      }
+      assert.equal(fs.existsSync(r.ranFile), applied, `${row}: tests run only after a merge`);
+      gitExec(r.repoRoot, ["reset", "-q", "--hard", before]);
+    }
+
+    r.setAutonomy("AUTO");
+    refused(r.merge("--apply"), "E_PLAN_INVALID");
+  });
+
+  test("AC-5 (TC-08, TC-09): only the spec on the target branch counts; unreadable means manual", (t) => {
+    const r = makeClosedGroup(t);
+    r.setAutonomy("auto");
+    dryPolicy(r, "auto", "control: without a committed policy autonomy decides");
+
+    r.writeSpec({ g: { merge: "manual" } });
+    r.commit("manual on the target branch");
+    r.writeSpec(undefined);
+    dryPolicy(r, "manual", "working copy without the key");
+
+    // The plan branches keep the old spec, so changing it here cannot conflict with them.
+    for (const text of [null, "{", "null", "[]", '"auto"']) {
+      r.writeSpec(undefined);
+      r.writeRawSpec(text);
+      r.commit("unreadable spec on the target branch");
+      const before = r.sha();
+      r.writeSpec(undefined);
+      dryPolicy(r, "manual", `committed spec: ${text}`);
+      refused(r.merge("--apply"), "E_BAD_BASE");
+      assert.equal(r.sha(), before);
+    }
+  });
+
+  test("AC-5 (TC-09b): a malformed or misspelled committed policy means manual", (t) => {
+    const r = makeClosedGroup(t);
+    const auto = { g: { merge: "auto" } };
+    const unknownKey = { note: "not in the schema" };
+    const rows = [
+      ["control: valid, no policy", "auto", "auto", undefined],
+      ["group is a string", "auto", "manual", { g: "manual" }],
+      ["misspelled merge key", "auto", "manual", { g: { merg: "manual" } }],
+      ["groups is a string", "auto", "manual", "manual"],
+      ["groups is an array", "auto", "manual", []],
+      ["group name in the wrong case", "auto", "manual", { G: { merge: "manual" } }],
+      ["group name no plan uses, next to a valid one", "auto", "manual", { ...auto, G: { merge: "manual" } }],
+      ["invalid elsewhere, autonomy auto", "auto", "manual", auto, unknownKey],
+      ["invalid elsewhere, autonomy manual", "manual", "manual", auto, unknownKey],
+      ["control: valid again, no policy", "auto", "auto", undefined]
+    ];
+    const actual = {};
+    for (const [name, autonomy, , groups, more] of rows) {
+      r.writeSpec(groups, more);
+      r.commit(name);
+      r.setAutonomy(autonomy);
+      const res = r.merge();
+      assert.equal(res.status, 0, `${name}: ${res.stdout || res.stderr}`);
+      actual[name] = res.json.mergePolicy;
+    }
+    // Compared as one table, so a failure shows every wrong row.
+    assert.deepEqual(actual, Object.fromEntries(rows.map(([name, , expected]) => [name, expected])));
+
+    r.writeSpec({ g: { merg: "manual" } });
+    r.commit("misspelled policy, --apply");
+    const before = r.sha();
+    refused(r.merge("--apply"), "E_HUMAN_REQUIRED");
+    assert.equal(r.sha(), before);
+    assert.equal(fs.existsSync(r.ranFile), false, "tests must not run");
+  });
+
+  test("AC-7 (TC-10): auto does not lift the protected-branch, overlap and conflict checks", (t) => {
+    const lines = (first, last) => `${[first, 2, 3, 4, 5, 6, 7, 8, last].join("\n")}\n`;
+    const overlap = makeClosedGroup(t, {
+      extra: { "shared.txt": lines(1, 9) },
+      files: { "01-auth": { "shared.txt": lines("auth", 9) }, "02-billing": { "shared.txt": lines(1, "billing") } }
+    });
+    const conflict = makeClosedGroup(t, { files: { "01-auth": { "README.md": "# auth\n" } } });
+    conflict.write("README.md", "# epic\n");
+    conflict.commit("edit on the target branch");
+
+    for (const [r, overlaps, conflicts] of [[overlap, true, false], [conflict, false, true]]) {
+      r.setAutonomy("auto");
+      const before = r.sha();
+      const res = r.merge("--apply");
+      refused(res, "E_OUT_OF_SCOPE");
+      assert.equal(res.json.details.mergePolicy, "auto");
+      assert.equal(res.json.details.overlaps.length > 0, overlaps, res.stdout);
+      assert.equal(res.json.details.conflicts.length > 0, conflicts, res.stdout);
+      assert.equal(r.sha(), before);
+
+      const main = r.sha("main");
+      refused(r.merge("--into", "main", "--apply"), "E_PUBLISH_BLOCKED");
+      assert.equal(r.sha("main"), main);
+    }
+  });
+
+  test("AC-4 (TC-11): an auto merge whose tests fail is not reported as success", (t) => {
+    const r = makeClosedGroup(t, { test: ["node", "-e", "process.exit(1)"] });
+    r.setAutonomy("auto");
+    const res = r.merge("--apply");
+    refused(res, "E_NO_EVIDENCE");
+    assert.equal(res.json.details.merged.length, 2);
   });
 });

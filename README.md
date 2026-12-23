@@ -118,7 +118,7 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 /agent-swarm <path/to/plan-dir>
 ```
 
-The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing.
+The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes, checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"`.
 
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
 
@@ -143,7 +143,7 @@ d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --tok
 # The repeated review covers only what changed; add --full to review everything again:
 # d3n-swarm task reopen <task-id> --reason "<reason>" --token <token>
 
-# 6. Close the run after writing handover.md and updating docs/LESSONS.md
+# 6. Close the run after writing handover.md and updating docs/LESSONS.md (prints the autonomy value)
 d3n-swarm close --token <token>
 ```
 
@@ -161,12 +161,22 @@ d3n-swarm spec status <spec-dir>
 # Dry-run merge conflict and cross-plan overlap checks (read-only)
 d3n-swarm spec worktree verify-merge <spec-dir> --group <group> --into <target-branch>
 
-# Merge sequentially and run integration tests (follows committed groups.<name>.merge)
+# Merge sequentially and run integration tests (committed groups.<name>.merge, else autonomy)
 d3n-swarm spec worktree verify-merge <spec-dir> --group <group> --into <target-branch> --apply
 
 # Remove clean, closed worktrees
 d3n-swarm spec worktree clean <spec-dir> --group <group>
 ```
+
+`verify-merge --apply` takes its merge policy from the `spec.json` committed on the target branch:
+
+1. If that file is missing or does not match the schema, or `groups` has a leftover or misspelled name that no plan uses, the policy is `manual`.
+2. Otherwise `groups.<name>.merge` wins: `"manual"` asks you to type a confirmation in a terminal, `"auto"` merges without asking.
+3. If the group sets no `merge`, [`autonomy`](#hands-off-runs-autonomy) in `.swarm/config.json` decides (default `manual`).
+
+A typo in a plan's own `group` cannot be detected. It makes a separate group with no policy of its own, so `autonomy` decides for it. `--apply` into a protected branch is always refused.
+
+After a group merge, `--apply` runs only `verify.test` from `.swarm/config.json`, or `npm test` when it is not set, never the plans' own `verify.test`. A repository without `npm test` must set `verify.test` in the config to merge groups.
 
 ### 4. Human Controls (Interactive TTY)
 
@@ -193,7 +203,7 @@ flowchart LR
 ```
 
 - **Tier 1 (Intra-Plan Isolation):** Concurrent workers pin `sessionId -> taskId` from `# Task Brief: <id>` (or `SWARM_TASK`). File tools and shell writes are checked against the pinned task's globs. If two or more tasks of the same role run without a pinned `taskId`, hooks fail closed.
-- **Tier 2 (Inter-Plan Worktrees):** `spec worktree` puts parallel `spec.json` groups into separate linked worktrees outside the repo. `verify-merge --apply` reads `groups.<name>.merge` (`"manual"` TTY default, or `"auto"` on non-protected feature branches) from committed `spec.json` and always refuses protected branches (Law #5).
+- **Tier 2 (Inter-Plan Worktrees):** `spec worktree` puts parallel `spec.json` groups into separate linked worktrees outside the repo. `verify-merge --apply` merges them under the [merge policy](#3-parallel-multi-plan-worktrees-spec-worktree) and always refuses protected branches (Law #5).
 
 <details>
 <summary><strong>CLI Reference (<code>d3n-swarm</code> &amp; Installer)</strong></summary>
@@ -209,7 +219,7 @@ flowchart LR
 | `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees |
 | `d3n-swarm spec worktree open <spec-dir> --group <group> [--base <ref>] [--dir <path>]` | Create linked worktrees for a parallel `spec.json` group |
 | `d3n-swarm spec worktree list <spec-dir> [--group <group>]` | List worktrees, branches, run status, and dirty state for a spec |
-| `d3n-swarm spec worktree verify-merge <spec-dir> --group <group> [--into <branch>] [--apply]` | Check merge conflicts and cross-plan overlaps; optionally merge and run tests |
+| `d3n-swarm spec worktree verify-merge <spec-dir> --group <group> [--into <branch>] [--apply]` | Check merge conflicts and cross-plan overlaps; optionally merge (under the [merge policy](#3-parallel-multi-plan-worktrees-spec-worktree)) and run tests |
 | `d3n-swarm spec worktree clean <spec-dir> --group <group>\|--plan <id> [--delete-branches]` | Remove clean, closed worktrees (and optionally delete their branches) |
 | `d3n-swarm start <plan-dir> --as <harness> [--json]` | Create `.swarm/current/run.json` and return a one-time `--token` |
 | `d3n-swarm status [--json]` | Show active run state, `headMoved`, and `planChanged` |
@@ -220,7 +230,7 @@ flowchart LR
 | `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`) |
 | `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
 | `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort) and `scope`: a repeated review lists only the files changed since the last one, unless `--full` is given |
-| `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
+| `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy`. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
 | `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
 
 #### Installer Options (`agent-swarm` / `npx @d3nhatv0lam/agent-swarm`)
@@ -250,6 +260,7 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 {
   "schema": "d3n-swarm/config@1",
   "defaultBranch": "main",
+  "autonomy": "manual",
   "verify": {
     "test": ["npm", "test"],
     "timeoutSec": 900
@@ -283,11 +294,48 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 }
 ```
 
+- `autonomy`: `"manual"` (default) or `"auto"`. See [Hands-off runs](#hands-off-runs-autonomy).
 - `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
 - `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` or `abort`.
 - `models`: your own lists for `light`, `normal`, `heavy` and `reviewer`. Each list you give replaces that list in the bundle's [`models.json`](models.json); `models` in a `plan.json` wins over both. See [Model lists](#model-lists).
 - `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped, and it must be followed by one plain command. Characters such as `|`, `;`, `>` and `$` are refused there even in quotes (`abc rg "a|b"`), because some wrappers pass the text to a shell. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
 - `commands.readOnly`: extra commands for `spec-reviewer`, `quality-reviewer`, `security-agent` or `ui-agent`, matched by whole words. **The hook cannot tell whether a program it does not know writes files:** adding `node` or `npm test` lets that reviewer change the repo. Reviewers can run these commands only inside the repo and outside `.swarm/`.
+
+### Hands-off runs (`autonomy`)
+
+`autonomy` says what the orchestrator does after a successful `close`. `close` reads it each time, so switching back to `"manual"` takes effect at the next `close`.
+
+- **`"manual"`** (default, also when the key is missing): the agent hands over to you. You commit, push and open the PR.
+- **`"auto"`**: the orchestrator does this without asking:
+  1. Commits everything outside `.swarm/` after each plan. This includes edits you make in that checkout while it runs.
+  2. Given a spec directory, runs every `READY` plan. It merges parallel groups with `verify-merge --apply` and then adds their lessons to `docs/LESSONS.md`. Given a plan directory, it runs only that plan, and stops after the commit if the plan is in a parallel group.
+  3. Runs the tests on the last commit.
+  4. Pushes the feature branch and opens a **draft** PR, or updates the branch's open draft PR with a comment. The PR says that the run was hands-off.
+
+It needs a remote named `origin` and a logged-in `gh`. It starts from plans you already have; it does not approve a design for you. Apart from the merge default, the flow is instructions to the agent, not code.
+
+It has been tried live on Claude Code only, with very small plans and a fake `gh`: `manual`, two plans in sequence, a parallel group (its plans ran one after the other), resuming from a prepared state where a group was committed but not merged, and a failing pre-commit hook. Not tried yet: Antigravity and Codex CLI, a branch with a ready PR, a repo without a remote, a group with `"merge": "manual"`, and a session that dies after the last commit.
+
+**What `auto` never does:**
+- Commit or push in a worktree while a run exists there. In a parallel group, one plan can be committed while another still runs in its own worktree. Workers and reviewers never commit or push.
+- Merge a PR, create a release, publish, deploy, or push to a protected branch. `publish.mode` alone controls what the hook does with these; `autonomy` never changes it.
+- Force-push, commit with `--no-verify`, or open a ready PR.
+- Skip a review, `verify`, scope check or retry cap.
+
+**It stops and reports to you** when:
+- a retry cap is reached, a review stays `INCONCLUSIVE`, or a plan amendment needs you;
+- `close` keeps refusing, the commit fails, or the tree is still dirty after it;
+- `verify-merge` refuses (also for a `manual` group), or tests fail after a merge or at the end;
+- the branch already has a PR that is ready for review;
+- the push is rejected, or the hook asks or denies;
+- there is no remote, `gh` is missing or not logged in, or the repository does not support draft PRs;
+- a new session finds a plan that was closed but never committed, or a dirty group worktree with no run. It asks you, because nothing proves that the files are still the reviewed ones.
+
+**Risks before you turn it on:**
+- **Code you have not read leaves your machine.** Reviews do not guarantee that a secret is caught.
+- On a public repository, the pushed branch and the draft PR are public.
+- A whole spec can use much quota before you look. The only limits are the retry caps.
+- **On Antigravity with `--dangerously-skip-permissions`, an agent could turn `auto` on without you seeing the question** (see [below](#changing-the-config-through-an-agent)).
 
 ### Model lists
 
@@ -306,7 +354,7 @@ Ask the agent for the change. When no run is active, the hook checks the new con
 | Harness | What happens |
 | :--- | :--- |
 | Claude Code | You approve or refuse in the prompt. Denied in `bypassPermissions` and `dontAsk` modes. |
-| Antigravity | Same prompt. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode` unseen. |
+| Antigravity | Same prompt. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode`, or set `autonomy` to `"auto"`, unseen. |
 | Codex CLI | Its hooks cannot ask, so the edit is denied and the agent prints the JSON for you to paste. |
 | Generic | No hooks, so nothing is blocked or asked. |
 
@@ -345,8 +393,8 @@ Agents cannot change the config during a run, through a shell command, from a su
 1. **Single Owner per Lane:** Edit only paths matching your active task globs. Mutating dependency installs are blocked during runs.
 2. **Strict Tool & Bundle Scope:** Enforce `readOnly` roles, `commandAllowlist`, and write protection on the bundle and host hook configs.
 3. **Verifiable Proof & Test Integrity:** Report verified outputs and file lines. Never delete, weaken, or skip existing test assertions.
-4. **No Commits During Run & Retry Cap:** Block history-rewriting and work-losing git commands during active runs, and stop when retry caps run out.
-5. **No Auto-Deploy (Human Gate):** Never push to protected branches, merge PRs, publish packages, or deploy without explicit human confirmation.
+4. **No Commits During Run & Retry Cap:** Block history-rewriting and work-losing git commands during active runs, and stop when retry caps run out. After `close`, you commit, unless you approve the agent doing it or [`autonomy`](#hands-off-runs-autonomy) is `"auto"` (orchestrator only).
+5. **No Auto-Deploy (Human Gate):** Never push to protected branches, merge PRs, publish packages, or deploy without explicit human confirmation. `autonomy: "auto"` is not that confirmation.
 
 ---
 

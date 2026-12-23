@@ -60,12 +60,11 @@
             "enum": [
               "manual",
               "auto"
-            ],
-            "default": "manual"
+            ]
           }
         }
       },
-      "description": "Optional per-group merge policy for spec worktree verify-merge --apply (default manual; auto only applies to non-protected feature branches and is read from committed spec.json)."
+      "description": "Optional per-group merge policy for spec worktree verify-merge --apply (when a group sets none, the config's autonomy applies, default manual; auto only applies to non-protected feature branches and is read from committed spec.json)."
     }
   },
   "x-derivedStatus": {

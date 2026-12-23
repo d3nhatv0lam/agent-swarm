@@ -25,7 +25,7 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
   - `> 10` acceptance criteria (`<= 10` ACs preferred; `11–15` warns; `> 15` fails schema), OR
   - `> 2` subsystems, OR
   - `> 1` context window.
-  Add each plan to `spec.json` `plans[]` (`{ "id", "deps", "group" }`). When defining parallel `group`s, ask the user each group's merge policy for `spec.json` `groups.<name>.merge` (`"manual"` default with human TTY confirm, or `"auto"` for non-protected feature branches). Prefer **Deep Modules** (narrow interfaces hiding deep logic) over shallow pass-through wrappers.
+  Add each plan to `spec.json` `plans[]` (`{ "id", "deps", "group" }`). When defining parallel `group`s, ask the user each group's merge policy for `spec.json` `groups.<name>.merge` (`"manual"` with human TTY confirm, or `"auto"` for non-protected feature branches); when the user chooses no policy, leave `groups.<name>.merge` out, so `autonomy` in `.swarm/config.json` decides (default `"manual"`). Prefer **Deep Modules** (narrow interfaces hiding deep logic) over shallow pass-through wrappers.
 - **Single Weight Table:** Present one table (`task | role | weight | one-line reason`) and confirm it in one step. Defaults: tests and contracts `heavy`, core logic `normal`, mechanical/docs `light`.
 - Resolve every required section so zero ambiguities remain:
   1. **Objective** — what changes, why, and the user-visible outcome.

@@ -306,7 +306,7 @@ export async function run(args = [], ctx = {}) {
     // Step 4: return result
     return {
       exitCode: 0,
-      result: envelope({ archived, handover: handoverRel })
+      result: envelope({ archived, handover: handoverRel, autonomy: config?.autonomy ?? "manual" })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

@@ -10,7 +10,8 @@ const PASTE = "print the full new JSON and ask the user to paste it into the fil
 // Every key either loosens a limit or runs a command, so the prompt says what each one controls.
 const CONTROLS = {
   publish: "what agents may push or publish", defaultBranch: "which branch is protected", verify: "runs a command", worktree: "runs a command and copies files",
-  models: "which models build and review", commands: "which commands the hook lets through", retries: "retry limits", testGlobs: "who may edit tests", uiGlobs: "when a ui review is required"
+  models: "which models build and review", commands: "which commands the hook lets through", retries: "retry limits", testGlobs: "who may edit tests", uiGlobs: "when a ui review is required",
+  autonomy: "whether agents commit, merge groups, push the feature branch and open a draft PR without asking"
 };
 
 /** File content after the edits, or null when it cannot be known. */

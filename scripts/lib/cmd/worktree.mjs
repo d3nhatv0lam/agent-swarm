@@ -10,7 +10,7 @@ import { confirmHuman } from "../human.mjs";
 import { checkSpec, loadTestGlobs, specStatus as computeSpecStatus } from "../plancheck.mjs";
 import { runArgv } from "../proc.mjs";
 import { readRun, resolveRun } from "../run.mjs";
-import { loadSchemas, readConfig } from "../schema.mjs";
+import { loadSchemas, readConfig, validate } from "../schema.mjs";
 import {
   addWorktree,
   branchExists,
@@ -216,7 +216,10 @@ export async function list(args = [], ctx = {}) {
     const specId = specObj.id;
     const allWts = listWorktrees(primaryRoot, gitOpts);
     const wtByBranch = new Map(allWts.filter((w) => w.branch).map((w) => [w.branch, w]));
-    const specRelFromPrimary = relativeTo(absSpecDir, primaryRoot);
+    // Ask git, because specDir may be in a linked worktree or behind a symlink, not under primaryRoot.
+    const prefix = git(absSpecDir, ["rev-parse", "--show-prefix"], gitOpts);
+    if (prefix.status !== 0) fail("E_USAGE", { specDir: absSpecDir }, "specDir must be inside a git repository");
+    const specRel = prefix.stdout.trim();
 
     const plans = (Array.isArray(specObj.plans) ? specObj.plans : []).filter(
       (p) => !flags.group || p.group === flags.group
@@ -238,7 +241,7 @@ export async function list(args = [], ctx = {}) {
           runStatus = "corrupt";
         }
       }
-      const handoverRel = toPosix(path.posix.join(specRelFromPrimary ?? "", "plans", p.id, "handover.md"));
+      const handoverRel = toPosix(path.posix.join(specRel, "plans", p.id, "handover.md"));
       const closed = isPlanClosedOnBranch(primaryRoot, expectedBranch, handoverRel, gitOpts);
       const dirty = !isClean(wt.path, { excludeDirs: [wtPaths.swarmDir], ...gitOpts });
 
@@ -322,7 +325,11 @@ export async function verifyMerge(args = [], ctx = {}) {
     // Read mergePolicy strictly from COMMITTED spec.json on targetBranch (anti-spoof)
     const specJsonRel = toPosix(path.posix.join(specRelFromPrimary, "spec.json"));
     const committedSpec = readCommittedJson(primaryRoot, targetBranch, specJsonRel, gitOpts);
-    const rawPolicy = committedSpec?.groups?.[group]?.merge;
+    // Only a readable, valid spec whose groups keys all name a plan group may fall back to autonomy (C-03).
+    const trusted =
+      validate(schemas["spec.schema.json"], committedSpec, { schemas }).ok &&
+      Object.keys(committedSpec.groups ?? {}).every((g) => committedSpec.plans.some((p) => p.group === g));
+    const rawPolicy = trusted ? (committedSpec.groups?.[group]?.merge ?? config?.autonomy) : "manual";
     const mergePolicy = rawPolicy === "auto" ? "auto" : "manual";
 
     // Check every group plan branch exists, its worktree (if still open) is clean & has no active run, and handover is CLOSED
