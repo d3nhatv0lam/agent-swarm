@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - `d3n-brainstorm` run on an existing `design.md` does not repeat the interview. It asks only what changed, challenges an unapproved design again, or hands off an approved one.
 - `d3n-plan-intake` also asks the business questions that matter when there is no `design.md`.
+- `d3n-plan-intake` no longer writes plans from a `design.md` that is still `DRAFT`: it goes back to `d3n-brainstorm`, unless you say that you approve the design. When the status is missing or unknown, it asks you once.
 - The orchestrator opens the changed files before it marks a task done. When a review fails, it reproduces the finding, repeats the check after the fix, and tells you what stays unproven. `test-agent` compares every `TC-xx` sentence with an assertion before it finishes.
 - When `spec-reviewer` audits a plan before start, it lists broken Goal → AC links: a goal without an acceptance criterion, and a criterion that serves no goal.
 - `verify-merge --apply` uses `autonomy` when a group sets no `merge`, so with `"auto"` it merges without asking.

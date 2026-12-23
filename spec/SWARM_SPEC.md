@@ -17,7 +17,7 @@ Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|
 
 ## 2. Run Lifecycle (`d3n-swarm`)
 
-Before a run, `d3n-brainstorm` may write `design.md` and have a subagent with an empty context challenge it ([`CHALLENGE.md`](CHALLENGE.md)); the human approves, and the challenge never blocks. A `spec-reviewer` audit of a plan before start also lists broken Goal → AC links.
+Before a run, `d3n-brainstorm` may write `design.md` and have a subagent with an empty context challenge it ([`CHALLENGE.md`](CHALLENGE.md)); the human approves, and the challenge never blocks. When a `design.md` exists, `d3n-plan-intake` writes plans from it only if its status is `APPROVED`; this is an instruction, and `plan check` does not read `design.md`. A `spec-reviewer` audit of a plan before start also lists broken Goal → AC links.
 
 1. **Validate:** `d3n-swarm plan check <planDir>` (and `d3n-swarm spec check <specDir>` / `spec status <specDir>`). An `ac-untested` warning names acceptance criteria that no `test-agent` task lists; it does not refuse the plan.
 2. **Start:** `d3n-swarm start <planDir> --as <harness> --json` creates `.swarm/current/` (`run.json`, `plan.snapshot.json`, `tasks/`, `reviews/`, `orchestrator/`, `scratch/`) and returns a one-time `--token` (stored hashed in `run.json`).

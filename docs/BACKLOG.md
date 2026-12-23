@@ -60,6 +60,15 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
   - **Status:** done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `02-design-challenge`, in the short variant (one sentence plus common rules, no scenario questions), with the business context and the Goal → AC check. No gain over a one-sentence prompt was measured.
   - **Still open:** the split of the business questions into their own skill (for example `d3n-business-context`), only if people often run that part alone.
 
+- **`d3n-plan-intake` used a design that was still `DRAFT`** *(2026-12-23, found in plan `02-design-challenge`)*
+  - **Status:** done. It writes plans from a `design.md` only when that is `APPROVED`; a `DRAFT` goes back to `d3n-brainstorm`, and a missing or unknown status is asked once.
+  - **Tried live on 2026-12-23** (Claude Code, Sonnet, one run per case): the old prompt wrote a plan from a `DRAFT`; the new one stopped, ran the challenge and asked for approval. A missing status was asked, and an `APPROVED` design, or a `DRAFT` that the user approved in the request, got its plan. A decision marked `to settle again` was asked before the status changed.
+  - **Still open:** it is only an instruction. `plan check` does not read `design.md`, so nothing stops an agent that ignores it.
+
+- **The orchestrator's `On FAIL` step** *(2026-12-23, added in `2026-12-23-plan-quality`)*
+  - **Tried live on 2026-12-23** (Claude Code, Sonnet as `orchestrator`, one run per case, verdicts written by a script): with a true finding it reproduced the bug, reopened the tasks, had it fixed and got a `PASS`. With a false one it ran the code, reopened nothing, and gave the reviewer the evidence. The prompt needed no change.
+  - **Still open:** breaking the change once in a temporary copy (the permissions of the test session blocked it), a finding about text or structure, a false finding that is hard to disprove, the retry cap, the same step in `skills/agent-swarm/SKILL.md`, Antigravity and Codex CLI.
+
 - **Ideas to distill from other skill repos** *(2026-12-22; after `2026-12-22-review-quality` and its evaluation)*
   - **Rules:** Restate in our own words and credit the source; `trailofbits/skills` is CC BY-SA 4.0, the others are MIT. Extend existing skills and roles instead of adding new ones. Add one idea at a time and keep it only if it finds more seeded defects without more false alarms.
   - **System scale → `d3n-nfr-audit`** (addyosmani `performance-checklist`) — *do first*: only for projects with a server, queue or cache. Instances × pool max stays under the database's `max_connections`; pool exhaustion fails fast; hot cache keys have stampede protection; cache keys include tenant and viewer; origin errors are never cached. Queue backlog and retry storms still need a source.
