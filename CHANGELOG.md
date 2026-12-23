@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 - Runs now check that docs match the code: plans add a docs task for user-visible changes, the orchestrator checks docs before `verify`, and `spec-reviewer` fails the review when docs are wrong or missing. On Antigravity, the rule also covers small edits outside a run.
 - `/agent-swarm`, the skill that runs a plan, is now installed for Claude Code, Codex CLI and generic repositories. Before, only Antigravity had it.
@@ -20,7 +22,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - Model lists name families instead of versions (`agy:gemini-*neon`), and the orchestrator picks the first one your Antigravity account offers. Helium is now in every list, Claude through Antigravity in `heavy`, `normal` and `reviewer`, and Neon also in `reviewer`.
-- **Upgrade note:** older versions reject a config that has `models` or `commands`. Add them only after every install that uses the repo is upgraded.
 - **Breaking:** `close` refuses a review that says `PASS` without at least one bullet under `Evidence:` (`E_REVIEW_INVALID`, reason `MISSING_EVIDENCE`).
 - Reviewers finish everything they were asked to check before writing `PASS` or `FAIL`, and write `INCONCLUSIVE` otherwise. `spec-reviewer` labels each finding `missing`, `partial`, `contradicts` or `unrequested`.
 - When a review is `INCONCLUSIVE`, the orchestrator repeats it or asks you, instead of reopening a task that has no defect.
@@ -53,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `spec check` now rejects a spec id longer than 64 characters, as `start` does.
 
 ### Upgrade note
+- Older versions reject a config that has `models` or `commands`. Add them only after every install that uses the repo is upgraded.
 - Restart open agent sessions after upgrading a `--local` install; they may still use the old hook path.
 - Finish or abort active runs before upgrading. `run.json` has new fields that older versions reject, and a review that says `PASS` now needs an `Evidence:` list.
 

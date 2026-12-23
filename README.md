@@ -3,7 +3,7 @@
 Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories.
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -56,7 +56,7 @@ To upgrade later (quick 1-step sync using your saved config):
 ```bash
 npm install -g @d3nhatv0lam/agent-swarm@latest && agent-swarm --update
 # Or pin a specific version:
-npm install -g @d3nhatv0lam/agent-swarm@0.1.1
+npm install -g @d3nhatv0lam/agent-swarm@0.2.0
 ```
 
 ### Option 2: Run Once via `npx` or Let Your AI Agent Install It
