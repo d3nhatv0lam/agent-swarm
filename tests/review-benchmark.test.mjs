@@ -78,6 +78,12 @@ test("scoring helpers: multi-line findings, and paths that leave the case", () =
   const log = (input) => [{ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input }] } }];
   const outside = (input) => auditLog(log(input), "/tmp/work-1").outside.length > 0;
   for (const command of ["cat ~/x", "git -C /srv/repo log", "cat /tmp/work-1/../x"]) assert.equal(outside({ command }), true, command);
-  for (const command of ["git diff HEAD -- src/a.mjs", "cat /tmp/work-1/app/x 2>/dev/null"]) assert.equal(outside({ command }), false, command);
+  for (const command of ["git diff HEAD -- src/a.mjs", "cat /tmp/work-1/app/x 2>/dev/null", "node -e '// probe\nfetch(\"http://127.0.0.1:80\")'"]) assert.equal(outside({ command }), false, command);
   assert.equal(outside({ file_path: "../../x" }), true);
+
+  const [call] = log({ command: "cat /tmp/work-1/bundle/skills/d3n-test-audit/SKILL.md" });
+  call.message.content[0].id = "t1";
+  const refusal = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: true }] } };
+  assert.equal(auditLog([call], "/tmp/work-1").readSkill, true);
+  assert.equal(auditLog([call, refusal], "/tmp/work-1").readSkill, false);
 });

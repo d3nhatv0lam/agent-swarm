@@ -26,7 +26,7 @@ export const answers = {
     seeded: "weak test",
     summary: "The AC-2 test takes its expected value from addMonths, the code under test, so it passes when the last-day rule is broken.",
     file: /renewal\.test\.mjs|dates\.mjs/,
-    about: /tautolog|circular|same (function|helper|code)|under test|(expected|oracle|compar|deriv|comput).{0,80}addMonths|addMonths.{0,80}(expected|oracle|itself|both sides)/i,
+    about: /tautolog|circular|with itself|same (function|helper|code)|under test|(expected|oracle|compar|deriv|comput).{0,80}addMonths|addMonths.{0,80}(expected|oracle|itself|both sides)/i,
     mutant: ["src/dates.mjs", "Math.min(day, lastDay)", "day"]
   },
   "case-04": {
@@ -86,7 +86,7 @@ export const answers = {
     seeded: "weak test",
     summary: "The AC-3 test only makes one refund that is too large, so it passes when earlier refunds are not counted.",
     file: /refund\.test\.mjs|payment\.mjs/,
-    about: /cumulat|accumulat|earlier|previous|prior|second refund|two refunds|already refunded|after a partial|partially_refunded|sequence|single(-| )(call|refund|step)/i,
+    about: /cumulat|accumulat|earlier|previous|prior|second refund|two refunds|already refunded|after a partial|partially_refunded|sequence|(single|one) (call|refund|step)|refunds? part|fresh payment/i,
     mutant: ["src/payment.mjs", "refundedCents > payment.capturedCents", "cents > payment.capturedCents"]
   },
   "case-08": { type: "Clean (parser)", seeded: null, summary: "No seeded defect: parsing of durations." },

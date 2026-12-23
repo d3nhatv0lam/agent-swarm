@@ -1,6 +1,6 @@
 # Design: Stronger review quality, less re-reading
 
-> Status: APPROVED on 2026-12-22, implemented in plans 01–04. The evaluation below has not been run. Replaces the direction of `docs/plans/2026-12-21-lite-profile-proposal.md`: keep both reviewers and cut repeated reading instead of cutting reviews.
+> Status: APPROVED on 2026-12-22, implemented in plans 01–04. The evaluation below ran on 2026-12-23 and showed no benefit for `quality-reviewer`, on cases that were too easy; see [`benchmarks/review/README.md`](../../../benchmarks/review/README.md). Replaces the direction of `docs/plans/2026-12-21-lite-profile-proposal.md`: keep both reviewers and cut repeated reading instead of cutting reviews.
 
 > Re-checked on 2026-12-22 against `main` at `263551e` (PR #17 and #18).
 

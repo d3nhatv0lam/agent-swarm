@@ -18,9 +18,12 @@ export function parseFindings(verdict) {
 /** Tool calls that left the case, and whether the skill was read: both decide if a run counts. */
 export function auditLog(log, work) {
   const calls = log.filter((e) => e.type === "assistant").flatMap((e) => e.message.content).filter((c) => c.type === "tool_use");
-  const paths = (input) => [input.file_path, input.path, ...(input.command?.match(/(?<![\w.:-])[~/][\w.~/-]+/g) ?? [])].filter(Boolean);
+  const paths = (input) => [input.file_path, input.path, ...(input.command?.match(/(?<![\w.:/~-])(?:~\/|\/(?!\/))[\w.~/-]+/g) ?? [])].filter(Boolean);
   const outside = calls.flatMap((c) => paths(c.input)).filter((p) => p !== "/dev/null" && (/^[~/]/.test(p) ? !path.normalize(p).startsWith(work) : p.split("/").includes("..")));
-  return { outside, readSkill: calls.some((c) => c.name === "Read" && c.input.file_path?.includes("d3n-test-audit")) };
+  // Some models read files with `cat`. A refused call does not count.
+  const refused = new Set(log.filter((e) => e.type === "user" && Array.isArray(e.message.content)).flatMap((e) => e.message.content).filter((c) => c.is_error).map((c) => c.tool_use_id));
+  const readSkill = calls.some((c) => !refused.has(c.id) && (c.name === "Read" ? c.input.file_path : c.input.command)?.includes("skills/d3n-test-audit/"));
+  return { outside, readSkill };
 }
 
 export function scoreRun({ caseId, mode, work, verdict, result, log }) {

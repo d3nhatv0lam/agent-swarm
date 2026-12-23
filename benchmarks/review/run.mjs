@@ -12,7 +12,7 @@ import { buildCase, CASE_IDS } from "./build.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 export const MODES = ["with", "without"];
-const PARALLEL = 6; // each review is its own process and repo
+const PARALLEL = 10; // each review is its own process and repo
 const ALLOWED = ["diff", "log", "show", "status", "rev-parse", "ls-files"].flatMap((sub) => [`Bash(git ${sub}:*)`, `Bash(git ${sub})`]);
 
 /** The exported Claude role. "without" drops the one sentence that points to d3n-test-audit, and nothing else. */
