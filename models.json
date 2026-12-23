@@ -3,11 +3,19 @@
   "weights": {
     "heavy": [
       {
-        "model": "agy:gemini-4-neon",
+        "model": "agy:gemini-*neon",
         "effort": "high"
       },
       {
-        "model": "agy:gemini-4-carbon",
+        "model": "agy:gemini-*carbon",
+        "effort": "high"
+      },
+      {
+        "model": "agy:claude-opus-*",
+        "effort": "high"
+      },
+      {
+        "model": "agy:gemini-*helium",
         "effort": "high"
       },
       {
@@ -24,12 +32,20 @@
     ],
     "normal": [
       {
-        "model": "agy:gemini-4-neon",
+        "model": "agy:gemini-*neon",
         "effort": "medium"
       },
       {
-        "model": "agy:gemini-4-hydrogen",
+        "model": "agy:gemini-*hydrogen",
         "effort": "high"
+      },
+      {
+        "model": "agy:claude-sonnet-*",
+        "effort": "medium"
+      },
+      {
+        "model": "agy:gemini-*helium",
+        "effort": "medium"
       },
       {
         "model": "claude:sonnet",
@@ -49,11 +65,15 @@
     ],
     "light": [
       {
-        "model": "agy:gemini-4-hydrogen",
+        "model": "agy:gemini-*hydrogen",
         "effort": "low"
       },
       {
-        "model": "agy:gemini-4-neon",
+        "model": "agy:gemini-*neon",
+        "effort": "low"
+      },
+      {
+        "model": "agy:gemini-*helium",
         "effort": "low"
       },
       {
@@ -83,7 +103,19 @@
       "effort": "high"
     },
     {
-      "model": "agy:gemini-4-carbon",
+      "model": "agy:gemini-*carbon",
+      "effort": "high"
+    },
+    {
+      "model": "agy:claude-opus-*",
+      "effort": "high"
+    },
+    {
+      "model": "agy:gemini-*neon",
+      "effort": "high"
+    },
+    {
+      "model": "agy:gemini-*helium",
       "effort": "high"
     },
     {

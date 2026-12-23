@@ -100,6 +100,25 @@
       },
       "description": "Per-task and per-review-kind escalation caps before E_ATTEMPTS_EXHAUSTED."
     },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "light": {
+          "$ref": "models.schema.json#/$defs/list"
+        },
+        "normal": {
+          "$ref": "models.schema.json#/$defs/list"
+        },
+        "heavy": {
+          "$ref": "models.schema.json#/$defs/list"
+        },
+        "reviewer": {
+          "$ref": "models.schema.json#/$defs/list"
+        }
+      },
+      "description": "Model lists for this repo. Each list replaces the one in models.json; plan.json models win over both."
+    },
     "worktree": {
       "type": "object",
       "additionalProperties": false,

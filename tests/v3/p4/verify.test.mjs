@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { abort as runAbort } from "../../../scripts/lib/cmd/abort.mjs";
 import { contentFp } from "../../../scripts/lib/git.mjs";
-import { loadModels } from "../../../scripts/lib/models.mjs";
+import { loadModels } from "../helpers.mjs";
 import { readRun, resolveRun, writeRun } from "../../../scripts/lib/run.mjs";
 import { isPidAlive } from "../../../scripts/lib/lock.mjs";
 import {

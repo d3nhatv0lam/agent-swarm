@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { FIX_HINTS, RULE_OF } from "../../../scripts/lib/cmd/common.mjs";
 import * as ownerCmd from "../../../scripts/lib/cmd/owner.mjs";
-import { loadModels } from "../../../scripts/lib/models.mjs";
+import { loadModels } from "../helpers.mjs";
 import { readRun, resolveRun } from "../../../scripts/lib/run.mjs";
 import {
   REPO_ROOT,

@@ -15,7 +15,7 @@ import { assertPlanUnchanged, loadActive, snapshotPlan } from "./guards.mjs";
 import { readReviewVerdict } from "../evidence.mjs";
 import { fpOfFiles, hashFiles } from "../git.mjs";
 import { toPosix } from "../glob.mjs";
-import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
+import { agyModels, dispatchFor, loadModels, matchesModel, modelList, pickEntry } from "../models.mjs";
 import { specDirOf } from "../perm.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
 
@@ -118,8 +118,7 @@ export async function start(args = [], ctx = {}) {
 
     // 3. Model allowlist (AC-6)
     const models = loadModels(bundleRoot);
-    const snapPlan = snapshotPlan(snapshot);
-    const list = snapPlan?.models?.reviewer ?? models.reviewer;
+    const list = modelList("reviewer", { plan: snapshotPlan(snapshot), models, paths, bundleRoot, fs: fsImpl });
     const entry = pickEntry(list, model, effort);
     if (entry === null) {
       fail(
@@ -147,14 +146,10 @@ export async function start(args = [], ctx = {}) {
     const warnings = [];
     if (builders.includes(model)) {
       const harnessPrefix = `${run.owner?.harness ?? ""}:`;
-      const hasUnusedSameHarness =
-        Array.isArray(list) &&
-        list.some(
-          (e) =>
-            typeof e?.model === "string" &&
-            e.model.startsWith(harnessPrefix) &&
-            !builderSet.has(e.model)
-        );
+      const unused = list.filter((e) => e.model.startsWith(harnessPrefix) && !builders.some((b) => matchesModel(e, b)));
+      // The list names more models than one agy account may have, so ask agy before refusing.
+      const available = unused.length > 0 && harnessPrefix === "agy:" ? agyModels() : null;
+      const hasUnusedSameHarness = unused.some((e) => !available || available.some((m) => matchesModel(e, m)));
       if (hasUnusedSameHarness) {
         fail(
           "E_MODEL_DIVERSITY",

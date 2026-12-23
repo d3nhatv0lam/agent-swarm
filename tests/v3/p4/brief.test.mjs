@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import * as ownerCmd from "../../../scripts/lib/cmd/owner.mjs";
-import { loadModels } from "../../../scripts/lib/models.mjs";
+import { loadModels } from "../helpers.mjs";
 import { readRun, resolveRun } from "../../../scripts/lib/run.mjs";
 import {
   REPO_ROOT,

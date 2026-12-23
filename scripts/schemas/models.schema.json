@@ -59,8 +59,8 @@
       "properties": {
         "model": {
           "type": "string",
-          "pattern": "^(claude|agy|codex|generic):[A-Za-z0-9._/-]+$",
-          "description": "Prefer harness aliases (claude:opus) over pinned ids."
+          "pattern": "^(claude|agy|codex|generic):(?=.*[A-Za-z0-9])[A-Za-z0-9._/-]*\\*?[A-Za-z0-9._/-]*$",
+          "description": "Prefer harness aliases (claude:opus) over pinned ids. One * stands for a version: agy:gemini-*neon matches gemini-4-neon."
         },
         "effort": {
           "enum": [
@@ -79,11 +79,11 @@
       "weights": {
         "heavy": [
           {
-            "model": "agy:gemini-4-neon",
+            "model": "agy:gemini-*neon",
             "effort": "high"
           },
           {
-            "model": "agy:gemini-4-carbon",
+            "model": "agy:gemini-*carbon",
             "effort": "high"
           },
           {
@@ -93,11 +93,11 @@
         ],
         "normal": [
           {
-            "model": "agy:gemini-4-neon",
+            "model": "agy:gemini-*neon",
             "effort": "medium"
           },
           {
-            "model": "agy:gemini-4-hydrogen",
+            "model": "agy:gemini-*hydrogen",
             "effort": "high"
           },
           {
@@ -107,11 +107,11 @@
         ],
         "light": [
           {
-            "model": "agy:gemini-4-hydrogen",
+            "model": "agy:gemini-*hydrogen",
             "effort": "low"
           },
           {
-            "model": "agy:gemini-4-neon",
+            "model": "agy:gemini-*neon",
             "effort": "low"
           },
           {
@@ -130,7 +130,7 @@
           "effort": "high"
         },
         {
-          "model": "agy:gemini-4-carbon",
+          "model": "agy:gemini-*carbon",
           "effort": "high"
         }
       ],

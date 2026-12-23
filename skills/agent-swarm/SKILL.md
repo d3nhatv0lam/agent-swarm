@@ -19,6 +19,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 1. Start the run: `d3n-swarm start <planDir> --as <harness> --json`. Keep the returned `--token` in memory.
 2. Dispatch tasks in dependency waves:
    - `d3n-swarm task start <id> --model <m> --token <t>`
+   - **Choosing `<m>`:** take the first available entry of the list for the task's weight, or `reviewer` for a review: `models` in `plan.json`, else in `.swarm/config.json`, else in the bundle's `models.json`. `*` in an entry stands for a version; pass the real name. On Antigravity, run `agy models` first to see what this account has, and drop the effort suffix (`-high`) from the name. If it fails, try the entries in order. For a review, prefer an entry that no builder used.
    - `d3n-swarm task brief <id>` (includes `# Task Brief: <id>`, `contractNotes`, and `testFiles`) → pass verbatim as the prompt of a `<role>` subagent (Antigravity `invoke_subagent(TypeName="<role>")`, Claude Code `Agent(subagent_type="<role>")`, Codex the `<role>` agent with `-` written as `_` and `SWARM_TASK=<id>` set) so hooks pin `sessionId -> taskId` for parallel same-role tasks.
    - Finish each task with `d3n-swarm task done <id> --token <t>` (locks `task.files`, unlocks downstream `deps`), or record failures via `d3n-swarm task fail <id> ...`.
 3. Run `d3n-swarm verify --token <t>` once implementation and tests are complete to record fresh green suite evidence.

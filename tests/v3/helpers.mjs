@@ -4,12 +4,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadModels } from "../../scripts/lib/models.mjs";
+import { loadModels as loadBundleModels } from "../../scripts/lib/models.mjs";
 import { readRun, resolveRun } from "../../scripts/lib/run.mjs";
 
 export const REPO_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const SWARM_CLI = path.join(REPO_ROOT, "scripts", "swarm.mjs");
 export const HOOK_CLAUDE = path.join(REPO_ROOT, "scripts", "hook-claude.mjs");
+
+/** Bundle model lists with a real version in place of `*`, so tests can pass an entry's name to --model. */
+export function loadModels(bundleRoot) {
+  return JSON.parse(JSON.stringify(loadBundleModels(bundleRoot)).replaceAll("*", "4-"));
+}
 
 export function toPosix(p) {
   return p.split(path.sep).join("/");
