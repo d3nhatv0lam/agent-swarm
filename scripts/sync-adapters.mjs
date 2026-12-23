@@ -184,7 +184,7 @@ export function renderGenericAgentsBlock(
     "1. **Single Owner per Lane:** Edit only paths inside your task's globs; never modify `.swarm/current/run.json` directly.",
     "2. **Read-Only Reviewers:** `spec-reviewer`, `quality-reviewer`, `security-agent`, and `ui-agent` are read-only on repository code and write only their `.swarm/current/reviews/<kind>.md` file.",
     "3. **Verifiable Proof & Test Integrity:** Report `path/to/file:line`, command, exit code, and proof snippet. Never delete, weaken, or skip existing assertions.",
-    "4. **No Commits During Run & No Auto-Deploy:** Never run `git commit`, `git push`, `gh pr merge`, `gh release create`, package publish, or deploy without explicit human approval."
+    "4. **No Commits During Run & No Auto-Deploy:** Never run `git commit` or `git push` during a run, whatever `autonomy` says. After `close`, commit, push the feature branch or open a draft PR only with explicit human approval, or, as the orchestrator, when `autonomy` is `\"auto\"`. Never run `gh pr merge`, `gh release create`, package publish, deploy, or a protected-branch push without explicit human approval; `autonomy` never covers these."
   ].join("\n");
 }
 

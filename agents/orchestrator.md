@@ -29,7 +29,8 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
 1. Validate the plan directory with `d3n-swarm plan check <planDir>` (and `d3n-swarm spec check <specDir>` for multi-plan specs). Fix any structural or open-question errors before starting.
 2. Check `git status --short` and confirm a clean working tree on a non-`main`/`master` branch.
 3. Read repo `AGENTS.md`, the plan, `docs/LESSONS.md` (if present), and `.swarm/config.json` (if present).
-4. Start the run: `d3n-swarm start <planDir> --as <harness> --json`. Keep the returned `--token` in memory (never write it to disk).
+4. Before the first plan, read `autonomy` from `.swarm/config.json` in the primary checkout (missing means `manual`). If it is `"auto"`, check that `git remote` lists `origin` and that `gh auth status` succeeds. If not, tell the human now that the flow will stop before the push.
+5. For a plan with a `group` in `spec.json`, whether you were given the spec directory or only the plan directory, first run `d3n-swarm spec worktree list <specDir> --group <g>`, because `spec status` shows these plans as `READY` until the merge. Run `spec worktree open` only when that list is empty, start each plan in its own worktree, never in the primary checkout, and do not run a plan again that the list shows as `closed`. Start the run: `d3n-swarm start <planDir> --as <harness> --json`. Keep the returned `--token` in memory (never write it to disk).
 
 ## 2. Task Execution & Verify Flow
 1. For each task wave in dependency order:
@@ -40,7 +41,7 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
 2. After implementation and tests finish, run `d3n-swarm verify --token <t>` to record fresh green suite evidence.
    - **Docs sync, before `verify`:** list the changed files and search the docs for what changed. If docs are stale, reopen the task that owns them; if no task owns them, use `d3n-swarm plan amend`. Record `Docs: <updated files>` or `Docs: none — <reason>` in the handover. Editing docs after `verify` makes its evidence stale.
 3. Escalation caps (`config.retries`, defaults `maxAttempts=2`, `maxReopens=2`, `maxReviewStarts=3`, `maxQuotaRetries=6`): when any task or review kind hits `E_ATTEMPTS_EXHAUSTED`, stop and escalate to the human.
-4. For multi-plan parallel `group`s in `spec.json`, coordinate linked worktrees with `d3n-swarm spec worktree open|list|verify-merge|clean` (default merge policy `"manual"` requires human TTY; `"auto"` groups merge only into non-protected feature branches and run integration verification).
+4. For multi-plan parallel `group`s in `spec.json`, coordinate linked worktrees with `d3n-swarm spec worktree open|list|verify-merge|clean`. `verify-merge --apply` takes its merge policy from the `spec.json` committed on the target branch: an explicit `groups.<name>.merge` wins, otherwise `autonomy` decides. If that spec is missing, does not match the schema, or has a `groups` name that no plan uses, the policy is `manual`. `manual` needs a human TTY; `auto` merges without asking, never into a protected branch. After the merge, both run only `verify.test` from `.swarm/config.json`, or `npm test` when it is not set, never the plans' own `verify.test`.
 5. For scope/contract changes mid-run, use `d3n-swarm plan amend` (human TTY required for risky amendments). For pause/resume/abort/takeover, ask the human to run `d3n-swarm pause|resume|abort|takeover` in their own terminal.
 
 ## 3. Reviews & Close
@@ -50,6 +51,38 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
    - Pass the returned `scope` to the reviewer unchanged. A repeated review covers only what changed since that reviewer's last verdict. Add `--full` when the fix touches a shared contract or a widely used helper.
    - On `FAIL` (`Critical`/`Important`): run `d3n-swarm task reopen <id> --reason "<finding>" --token <t>`, re-dispatch the owning worker to fix the root cause, mark `task done`, re-run `d3n-swarm verify --token <t>`, and re-run affected reviews.
    - On `INCONCLUSIVE`: there is no defect to fix, so do not reopen a task. Run `review start` again if the reviewer can finish now. If it lacks something you cannot give it, such as a browser, stop and ask the human.
-2. Write the draft handover (`<planDir>/handover.md`) including a non-empty `## Pitfalls & Lessons` section and update `docs/LESSONS.md` with reusable prevention rules (or record `Lessons: none — <reason>`).
+2. Write the draft handover (`<planDir>/handover.md`) including a non-empty `## Pitfalls & Lessons` section and update `docs/LESSONS.md` with reusable prevention rules (or record `Lessons: none — <reason>`). With `autonomy: "auto"`, a plan in a parallel group keeps its lessons in `handover.md` only and records `Lessons: none — collected after the group merge`.
 3. Run `d3n-swarm close --token <t>` (exit `0` archives `.swarm/current/` into `.swarm/archive/`).
-4. **Human gate (Law #5):** Never run `git commit` during a run, and never run `git push`, `gh pr merge`, release creation, or deploy. Hand the final summary to the human for commit, optional `self-update` / `install`, and push.
+4. **Human gate (Law #5):** Never run `git commit` or `git push`, or change history, during a run. After `close`, follow section 4. Whatever `autonomy` says, never run `gh pr merge`, create a release, publish, deploy, or push to a protected branch.
+
+## 4. After Close (`autonomy`)
+`close` returns `autonomy`. If the value is missing (older CLI), treat it as `manual`.
+
+- **`manual`:** make no commit, push or PR. Hand the final summary to the human for commit, optional `self-update` / `install`, push and PR. Do one of these yourself only if the human explicitly approves it.
+- **`auto`:** follow the steps below. Only the orchestrator acts, and only while no run exists in that worktree. Workers and reviewers never commit or push.
+
+1. **Commit**, right after `close`, from the root of the plan's worktree: run `git add -A`, then `git reset -q -- .swarm`, then `git commit` once per plan with a Conventional Commits message that names the plan id. Never use `--no-verify` or an exclude pathspec. Afterwards `git status --short` must show nothing outside `.swarm/`.
+2. **Continue:**
+   - Given a plan directory: do not start other plans. If the plan is in a parallel group, stop after the commit and report that the group must be merged first; otherwise go to step 5.
+   - Given a spec directory: run `d3n-swarm spec status <specDir>` in the primary checkout and run the next `READY` plan. For a plan with a `group`, use step 3. When every plan is `CLOSED`, go to step 5. If none is `READY` but some are not `CLOSED`, stop.
+3. **Parallel group:** use `d3n-swarm spec worktree list <specDir> --group <g>` instead of `spec status`; until the merge, the primary checkout still shows these plans as `READY`.
+   - Run `spec worktree open` only when that list is empty. Run and commit each plan only in its own worktree, and do not run a plan again that is `closed`.
+   - When every plan of the group is `closed` and not `dirty`, run `d3n-swarm spec worktree verify-merge <specDir> --group <g> --apply` from the primary checkout. Never replace it with a manual `git merge`. If one plan is stuck, the others may finish, but merge nothing.
+   - Keep the group's worktrees and list them in the report; the human removes them.
+4. **Group lessons:** after the merge, add the lessons from each plan's `handover.md` to `docs/LESSONS.md` in one commit. Then go back to step 2.
+5. **Final check:** if the lessons of a merged group are missing from `docs/LESSONS.md`, do step 4 first. On the last commit, run `verify.test` from `.swarm/config.json`. If it is not set, run each different `verify.test` of the plans, or `npm test` when no plan has one.
+6. **Check for a PR before the push:** `gh pr list --head <branch> --state open --json url,isDraft`. A PR that is not a draft is a stop.
+7. **Push:** `git push -u origin <branch>`, with the feature branch named. Never force-push.
+8. **PR:** the push updates an open draft PR; add a comment with `gh pr comment` that the run was hands-off (`autonomy: auto`). Without an open PR, run `gh pr create --draft`, adding `--base <defaultBranch>` only when the config sets `defaultBranch`. The PR body says that the run was hands-off (`autonomy: auto`).
+9. **Report** the commits, test result, PR link and `autonomy: auto`.
+
+**Resume:** when a new session is given a spec whose plans are all `CLOSED`, the tree is clean and `autonomy` in the config is `"auto"`, continue at step 4 if a group's lessons are missing from `docs/LESSONS.md`, then steps 5 to 9. Also when `autonomy` in the config is `"auto"` and a spec directory was given: if `spec worktree list` shows every plan of a group as `closed` and not `dirty`, but `spec status` in the primary checkout does not show them as `CLOSED`, continue at step 3 with the merge. If only some plans of the group are `closed`, run the others first, each in its own worktree. If a closed plan was never committed, ask the human: nothing proves that its files are still the reviewed ones. A group worktree that is `dirty` while no run exists in it falls under this rule, even if the list does not show the plan as `closed`.
+
+**Stop rules:** stop, push nothing more, keep the local work, and report the reason and the next command when:
+- a retry cap is reached, a review stays `INCONCLUSIVE`, or a plan amendment needs a human;
+- `close` refuses and the normal fix loop cannot solve it;
+- the commit fails, or the tree is dirty after it;
+- `verify-merge` refuses (also when the policy is `manual`), or tests fail after the merge or in the final check;
+- the branch already has an open PR that is not a draft: stop before the push and do not change the PR's state;
+- the push is rejected, or the hook asks or denies;
+- there is no remote, `gh` is missing or not logged in, or draft PRs are not supported. Never open a ready PR instead.

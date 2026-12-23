@@ -33,21 +33,23 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 
 ## Autonomy
 
-- **One `autonomy` switch for hands-off runs** *(2026-12-22, direction agreed; separate spec after `2026-12-22-review-quality`)*
-  - **Config:** `.swarm/config.json` `autonomy: "manual" | "auto"`, default `"manual"`. Only the human can set it, because an agent edit of that file needs the human's approval.
-  - **`auto`:** after `close`, the agent commits, merges plans into the feature branch, runs integration tests, pushes the branch and opens a PR. It stops there.
-  - **Kept separate:** `publish.mode` alone controls protected-branch pushes, PR merges, publishing and deploys. `autonomy: "auto"` never changes it.
-  - **Precedence:** an explicit `groups.<name>.merge` in the committed `spec.json` wins; otherwise `autonomy` sets the default.
-  - **Still stops for the human:** exhausted retry caps, risky plan amendments and merge conflicts. Every review, verify and scope gate still applies.
+- **Left open after `autonomy`** *(2026-12-23, shipped by [`2026-12-23-autonomy`](specs/2026-12-23-autonomy/design.md))*
+  - **Live checks not done:** no session has run the hands-off flow yet. The cases are in the "Live check" section of plan [`02-autonomy-workflow`](specs/2026-12-23-autonomy/plans/02-autonomy-workflow/plan.md).
+  - **No spending limit:** only the retry caps limit the quota that `auto` uses.
+  - **No PR follow-up:** the agent does not watch CI or answer review comments.
+  - **GitHub only:** the PR step needs `gh`; on other hosts the PR is opened by hand.
 
 ## Design Quality
 
 - **Challenge the design before approval** *(2026-12-22, idea from [`NamIvsb02/project-template`](https://github.com/NamIvsb02/project-template) `/challenge`; after `2026-12-22-review-quality`)*
   - **Context:** `d3n-brainstorm` writes `design.md` and asks for approval without trying to disprove it. Reviewers compare code with the plan, so a wrong design can still pass.
   - **Idea:** Before approval, re-read the design as an outsider and report only problems, each with a location and a level (blocking / should fix / suggestion). Ask concrete scenarios: repeated calls, failure midway, a job running twice, a slow external service, 100x data.
+  - **Business context first** *(2026-12-23, user feedback)*: the 6 dimensions in `d3n-brainstorm` are all technical, so nobody records the business constraints that the challenger needs. The planner asks for them before designing and writes a `Business Context` section in `design.md`: goal, real scale, deadline and budget, who operates it, cost of a failure, what is hard to change later. Ask only what can change the design, with a recommended answer. When brainstorm is skipped, `d3n-plan-intake` asks a short version.
+  - **Challenge in both directions:** the scenarios above only find designs that are too simple, so alone they push toward overengineering. Also ask of each component: which requirement does it serve, and which goal breaks without it?
+  - **Tie findings to the business context:** a blocking finding must cite a goal or constraint; otherwise it is a suggestion. If the context is missing, the challenger asks the human instead of guessing. The human decides the trade-offs.
   - **Traceability:** In `[plan-audit]`, list only broken Goal → AC links: goals without an AC, and ACs that serve no goal. Plan `01-ac-coverage` covers AC → test.
   - **Unbiased reviewer** (addyosmani `doubt-driven-development`): give the challenger only the design and its constraints, not the author's conclusions or reasoning. Keep evidence that contradicts the design. Stop after 3 rounds and ask the human.
-  - **Trade-off to check:** Prompt-only and unproven. Try it on 1–2 real designs before keeping it.
+  - **Trade-off to check:** Prompt-only and unproven. Try it on 1–2 real designs before keeping it. Also try a URL shortener for a marketing campaign with two seeded designs, one overengineered and one too simple; the challenger should catch both. Keep the extra interview questions few.
 
 - **Ideas to distill from other skill repos** *(2026-12-22; after `2026-12-22-review-quality` and its evaluation)*
   - **Rules:** Restate in our own words and credit the source; `trailofbits/skills` is CC BY-SA 4.0, the others are MIT. Extend existing skills and roles instead of adding new ones. Add one idea at a time and keep it only if it finds more seeded defects without more false alarms.

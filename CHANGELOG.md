@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `.swarm/config.json` accepts `autonomy`: `"manual"` (default) or `"auto"`. `close` returns the value and prints it.
+- With `"auto"`, the orchestrator commits after each plan, runs the other ready plans of the spec, merges parallel groups, runs the tests, pushes the feature branch and opens a draft PR. **Code you have not read leaves your machine.** It never merges the PR, releases, publishes, deploys or pushes a protected branch. See "Hands-off runs" in the README for when it stops. Not tested in a live session yet.
+- **On Antigravity with `--dangerously-skip-permissions`, an agent can turn `auto` on without the question being shown.**
+
+### Changed
+- `verify-merge --apply` uses `autonomy` when a group sets no `merge`, so with `"auto"` it merges without asking.
+- The merge policy is now `manual` when the committed `spec.json` does not match the schema, or `groups` has a name that no plan uses. A typo in a plan's own `group` cannot be detected.
+- `d3n-plan-intake` leaves `groups.<name>.merge` out when you choose no policy.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

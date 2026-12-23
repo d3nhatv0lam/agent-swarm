@@ -33,7 +33,9 @@
 - Test a hook's `ask` in every approval mode of each harness: Antigravity with `--dangerously-skip-permissions` approved it without showing it, and nothing in the payload said so. — 2026-12-22-repo-config
 - A question that asks for approval must show the whole change or be refused: cutting long values at 200 characters hid `publish.mode: "allow"`. — 2026-12-22-repo-config
 - When a guard skips a prefix to find the real command, test it with a quoted script, no command at all, stdin and `cd` after the prefix. An independent review found all four open after a green suite. — 2026-12-22-repo-config
+- When testing instruction text, also assert the sentences that lead from one step to the next ("when every plan is closed, go to step 5"), and delete each clause once to see a test go red. Tests of the steps alone stayed green without them. — 2026-12-23-autonomy
 ## [Plan]
+- When a prompt describes a flow that can be resumed, walk through it as a new session that starts at the top, once for each point where the old session can die. A rule placed in a later section is not read in time, and a state that no paragraph names has no next step. — 2026-12-23-autonomy
 - When a setting becomes the default for a missing value, "missing" must mean valid and absent. A malformed or misspelled "no" must never fall through to the looser default: validate the whole file first, and test wrong types, misspelled keys and unknown names. — 2026-12-23-autonomy
 - A fixed list of what an account offers goes stale when the user switches accounts, not only when versions change. Store the preference, and look up availability when it is used. — 2026-12-22-repo-config
 - A review of only the changed files is safe only if the previous review read everything: require reviewers to finish their scope before PASS or FAIL, and check that the stored file list matches the recorded fingerprint. — 2026-12-22-review-quality
