@@ -1,6 +1,6 @@
 # Design benchmark
 
-Asks whether a longer set of challenge questions finds more seeded design problems than the one-sentence prompt in [`baseline.md`](baseline.md). Cases 01-04 are the pilot of [`2026-12-23-plan-quality`](../../docs/specs/2026-12-23-plan-quality/): 3 with one seeded problem and 1 clean. Cases 05-08 are real defects of this repo, and cases 09-10 have the same two kinds of defect in other domains. [`candidate.md`](candidate.md) is a longer prompt that was tried and **not** shipped.
+Asks whether a longer set of challenge questions finds more seeded design problems than the one-sentence prompt in [`baseline.md`](baseline.md). Cases 01-04 are the pilot of [`2026-12-23-plan-quality`](../../docs/specs/2026-12-23-plan-quality/): 3 with one seeded problem and 1 clean. Cases 05-08 are real defects of this repo, and cases 09-10 have the same two kinds of defect in other domains. [`candidate.md`](candidate.md) is a longer prompt and [`table.md`](table.md) a table to fill; both were tried and **not** shipped.
 
 **A human starts it or sets a cost limit, because it spends quota. Never run it in CI.** One run per case is a signal, not proof.
 
@@ -104,7 +104,7 @@ Design reviews only, Opus 5.6, effort `high`, read by hand:
 | `case-10`, unreadable hazard code | 1/1 | 1/1 |
 | `case-04`, clean | not run here | no `Critical`, 2 `Important` |
 
-12 reviews, $3.64; $9.46 for the whole day. `case-08` has one run because it shares its `design.md` with `case-07`; both candidate reviews of `case-07` reported its defect too. The scorer says `minor only` for one of them, about another gap.
+12 reviews, $3.64; $9.46 with the 16 reviews above. `case-08` has one run because it shares its `design.md` with `case-07`; both candidate reviews of `case-07` reported its defect too. The scorer says `minor only` for one of them, about another gap.
 
 **Decision:** the keep rule fails with 2 of 4, so `spec/CHALLENGE.md` stays as it is.
 
@@ -112,3 +112,27 @@ Design reviews only, Opus 5.6, effort `high`, read by hand:
 - It misses the same two defects each time, although one of its questions asks for exactly that state. It reports other stops of the same flow instead.
 - It raises more blocking findings: 10-13 per real case, against 5-10 for the baseline. Nobody checked how many are right.
 - Invented cases were solved by the shortest prompt again, also when a blind author wrote them. Only real documents told the prompts apart.
+
+## Step and value tables, 2026-12-23
+
+`table.md` asks an agent to fill two tables from the documents: one row per step (what is saved, what the next session does) and one row per value that decides something (missing, misspelled, wrong type). `GAP` marks a cell without a rule. The rules below were set before each round. Opus 5.6, effort `high`, read by hand. The runs used a one-off script on top of this runner's sandbox; `run.mjs` has no mode for it.
+
+**Round 1, fill the tables.** Rule: at least 3 of the 4 real defects marked `GAP` in both runs. **Round 2, use the tables.** A fresh reader got the documents, the filled table and the shipped prompt. Rule: at least 3 of 4 as `Critical` or `Important` in both runs, and no `Critical` on the clean case.
+
+| Case | `GAP` in the table | Reported with the table |
+|---|---|---|
+| `case-05`, misspelled `"manual"` | 2/2 | 1/2 |
+| `case-06`, no way on before the group merge | 0/2 | 0/2 |
+| `case-07`, decisions to settle again are lost | 2/2 | 0/2 |
+| `case-08`, approved table is lost | 2/2 | 2/2 |
+| `case-04`, clean | 34 of 48 rows | no finding |
+
+`case-07` and `case-08` have the same documents, so they share their runs. 24 runs, $9.89.
+
+**Decision:** round 1 passes and round 2 fails, so the table is not built.
+
+- The defects are in the table, but among 48-86 rows with a `GAP` per real case. A check that refuses gaps would make every design answer them all, the clean one too.
+- With only `design.md` the tables showed the same 3 defects in both runs. The reader then reported `case-05` once and the others never.
+- For `case-06` every table says that the next session merges the group, as the contract seems to say. The defect is that nothing leads a new session to that paragraph.
+- The table also showed the defects of `case-09` and `case-10`, one run each, which the baseline finds too.
+- Not measured: whether an author who fills the table fixes the design while doing so, and how many of the gaps are real.
