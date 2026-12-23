@@ -1,0 +1,88 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-autonomy-config",
+  "title": "Add the autonomy setting to the config and CLI",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN .swarm/config.json sets autonomy to manual or auto, THE SYSTEM SHALL accept the config, and IF it holds any other value, THEN THE SYSTEM SHALL treat the config as invalid."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN the main session proposes an edit that changes autonomy, THE hook SHALL ask with the old value, the new value and what the setting controls."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN close succeeds, THE SYSTEM SHALL return autonomy in JSON and print it in plain text, using manual when the config is missing or invalid."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHERE the committed spec sets no merge policy for a group, verify-merge SHALL use the config's autonomy as the policy."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHERE the committed spec sets a merge policy, or cannot be read from the target branch, verify-merge SHALL ignore autonomy as C-03 states."
+    },
+    {
+      "id": "AC-6",
+      "ears": "WHILE a run exists and autonomy is auto, THE hook SHALL still deny git commit and git push."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHEN autonomy is auto, verify-merge SHALL still refuse protected branches, conflicts and cross-plan overlaps."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "cli",
+      "role": "code-agent",
+      "globs": [
+        "scripts/schemas/config.schema.json",
+        "scripts/schemas/spec.schema.json",
+        "scripts/lib/config-edit.mjs",
+        "scripts/lib/cmd/close.mjs",
+        "scripts/lib/cmd/worktree.mjs",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "normal",
+      "weightReason": "Small changes, one of them to a human gate.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7"
+      ]
+    },
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy.test.mjs",
+        "tests/v3/spec-worktree.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Covers a loosened human gate.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

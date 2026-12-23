@@ -58,6 +58,17 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
   - **Compare task pairs → `[plan-audit]`** (superpowers `preflight`): for each pair of tasks sharing a file or interface, compare what one produces with what the other consumes.
   - **Observability → `d3n-brainstorm`** (spec-kit `clarify`): ask which logs, metrics or traces will show that the feature is failing. The 6 dimensions do not cover this.
 
+- **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
+  - **Problem:** the file only grows. `close` checks that it changed, and nothing merges or removes entries. The role prompts tell only the orchestrator, `d3n-brainstorm` and `d3n-plan-intake` to read it; workers get a lesson only when a plan carries it. `autonomy: "auto"` will add lessons faster, and the human sees them later.
+  - **Idea:** past a threshold (for example 40 entries; there are 43 today), the agent proposes what to do with each lesson, and the human approves it in a PR:
+    - a mechanical mistake becomes a test, lint rule or CLI check, and the lesson is removed (see "Lessons become checks" above);
+    - a repeated lesson for one role becomes a line in that role's prompt or an existing skill;
+    - duplicates and outdated lessons are merged or removed;
+    - judgement calls that still hold stay.
+  - **In other repos:** agents cannot edit the installed bundle, so lessons go to that repo's tests, `AGENTS.md` or its own skills.
+  - **Not automatic:** a wrong lesson turned into a skill would reach every subagent without review, and more skills cost context.
+  - **To check:** where the threshold is shown (`close` output or prompt only), and whether distilled lessons really stop the mistake from coming back.
+
 ## Review Timing
 
 - **Check each task before it is closed, keep the full review at the end** *(2026-12-22, direction agreed; not scheduled)*
