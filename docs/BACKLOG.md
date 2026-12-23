@@ -45,7 +45,7 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 - **Order of the next work** *(2026-12-23, agreed with the user)*
   1. Live checks of `autonomy`, then merge its PR.
   2. Benchmark level 1 (below), so later prompt changes have a baseline.
-  3. One new spec for plan quality, with benchmark level 2: "Challenge the design before approval" first, then "Distill `docs/LESSONS.md`". **Done** in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md); the first distilling of this repo's lessons is still to do.
+  3. One new spec for plan quality, with benchmark level 2: "Challenge the design before approval" first, then "Distill `docs/LESSONS.md`". **Done** in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md); the first distilling took `docs/LESSONS.md` from 53 lessons to 28.
   - **Reason:** in plan `01-autonomy-config`, the contract itself let a misspelled `"manual"` count as "not set". The spec review passed it, and only the quality review found it. This is one case, not proof.
 
 - **Benchmark for prompt changes** *(2026-12-23, agreed with the user)*
@@ -71,7 +71,8 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 
 - **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
   - **Status:** the reminder (`close`, from 40 lessons) and the procedure ([`spec/DISTILL.md`](../spec/DISTILL.md)) are done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `04-lessons-distill`.
-  - **Still open:** the first distilling of this repo's lessons. Whether distilled lessons stop a mistake from coming back is untested.
+  - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated, 10 were merged.
+  - **Still open:** whether distilled lessons stop a mistake from coming back is untested.
 
 ## Review Timing
 

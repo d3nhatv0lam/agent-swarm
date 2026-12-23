@@ -5,12 +5,12 @@ Approved by the user on 2026-12-23. Numbers are positions in `docs/LESSONS.md` b
 | # | lesson | action | target | reason | status |
 |---|---|---|---|---|---|
 | 1 | Wall-clock p95 tests flake when the machine is loaded: compare against base with an … | `keep` | - | still holds | done |
-| 2 | A worker's "done" is a claim: a hook may have denied the edit. Open the changed file … | `prompt` | agents/orchestrator.md, skills/agent-swarm/SKILL.md | repeats for the orchestrator |  |
+| 2 | A worker's "done" is a claim: a hook may have denied the edit. Open the changed file … | `prompt` | agents/orchestrator.md, skills/agent-swarm/SKILL.md | repeats for the orchestrator | done |
 | 3 | Test hook changes in a live session on each harness, with the user's other plugins on: … | `keep` | - | still holds | done |
 | 4 | Test a new build next to a global install without touching it: overlay the plugin … | `merge` | lesson 15 | same subject | done |
 | 5 | Briefs for cheap builders must quote the real signatures of the helpers to reuse; … | `remove` | - | covered by code-agent rule 1 and Contracts in d3n-plan-intake | done |
 | 6 | Headless CLI workers auto-deny permission prompts and `mcp` tools and may abort the run: … | `keep` | - | still holds | done |
-| 7 | Reviewers whose allowlist blocks `node` return bypass findings as reasoned-only; the … | `prompt` | agents/orchestrator.md, skills/agent-swarm/SKILL.md | repeats for the orchestrator |  |
+| 7 | Reviewers whose allowlist blocks `node` return bypass findings as reasoned-only; the … | `prompt` | agents/orchestrator.md, skills/agent-swarm/SKILL.md | repeats for the orchestrator | done |
 | 8 | Never chain `cd <dir> && …` in agent shell commands; a failed `cd` runs the rest in the … | `keep` | - | still holds | done |
 | 9 | Widening a frozen name list (e.g. `LOOSE_SKILL_NAMES`) also widens every consumer's … | `merge` | lesson 48 | same subject | done |
 | 10 | Long runs can lose a session to quota mid-phase: update `.swarm/CHECKPOINT.md` at every … | `remove` | - | CHECKPOINT.md is not used by any code or prompt; v3 keeps the state in run.json | done |
@@ -19,7 +19,7 @@ Approved by the user on 2026-12-23. Numbers are positions in `docs/LESSONS.md` b
 | 13 | When an installed file moves, list everything that points at it before deleting the old … | `keep` | - | still holds | done |
 | 14 | When the CLI returns a new field that a prompt tells agents to use, print it in the … | `keep` | - | still holds | done |
 | 15 | To test a branch build of a CLI in a live session, bind it over the installed one for … | `keep` | - | still holds | done |
-| 16 | A review finding and a worker's "the test goes red" are claims. Before you pass them on, … | `prompt` | agents/orchestrator.md, skills/agent-swarm/SKILL.md | repeats for the orchestrator |  |
+| 16 | A review finding and a worker's "the test goes red" are claims. Before you pass them on, … | `prompt` | agents/orchestrator.md, skills/agent-swarm/SKILL.md | repeats for the orchestrator | done |
 | 17 | Before building a benchmark for a prompt, pilot it with a one-sentence prompt on a few … | `keep` | - | still holds | done |
 | 18 | When a prompt benchmark hides its answers, run the reviewer in a sandbox without the home … | `keep` | - | still holds | done |
 | 19 | Before building a benchmark that compares two prompts, run a few cases with the weaker … | `merge` | lesson 17 | same subject | done |
@@ -34,7 +34,7 @@ Approved by the user on 2026-12-23. Numbers are positions in `docs/LESSONS.md` b
 | 28 | Policy deny tests should assert the verdict plus a set of acceptable reasons; an earlier … | `keep` | - | still holds | done |
 | 29 | Source-scan invariants must use word-bounded regexes (`/\.swarm\b/`), not … | `keep` | - | still holds | done |
 | 30 | Installer tests running inside an ACTIVE swarm repo must copy `BUNDLE_ITEMS` into a temp … | `remove` | - | verify runs the installer tests while a run is active, so a violation shows at once | done |
-| 31 | Check every TC-xx sentence literally against test assertions (e.g., done `code-agent` vs … | `prompt` | agents/test-agent.md | work of one role; the INV-05 part belonged to an old spec |  |
+| 31 | Check every TC-xx sentence literally against test assertions (e.g., done `code-agent` vs … | `prompt` | agents/test-agent.md | work of one role; the INV-05 part belonged to an old spec | done |
 | 32 | Get an independent review of direct edits too, before asking for a merge: in PR #18 it … | `keep` | - | still holds | done |
 | 33 | To get a real review FAIL in a live test, finish the tasks by script with code that … | `keep` | - | still holds | done |
 | 34 | When the order of writes is a safety rule, test it by making one write fail and checking … | `keep` | - | still holds | done |
