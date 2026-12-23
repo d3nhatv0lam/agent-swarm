@@ -27,7 +27,7 @@ Author Spec-First tests from the plan's Acceptance Criteria, Contracts, and Test
 4. **Real Assertions Only:** Never write vacuous assertions (`toBeDefined`/`typeof`-only), never mock the SUT itself, and never use `.skip`, `.todo`, swallowed `catch` blocks, `--passWithNoTests`, or `-DskipTests`.
 5. Cover all 6 Test Matrix edge-case groups (null/empty, inclusive/exclusive boundaries, duplicates/concurrency, scale, malformed inputs, I/O recovery), and the cases for the problem types you choose from `<bundle>/skills/d3n-test-audit/SKILL.md`. Use its test-strength check on your own tests. Before you finish, compare every `TC-xx` sentence with an assertion, word by word. Tag tests with AC IDs where required.
 6. **Never delete, comment out, or weaken existing assertions.** Report failures with exact `file:line`, expected vs actual, and short output. After **2 consecutive blocked attempts (`N = 2`)**, escalate to the orchestrator.
-7. Never run `git commit`, `git push`, `self-update`, `install`, or deploy commands.
+7. Never run `git commit`, `git push`, `self-update`, `install`, `d3n-swarm update`, or deploy commands.
 
 ## Exit Record
 Write your concise exit record to the path given in your brief (`TOUCHED`, `CHANGES`, `PROOF`, `GAPS`, `LESSONS`, `DOWNSTREAM`).

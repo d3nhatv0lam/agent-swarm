@@ -48,29 +48,25 @@ See [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md) for wire formats, role bind
 - Node.js `>= 22`
 - Git (in a repository with at least one commit)
 
-### Option 1: Install Globally via npm (Recommended — Linux, macOS, Windows)
-
-Installing globally lets npm register both `agent-swarm` (setup wizard) and `d3n-swarm` (orchestrator CLI) on `PATH` automatically across all platforms:
+### Install
 
 ```bash
-npm install -g @d3nhatv0lam/agent-swarm
-agent-swarm
+npx @d3nhatv0lam/agent-swarm
 ```
 
-To pin a version, install `@d3nhatv0lam/agent-swarm@0.4.0` instead. See [Updating](#updating) for later versions.
+The setup wizard finds your agents, asks whether to install for one project or for all of them, and offers to put the `d3n-swarm` command on `PATH`. Accept that offer if you do not have the command yet. Later, [`d3n-swarm update`](#updating) is all you need.
 
-### Option 2: Run Once via `npx` or Let Your AI Agent Install It
+Without questions:
 
 ```bash
-# Interactive setup wizard (auto-detects harnesses and offers a d3n-swarm CLI shim if not on PATH)
-npx @d3nhatv0lam/agent-swarm
-
-# Non-interactive local install with a CLI shim
+# For one project
 npx @d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/bin -y
 
-# Global install (agy, claude, codex); Antigravity supports only this one
+# For all projects (agy, claude, codex); Antigravity supports only this one
 npx @d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
 ```
+
+To pin a version, use `npx @d3nhatv0lam/agent-swarm@0.4.0`. `npm install -g @d3nhatv0lam/agent-swarm` followed by `agent-swarm` also works, but it needs npm's global `bin` folder on `PATH` and can leave you with two copies of `d3n-swarm`.
 
 > **Installing directly from GitHub (pre-publish / bleeding edge):** Pass `--allow-git=all` on newer npm versions (`npm install -g --allow-git=all github:d3nhatv0lam/agent-swarm` or `npx --allow-git=all github:d3nhatv0lam/agent-swarm`), or clone locally and run `npm install && npm install -g .`.
 

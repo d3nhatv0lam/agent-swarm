@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- The README recommends `npx @d3nhatv0lam/agent-swarm` to install and `d3n-swarm update` to update. `npm install -g` still works.
+- `spec/TOOL_POLICY.md` and the agent prompts name `d3n-swarm update` next to the other installers.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
