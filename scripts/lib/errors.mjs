@@ -16,6 +16,7 @@ function getRuleMap() {
     E_NO_REPO: null,
     E_MODELS_INVALID: null,
     E_SHIM_FOREIGN: null,
+    E_UPDATE_FAILED: null,
     E_INTERNAL: null,
     E_TAKEOVER_REQUIRED: "R-025"
   };

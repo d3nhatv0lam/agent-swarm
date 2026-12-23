@@ -49,6 +49,7 @@ function formatCliHelp() {
     "    [--effort <lvl>] [--full] --token <t>                 (a repeat covers only what changed, unless --full)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
+    "  update                                                  Update the CLI, hooks and skills to the latest npm version",
     "",
     "Global options:",
     "  --json                                                  Emit machine-readable JSON output",
@@ -73,6 +74,11 @@ async function runTask(rest, ctx) {
   }
   const mod = await import("./lib/cmd/task.mjs");
   return mod[sub](rest.slice(1), ctx);
+}
+
+async function runUpdate(rest, ctx) {
+  const mod = await import("./lib/cmd/update.mjs");
+  return mod.run(rest, ctx);
 }
 
 async function runVerify(rest, ctx) {
@@ -146,7 +152,8 @@ const COMMANDS = {
   review: runReview,
   plan: runPlan,
   spec: runSpec,
-  verify: runVerify
+  verify: runVerify,
+  update: runUpdate
 };
 
 function warningLines(warnings) {
@@ -293,6 +300,16 @@ async function formatHumanSuccess(subcmd, rest, result) {
       if (result.log !== undefined) lines.push(`log: ${result.log}`);
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
+    case "update": {
+      const lines = [
+        result.updated ? `updated: ${result.from} -> ${result.to}` : `up to date: ${result.to}`,
+        `target: ${result.target} (${result.dest})`,
+        `harnesses: ${result.harnesses.join(", ")}`
+      ];
+      if (result.warnings.length > 0) lines.push(...warningLines(result.warnings));
+      if (result.updated) lines.push("Restart open agent sessions, so they load the new hooks and skills.");
+      return `${lines.join("\n")}\n`;
+    }
     default:
       return `${JSON.stringify(result)}\n`;
   }
@@ -420,8 +437,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify|update`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify|update"
     );
     const res = envelope(err);
     if (wantsJson) {

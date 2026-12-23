@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { SwarmError } from "./lib/errors.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 import { repointShim, writeShim } from "./lib/shim.mjs";
-import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
+import { PACKAGE_NAME, checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
 import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill, RETIRED_SKILLS } from "./sync-adapters.mjs";
 
@@ -615,7 +615,7 @@ export async function runInteractiveWizard(
       isTTY: Boolean(stdin?.isTTY && stdout?.isTTY)
     });
     if (update) {
-      clack.log.info(formatUpdateNotice(update), io);
+      clack.log.info(formatUpdateNotice({ ...update, command: `npx ${PACKAGE_NAME}@latest` }), io);
     }
   }
 

@@ -51,7 +51,13 @@ describe("AC-1 / TC-01: hook-rules.mjs line budget, safety, groups, moved, write
       ["state", "rm -rf .swarm", ["rm", "-rf", ".swarm"]],
       ["bundle", "rm /opt/bundle/scripts/swarm.mjs", ["rm", "/opt/bundle/scripts/swarm.mjs"]],
       ["hookConfig", "rm .claude/settings.json", ["rm", ".claude/settings.json"]],
-      ["installer", "node scripts/install.mjs", ["node", "scripts/install.mjs"]]
+      ["publish", "npm stage publish", ["npm", "stage", "publish"]],
+      ["publish", "npm stage approve abc", ["npm", "stage", "approve", "abc"]],
+      ["installer", "node scripts/install.mjs", ["node", "scripts/install.mjs"]],
+      ["installer", "d3n-swarm update", ["d3n-swarm", "update"]],
+      ["installer", "d3n-swarm --json update", ["d3n-swarm", "--json", "update"]],
+      ["installer", "node /b/scripts/swarm.mjs update", ["node", "/b/scripts/swarm.mjs", "update"]],
+      ["installer", "node 'C:\\b\\scripts\\swarm.mjs' update", ["node", "C:\\b\\scripts\\swarm.mjs", "update"]]
     ];
 
     for (const [group, command, expectedArgv] of cases) {
@@ -59,6 +65,10 @@ describe("AC-1 / TC-01: hook-rules.mjs line budget, safety, groups, moved, write
       const hit = hits.find((h) => h.group === group);
       assert.ok(hit, `expected group "${group}" for ${JSON.stringify(command)}, got ${JSON.stringify(hits)}`);
       assert.deepEqual(hit.argv, expectedArgv, `argv mismatch for group "${group}" on ${JSON.stringify(command)}`);
+    }
+
+    for (const command of ["npm stage list", "d3n-swarm status", "d3n-swarm task done update", "d3n-swarm update --help"]) {
+      assert.deepEqual(inspect(command, opts).hits, [], command);
     }
 
     const launched = inspect("sudo FOO=1 git push origin main", opts);

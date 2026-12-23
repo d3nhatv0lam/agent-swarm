@@ -42,6 +42,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - a group with `"merge": "manual"`: stops before the merge, no push;
     - killed after both group commits, before the merge: a new session merges and finishes, no plan runs twice;
     - killed after the last commit: a new session runs the final check, pushes and opens the PR.
+  - **Unused group name:** a name in `groups` that no plan uses turns the whole spec `manual`, and neither `spec check` nor the refusal of `verify-merge` says why.
   - **Duplicate plan id:** a committed spec that lists one plan id twice, in groups `g` and `G`, can follow `autonomy` although `G` says `manual`. `spec check`, `start` and `spec worktree open` refuse such a spec, so it must appear after the plans ran. Possible fix: `validateSpecObject` instead of `validate`.
   - **Forks:** not checked which repository `gh pr create` picks when `origin` is a fork.
   - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
@@ -108,9 +109,6 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 ## Publish Gate
 
-- **Recognize `npm stage publish`** *(2026-12-22)*
-  - The hook does not treat it as a publish command (`PUBLISH` in `scripts/lib/hook-rules.mjs`). Low risk, because a staged package still needs 2FA approval on npm.
-
 - **Antigravity approves a protected push unseen with `--dangerously-skip-permissions`** *(2026-12-23)*
   - The publish gate and config edits both use `force_ask`, which that flag approves without showing it. The hook payload does not reveal the flag. Accepted for config edits (plan `2026-12-22-repo-config`, D1); not decided for pushes.
 
@@ -124,21 +122,14 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 ## Installer
 
-- **`d3n-swarm update`** *(2026-12-23, agreed with the user; not scheduled)*
-  - **Problem:** updating needs a second command, `agent-swarm --update`, that people do not remember. The README's `npm install -g … && agent-swarm --update` also fails when npm's global `bin` folder is not on `PATH`, as happened to a user who had installed with `npx` and a shim. The npm package was then 0.3.0, while the hooks and skills stayed at 0.2.0.
-  - **Idea:** `d3n-swarm update` gets the latest version from npm and re-applies the saved installation, as `npx @d3nhatv0lam/agent-swarm@latest --update` does today. It prints the old and new version, and reminds you to restart open agent sessions. `agent-swarm` stays, so nothing breaks.
-  - **To settle:**
-    - The installed bundle is the old version, so it must download the new one; running its own `install.mjs --update` would only copy the old files again.
-    - Refuse while a run is active. `self-update.mjs` has such a check; `install.mjs` has none, and only the hook stops an agent there. For a global install, runs in other repos are not visible.
-    - The hook rule for installers (`scripts/lib/hook-rules.mjs`) matches `agent-swarm` and the script names, so it must also match `d3n-swarm update`. An agent must not update the guard that checks it.
-    - The command replaces the files it runs from; check this on Windows.
-    - When both a global and a local install exist, say which one is updated.
-  - **Do now, without the command:** make `npx @d3nhatv0lam/agent-swarm@latest --update` the first update instruction in the README.
+- **Left open after `d3n-swarm update`** *(2026-12-23)*
+  - Not run on Windows, where it starts `npm.cmd` and `npx.cmd` through a shell and replaces the bundle it runs from.
+  - Copies installed globally with pnpm, yarn or bun are not updated; the command only warns.
 
 - **Leftovers from the PR #18 review** *(2026-12-22, low severity)*
   - `self-update --target local` still writes to `<repo>/.agents/plugins/agent-swarm`, which `start` refuses.
   - `--dest` inside the same git repo but outside `--project` installs, then `start` refuses it.
-  - Updating the main checkout does not notice an active run in a linked worktree that uses the same bundle.
+  - `agent-swarm --update` does not notice an active run. `d3n-swarm update` does, also in a linked worktree.
   - Consider writing Claude hooks to `.claude/settings.local.json`, so a team never commits a path from one machine.
   - `cd ~ && rm -rf .agent-swarm/...` is not recognized as a bundle write.
 

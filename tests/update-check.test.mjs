@@ -28,7 +28,7 @@ test("compareSemver and isUpdateAvailable compare versions accurately", () => {
   assert.equal(isUpdateAvailable("0.3.0", "0.2.0"), false);
   assert.match(
     formatUpdateNotice({ current: "0.1.0", latest: "0.2.0" }),
-    /Update available: 0\.1\.0 → 0\.2\.0[\s\S]*npm i -g @d3nhatv0lam\/agent-swarm@latest && agent-swarm --update/
+    /Update available: 0\.1\.0 → 0\.2\.0[\s\S]*Run: d3n-swarm update$/
   );
 });
 

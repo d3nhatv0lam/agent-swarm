@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -139,4 +139,20 @@ export async function runArgv(
       });
     });
   });
+}
+
+/** Runs `npm` or `npx` in the home folder, so a repository's .npmrc cannot choose the registry. */
+export function runNpm(tool, args, { env, capture = false }) {
+  const out = capture ? "pipe" : 2; // stdout stays free for the command's own result
+  const opts = {
+    cwd: os.homedir(),
+    env: { ...env, NoDefaultCurrentDirectoryInExePath: "1" },
+    encoding: "utf8",
+    stdio: ["ignore", out, out],
+    windowsHide: true
+  };
+  if (process.platform !== "win32") return spawnSync(tool, args, opts);
+  // Node starts .cmd files only through a shell
+  const quoted = args.map((a) => (/^[\w@./:\\-]+$/.test(a) ? a : `"${a}"`));
+  return spawnSync([`${tool}.cmd`, ...quoted].join(" "), { ...opts, shell: true });
 }
