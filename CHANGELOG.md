@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `review start` no longer refuses forever on Antigravity when the only other reviewer models in the list are not in your account.
 - Workers can create their own task folder with `mkdir`.
 - An agent can no longer change the `.swarm/config.json` of another checkout or worktree. Before, a session in a linked worktree could change the main one, which it reads when it has none.
-- `rtk cd <dir>` and `sudo cd <dir>` no longer make the hook judge the next commands by the wrong folder. Reviewers must use plain `cd`.
+- `rtk cd <dir>` and `sudo cd <dir>` no longer make the hook judge the next commands by the wrong folder. Reviewers must use plain `cd`. After a reviewer's command has left the repo (`cd /tmp; cd <repo>; git diff`), `git` is denied for the rest of that command, because the `cd` back may fail.
 - Without `--json`, `task start` and `review start` now print `dispatch`, and warnings are shown in full. Before, only their number was printed.
 - Claude Code: agent prompts use Claude's tool names, such as `Read` instead of `read_file`.
 - `docs-agent` is no longer told to run a command, which it cannot do, and `d3n-nfr-audit` and `d3n-ui-audit` name report paths that reviewers may write.
