@@ -97,14 +97,25 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 ## Review Timing
 
-- **Check each task before it is closed, keep the full review at the end** *(2026-12-22, direction agreed; not scheduled)*
+- **Check each task before it is closed, keep the full review at the end** *(2026-12-22; on hold since 2026-12-23)*
   - **Problem:** `task done` checks only file scope, the plan and the base commit (`scripts/lib/cmd/task.mjs`). Test results are the worker's own claim, and `review start` waits for all tasks (`E_TASKS_OPEN`), so later tasks can build on a wrong one.
   - **Every task, before `task done`:** the orchestrator reads the task's diff and runs the related tests.
   - **Risky tasks only, before `task done`:** an independent reviewer reads that task's files. Risky means `heavy`, security-related, or a task that others depend on. The task is still `running`, so a fix does not use up `maxReopens`.
   - **End of run:** full `verify`, `spec` and `quality` reviews stay required, because per-task checks miss integration problems.
   - **Token cost:** higher when nothing is wrong (one more diff read per task, one more reviewer per risky task). It may pay off when an early fix avoids a reopen and a repeated full review. Not measured.
   - **First step:** prompts only (`agents/orchestrator.md`, `skills/agent-swarm/SKILL.md`, reviewer roles), no CLI change. Compare runs with and without it: tokens, defects caught early, reopens, repeated reviews. Make it a gate only if it pays off.
-  - **Related:** plan `04-delta-review` makes repeated reviews cheaper, so measure after it lands.
+  - **Measured on 2026-12-23,** over the 5 runs of that day (17 tasks, about $54 at list prices): all 5 failed their first review, each time with a green `verify`, so running the related tests again catches none of it. A reviewer for each risky task (10 of 17) would add about 14% and could have avoided the repeated review in at most 3 runs.
+  - **On hold because** in 4 of the 5 runs the defect was already open in the design or contracts, and a per-task reviewer checks against those same documents. Look at the design challenge and the plan audit first (next item).
+
+- **The design challenge and the plan audit miss real defects** *(2026-12-23, measured; a longer prompt and a table were tried and not shipped)*
+  - **Problem:** 16 reviews of this repo's own documents found none of 4 real defects ([`benchmarks/design/README.md`](../benchmarks/design/README.md), "Real defects"). Three are a stopped session that loses its state, one is a malformed value that falls through to the looser default.
+  - **Tried:** a prompt that walks through each step ("the flow stops here: what does the next one see?") and each value that opens a gate. It found 2 of the 4, the same two each time, and raised more blocking findings. The rule set beforehand was 3 of 4, so it is not shipped.
+  - **Tried, not built:** two tables that an agent fills from the documents, one row per step and one per value that decides something ([`table.md`](../benchmarks/design/table.md)). 3 of the 4 defects became visible in both runs, but among 48-86 rows with a gap, and 34 of 48 rows of the clean design had one too. A fresh reader who got the table reported only 1 of the 4 in both runs.
+  - **Before the next try:** collect new real defects first. Three ideas have now been measured on the same four, so the next one would be fitted to them. All four were caught by the `quality` review of the code, so a miss costs rework.
+  - **Next idea, not tested: check the design against the interview.** The challenge gets nothing from the interview, so it cannot see a decision that `design.md` dropped or changed. In a [study of 47 designs](https://arxiv.org/abs/2611.32668) with seeded defects, a fresh reviewer with the drafting conversation found 94.8% of the omitted decisions, against 62.4% with the document alone, and equally many of the defects visible in the document. Three separate reviews found little more than one (54.4% against 50.4%), and a five-stage review found less. To try: a list of the user's decisions, given to a second check. It would not find the four defects above. It needs cases with an interview, which we do not have.
+  - **Next idea, not tested: a smaller table, only where it applies** (gstack `state-machines`, MIT). Its reviewer runs only when a change touches an approval or hold flow, lists kind × action, and must name a test for each cell. That keeps the rows few. It works on code, so it fits `d3n-test-audit` better than the design.
+  - **Reported by those reviews, not reproduced:** a group merge whose tests fail or never ran, after which a new session starts the next plan on it (reported again in most table reviews, and the resume rule in `agents/orchestrator.md` does not name this case); `spec worktree open` stopped after only some worktrees; a pre-commit hook that rewrites and re-stages files after the review; `autonomy` not read again before the push.
+  - **Also open:** the challenge gets only the path of `design.md`, not `contracts.md`, and nothing asks for a second audit after the contracts change.
 
 ## Publish Gate
 

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- `d3n-swarm update` says "Already the latest version" and why it reinstalled, instead of `(installed again)`.
+- The installer prints one line per agent, also for Antigravity, which loads the bundle directly. The Codex `/hooks` note is on the Codex line.
+
 ## [0.4.1] - 2026-12-23
 
 The first version on npm with the changes of 0.4.0. See its upgrade note.

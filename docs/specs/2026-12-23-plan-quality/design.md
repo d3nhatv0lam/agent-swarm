@@ -1,6 +1,6 @@
 # Design: Challenge the design, and distill the lessons
 
-> Status: APPROVED by the user on 2026-12-23. Nothing is implemented yet.
+> Status: APPROVED by the user on 2026-12-23. Implemented in plans 01, 02 and 04 and released in 0.3.0; plan 03 was skipped by the stop rule.
 
 ## Context
 
