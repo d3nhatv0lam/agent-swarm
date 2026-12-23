@@ -362,6 +362,53 @@ export function dryRunMergeGroup(repoRoot, targetBranch, entries, gitOpts = {}) 
   };
 }
 
+/** Holds the commit from before a group merge until the tests pass. A ref, so every linked worktree sees it. Encoded, because git cannot keep both `feat` and `feat/x`. */
+const unverifiedRef = (branchName) => `refs/swarm/unverified/${encodeURIComponent(branchName)}`;
+
+function refCommand(repoRoot, args, gitOpts) {
+  const res = git(repoRoot, args, gitOpts);
+  if (res.error || res.status !== 0) {
+    fail("E_INTERNAL", { command: `git ${args.join(" ")}` }, `Cannot read or write the record of the group merge: ${String(res.stderr || res.error?.message || "").trim()}`);
+  }
+  return String(res.stdout ?? "").trim();
+}
+
+const unverifiedBase = (repoRoot, branchName, gitOpts) =>
+  refCommand(repoRoot, ["for-each-ref", "--format=%(objectname)", unverifiedRef(branchName)], gitOpts);
+
+/** Call before the first merge. An older record stays, because its merge is still untested. */
+export function markMergeUnverified(repoRoot, branchName, gitOpts = {}) {
+  if (!unverifiedBase(repoRoot, branchName, gitOpts)) {
+    refCommand(repoRoot, ["update-ref", unverifiedRef(branchName), `refs/heads/${branchName}`], gitOpts);
+  }
+}
+
+export function clearMergeUnverified(repoRoot, branchName, gitOpts = {}) {
+  refCommand(repoRoot, ["update-ref", "-d", unverifiedRef(branchName)], gitOpts);
+}
+
+/**
+ * Refuses to build on a group merge whose tests failed or never finished. Checks every branch at that commit, so
+ * `HEAD`, a SHA or a fresh copy of the branch is caught too. A record without group merges after it (reset branch) is harmless.
+ */
+export function assertMergeVerified(repoRoot, commitish, gitOpts = {}) {
+  if (!refCommand(repoRoot, ["for-each-ref", "--count=1", "refs/swarm/unverified"], gitOpts)) return; // the usual case: one git call
+  const res = git(repoRoot, ["rev-parse", "--verify", "--quiet", `${commitish}^{commit}`], gitOpts);
+  if (res.error || res.status !== 0) return; // the caller's own checks report a bad base
+  const sha = String(res.stdout).trim();
+  const branches = refCommand(repoRoot, ["for-each-ref", "--format=%(refname)", `--points-at=${sha}`, "refs/heads"], gitOpts);
+  for (const ref of branches.split(/\r?\n/).filter(Boolean)) {
+    const name = ref.slice("refs/heads/".length);
+    const base = unverifiedBase(repoRoot, name, gitOpts);
+    if (!base || !refCommand(repoRoot, ["rev-list", "--merges", "-n1", "--fixed-strings", "--grep=merge(swarm): ", `${base}..${sha}`], gitOpts)) continue;
+    fail(
+      "E_MERGE_UNVERIFIED",
+      { branch: name, beforeMerge: base, record: unverifiedRef(name) },
+      `The tests after the last group merge into "${name}" failed or never finished. Run "d3n-swarm spec worktree verify-merge <specDir> --group <group> --apply" again: it repeats the tests. If they fail, a human must decide on the fix`
+    );
+  }
+}
+
 export function currentBranch(repoRoot, gitOpts = {}) {
   return gitBranch(repoRoot, gitOpts);
 }

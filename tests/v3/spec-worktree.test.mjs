@@ -589,3 +589,101 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
     assert.equal(res.json.details.merged.length, 2);
   });
 });
+
+describe("a group merge stays unverified until its tests pass", () => {
+  const FLAG = ["node", "-e", "process.exit(require('fs').existsSync('fixed.txt') ? 0 : 1)"];
+  const REF = "refs/swarm/unverified/feat%2Fepic";
+  const setup = (t, opts) => {
+    const r = makeClosedGroup(t, { test: FLAG, ...opts });
+    const spec = JSON.parse(fs.readFileSync(path.join(r.repoRoot, r.specRel, "spec.json"), "utf8"));
+    const plan = (id, group, deps = []) => {
+      const tasks = [{ id: "t-code", role: "code-agent", globs: [`src/${id}/**`], weight: "light", deps: [], acs: ["AC-1"] }];
+      r.write(`${r.specRel}/plans/${id}/plan.json`, JSON.stringify(makePlanObject({ id, title: id, tasks, reviews: ["spec"] })));
+      r.write(`${r.specRel}/plans/${id}/plan.md`, makePlanMarkdown({ id }));
+      return { id, deps, ...(group && { group }) };
+    };
+    r.write(`${r.specRel}/spec.json`, JSON.stringify({ ...spec, plans: [...spec.plans, plan("03-report", null, ["01-auth", "02-billing"]), plan("04-next", "h", ["01-auth"])] }));
+    r.commit("more plans");
+    r.setAutonomy("auto");
+    const cli = (...args) => runSwarmCli([...args, "--json"], { cwd: r.repoRoot });
+    return {
+      ...r,
+      start: () => cli("start", `${r.specRel}/plans/03-report`, "--as", "claude"),
+      open: (...flags) => cli("spec", "worktree", "open", r.specRel, "--group", "h", ...flags),
+      record: () => gitExec(r.repoRoot, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/swarm"])
+    };
+  };
+  const code = (res, expected) => assert.equal(res.json?.code, expected, res.stdout || res.stderr);
+
+  test("failed tests block start and open; a second failed try still does; a fix and a passing try lift it", (t) => {
+    const r = setup(t);
+    const before = r.sha();
+    code(r.merge("--apply"), "E_NO_EVIDENCE");
+    assert.equal(r.record(), `${REF} ${before}`);
+    code(r.start(), "E_MERGE_UNVERIFIED");
+    code(r.open(), "E_MERGE_UNVERIFIED");
+    const plain = runSwarmCli(["spec", "worktree", "verify-merge", r.specRel, "--group", "g", "--apply"], { cwd: r.repoRoot });
+    assert.match(plain.stdout + plain.stderr, /merged code fails its tests/, "the hint must not send the reader to a run that start refuses");
+    code(r.merge("--apply"), "E_NO_EVIDENCE");
+    assert.equal(r.record(), `${REF} ${before}`, "a retry must not move the record to the merged commit");
+    r.write("fixed.txt", "");
+    r.commit("fix");
+    code(r.start(), "E_MERGE_UNVERIFIED");
+    assert.equal(r.merge("--apply").status, 0);
+    assert.equal(r.record(), "");
+    const started = r.start();
+    assert.equal(started.status, 0, started.stdout || started.stderr);
+  });
+
+  test("a merge without a test result, as after a killed session, blocks start", (t) => {
+    const r = setup(t);
+    gitExec(r.repoRoot, ["update-ref", REF, "HEAD"]);
+    gitExec(r.repoRoot, ["merge", "-q", "--no-ff", "-m", "merge(swarm): x", worktreeBranchFor("2026-12-21-epic", "01-auth"), worktreeBranchFor("2026-12-21-epic", "02-billing")]);
+    code(r.start(), "E_MERGE_UNVERIFIED");
+  });
+
+  test("the record is written before the first merge", (t) => {
+    const r = setup(t);
+    fs.writeFileSync(path.join(r.repoRoot, ".git", "refs", "swarm"), "not a folder");
+    const before = r.sha();
+    code(r.merge("--apply"), "E_INTERNAL");
+    assert.equal(r.sha(), before, "nothing may be merged without a record");
+  });
+
+  test("open refuses every name of the broken commit, and start refuses a fresh copy of the branch", (t) => {
+    const r = setup(t);
+    const before = r.sha();
+    code(r.merge("--apply"), "E_NO_EVIDENCE");
+    for (const base of ["feat/epic", "HEAD", "refs/heads/feat/epic", r.sha()]) code(r.open("--base", base), "E_MERGE_UNVERIFIED");
+    gitExec(r.repoRoot, ["checkout", "-q", "-b", "feat/copy"]);
+    code(r.start(), "E_MERGE_UNVERIFIED");
+    // feat/epic is still broken, but this base is not.
+    assert.notEqual(r.open("--base", before).json?.code, "E_MERGE_UNVERIFIED");
+  });
+
+  test("a reset branch is free, also after new commits and a merge of another branch", (t) => {
+    const r = setup(t);
+    const before = r.sha();
+    code(r.merge("--apply"), "E_NO_EVIDENCE");
+    gitExec(r.repoRoot, ["reset", "-q", "--hard", before]);
+    code(r.start(), "E_DEPS_OPEN");
+    gitExec(r.repoRoot, ["checkout", "-q", "-b", "side"]);
+    r.write("side.txt", "");
+    r.commit("side");
+    gitExec(r.repoRoot, ["checkout", "-q", "feat/epic"]);
+    gitExec(r.repoRoot, ["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    code(r.start(), "E_DEPS_OPEN");
+  });
+
+  for (const [failAt, expected] of [[1, "E_DEPS_OPEN"], [2, "E_MERGE_UNVERIFIED"]]) {
+    test(`git merge ${failAt} fails: start gives ${expected}`, async (t) => {
+      const r = setup(t);
+      let merges = 0;
+      const spawn = (cmd, args, opts) =>
+        args.includes("--no-ff") && ++merges === failAt ? { status: 1, stdout: "", stderr: "forced" } : spawnSync(cmd, args, opts);
+      const res = await verifyMerge([r.specRel, "--group", "g", "--apply"], { cwd: r.repoRoot, spawn });
+      assert.equal(res.result.code, "E_OUT_OF_SCOPE", JSON.stringify(res.result));
+      code(r.start(), expected);
+    });
+  }
+});

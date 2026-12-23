@@ -13,12 +13,15 @@ import { readRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
 import {
   addWorktree,
+  assertMergeVerified,
   branchExists,
+  clearMergeUnverified,
   currentBranch,
   defaultWorktreeRoot,
   dryRunMergeGroup,
   isPlanClosedOnBranch,
   listWorktrees,
+  markMergeUnverified,
   protectedBranchSet,
   readCommittedJson,
   removeWorktree,
@@ -127,6 +130,7 @@ export async function open(args = [], ctx = {}) {
     }
 
     const baseRef = flags.base ?? curBranch;
+    assertMergeVerified(primaryRoot, baseRef, gitOpts);
     const wtRoot = flags.dir ? path.resolve(cwd, flags.dir) : defaultWorktreeRoot(primaryRoot, config?.worktree?.dir);
     const specRelFromPrimary = relativeTo(absSpecDir, primaryRoot);
     if (specRelFromPrimary === null) {
@@ -437,6 +441,7 @@ export async function verifyMerge(args = [], ctx = {}) {
     }
 
     // Sequential --no-ff merges into targetBranch
+    markMergeUnverified(primaryRoot, targetBranch, gitOpts);
     const merged = [];
     for (const entry of branchEntries) {
       const mRes = git(
@@ -477,9 +482,10 @@ export async function verifyMerge(args = [], ctx = {}) {
           exit: vRes.exit,
           timedOut: vRes.timedOut
         },
-        `Post-merge integration verification failed (exit=${vRes.exit}, timedOut=${vRes.timedOut}); inspect semantic conflict on ${targetBranch}`
+        `Post-merge integration verification failed (exit=${vRes.exit}, timedOut=${vRes.timedOut}); inspect semantic conflict on ${targetBranch}. No plan can start on it until this command passes`
       );
     }
+    clearMergeUnverified(primaryRoot, targetBranch, gitOpts);
 
     return {
       exitCode: 0,

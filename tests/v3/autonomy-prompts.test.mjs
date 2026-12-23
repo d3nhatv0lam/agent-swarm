@@ -50,6 +50,7 @@ const PRCHECK = /^6\. \*\*Check for a PR/;
 const PUSH = /^7\. \*\*Push/;
 const PR = /^8\. \*\*PR/;
 const RESUME = /^\*\*Resume/;
+const MERGED = /^\*\*Merged group/;
 
 // [name, line selector inside "After Close", patterns]
 const C04 = [
@@ -81,7 +82,8 @@ const C04 = [
   ["AC-2 exit: group lessons go back to step 2", /^4\. \*\*Group lessons/, [/go back to step 2/]],
   ["AC-2 resume: closed, clean, unmerged group goes to the merge", RESUME, [/config is `"auto"` and a spec directory was given: if `spec worktree list` shows every plan of a group as `closed` and not `dirty`, but `spec status` in the primary checkout does not show them as `CLOSED`, continue at step 3 with the merge/]],
   ["AC-2 resume: partly closed group runs the others first", RESUME, [/only some plans of the group are `closed`, run the others first, each in its own worktree/]],
-  ["AC-3 resume: dirty worktree without a run asks the human", RESUME, [/group worktree that is `dirty` while no run exists in it falls under this rule, even if the list does not show the plan as `closed`/]]
+  ["AC-3 resume: dirty worktree without a run asks the human", RESUME, [/group worktree that is `dirty` while no run exists in it falls under this rule, even if the list does not show the plan as `closed`/]],
+  ["merged group: a refused start repeats verify-merge, failing tests stop, the record stays", MERGED, [/`E_MERGE_UNVERIFIED` when the tests after a group merge failed or never finished/, /If they refuse, or if `git for-each-ref refs\/swarm` lists a record for this branch at step 5, run `verify-merge --apply` for that group again; it repeats the tests/, /If they fail, stop\./, /Never delete the record/]]
 ];
 
 const C05 = [

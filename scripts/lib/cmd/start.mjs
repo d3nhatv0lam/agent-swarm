@@ -15,6 +15,7 @@ import { branch, head, isClean, planFp } from "../git.mjs";
 import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
+import { assertMergeVerified } from "../worktree.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_HARNESSES = new Set(["claude", "agy", "codex", "generic"]);
@@ -134,6 +135,7 @@ export async function run(args = [], ctx = {}) {
         `Cannot start a run on protected branch "${curBranch}"`
       );
     }
+    assertMergeVerified(paths.repoRoot, "HEAD", gitOpts);
 
     // 4. Plan / specId / config / contracts validation
     const errors = [];
