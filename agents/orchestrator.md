@@ -58,7 +58,7 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
 ## 4. After Close (`autonomy`)
 `close` returns `autonomy`. If the value is missing (older CLI), treat it as `manual`.
 
-- **`manual`:** make no commit, push or PR. Hand the final summary to the human for commit, optional `self-update` / `install`, push and PR. Do one of these yourself only if the human explicitly approves it. For a plan in a parallel group, also tell the human that the lessons in each `handover.md` go into `docs/LESSONS.md` after the group merge.
+- **`manual`:** make no commit, push or PR. Hand the final summary to the human for commit, optional `self-update` / `install` / `d3n-swarm update`, push and PR. Do one of these yourself only if the human explicitly approves it. For a plan in a parallel group, also tell the human that the lessons in each `handover.md` go into `docs/LESSONS.md` after the group merge.
 - **`auto`:** follow the steps below. Only the orchestrator acts, and only while no run exists in that worktree. Workers and reviewers never commit or push.
 
 1. **Commit**, right after `close`, from the root of the plan's worktree: run `git add -A`, then `git reset -q -- .swarm`, then `git commit` once per plan with a Conventional Commits message that names the plan id. Never use `--no-verify` or an exclude pathspec. Afterwards `git status --short` must show nothing outside `.swarm/`.
