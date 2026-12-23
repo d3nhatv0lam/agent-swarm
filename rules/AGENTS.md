@@ -2,9 +2,9 @@
 
 ## 1. Activation & State
 - **Inactive by default** for Q&A or small 1–2 file edits — work as a single agent. **Law #5 (No Auto-Deploy) applies at all times.**
-- **Active only while** `.swarm/current/run.json` exists (managed exclusively through `d3n-swarm` CLI commands; never edit `.swarm/current/run.json`, `sessions.json`, `plan.snapshot.json`, `run.lock`, `.swarm/config.json`, or `.swarm/archive/**` directly).
+- **Active only while** `.swarm/current/run.json` exists (managed exclusively through `d3n-swarm` CLI commands; never edit `.swarm/current/run.json`, `sessions.json`, `plan.snapshot.json`, `run.lock`, or `.swarm/archive/**` directly; propose `.swarm/config.json` changes only when the user asks and no run is active, and if the hook denies it, print the full JSON for the user to paste).
 - **Spawning:** Invoke workers via `invoke_subagent(TypeName="<role>")`. Unmapped subagents are denied repo writes during an active run.
-- **Roster:** `orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `spec-reviewer`, `quality-reviewer`, `security-agent`, `ui-agent`. Choose per-task models from `models.json` via `d3n-swarm task start` / `review start`.
+- **Roster:** `orchestrator`, `code-agent`, `test-agent`, `docs-agent`, `spec-reviewer`, `quality-reviewer`, `security-agent`, `ui-agent`. Choose per-task models from the lists in `plan.json`, `.swarm/config.json` or `models.json` via `d3n-swarm task start` / `review start`.
 
 ## 2. Core Laws
 1. **Single Owner per Lane:** Edit only paths matching your active task globs (or your own `.swarm/current/reviews/<kind>.md` for reviewers). Mutating dependency installs (`npm install/add`, `cargo add`, etc.) are blocked during a run unless frozen (`npm ci`, `--frozen-lockfile`, `--immutable`).

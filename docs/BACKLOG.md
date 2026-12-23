@@ -19,11 +19,11 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 
 ## Model Routing
 
-- **Per-repo model lists in `.swarm/config.json`** *(2026-12-22, proposed for `0.2.0`; separate PR after #18, not yet approved)*
-  - **Problem:** model lists are fixed in the bundle's `models.json`, and edits there are lost on upgrade. The only override is `models` in each `plan.json`. Seen live: an `agy` account with only Gemini Hydrogen and Helium gets stuck at `review start`, because the only `agy` reviewer allowed is Carbon and Helium is not listed at all.
-  - **Step 1:** add optional `models` (`light`, `normal`, `heavy`, `reviewer`) to `config.schema.json`. Precedence: `plan.json`, then `.swarm/config.json`, then the bundle's `models.json`. Only `task start` (`scripts/lib/cmd/task.mjs`) and `review start` (`scripts/lib/cmd/review.mjs`) read the lists.
-  - **Step 2, later:** the installer detects available models (for example with `agy models`) and suggests a config for the human to approve. Not checked: whether Claude Code and Codex can list models.
-  - **Keep:** agents choose only from the allowed list and cannot edit `.swarm/config.json`, so an agent cannot pick a weak model to review its own code.
+- **List models on Codex CLI** *(2026-12-23)*
+  - On Antigravity the orchestrator picks from `agy models`. Not checked: whether Codex can list models too. Its entries in `models.json` still name versions.
+
+- **Adapter for Kimi Code CLI** *(2026-12-23, blocked: needs someone with a Kimi account to test it live)*
+  - Its docs describe `PreToolUse` hooks and subagents, so a full adapter looks possible. Until then, the README explains how to use Kimi through Claude Code.
 
 ## Autonomy
 
@@ -68,23 +68,10 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 - **Recognize `npm stage publish`** *(2026-12-22)*
   - The hook does not treat it as a publish command (`PUBLISH` in `scripts/lib/hook-rules.mjs`). Low risk, because a staged package still needs 2FA approval on npm.
 
+- **Antigravity approves a protected push unseen with `--dangerously-skip-permissions`** *(2026-12-23)*
+  - The publish gate and config edits both use `force_ask`, which that flag approves without showing it. The hook payload does not reveal the flag. Accepted for config edits (plan `2026-12-22-repo-config`, D1); not decided for pushes.
+
 ## Reviewer & Worker Commands
-
-- **Harmless commands denied in live runs** *(2026-12-22, seen in a smoke run)*
-  - Reviewers: fixed in PR #18 (`cd`, `git -C`, `git ls-files`, and commands that the `rtk` plugin rewrites to `rtk git ...`). The hook skips only the `rtk` prefix; generalize if another tool also adds one.
-  - Workers, still open: `mkdir -p .swarm/current/tasks/<id>` is denied with `E_STATE_WRITE`, while the Write tool may create files there.
-
-- **Let users declare new command-line tools in `.swarm/config.json`** *(2026-12-22, proposed; fits the same PR as per-repo model lists)*
-  - **Problem:** the hook knows a fixed list of wrappers (`LAUNCHERS` in `scripts/lib/hook-rules.mjs`, and `rtk` in `guard-v3.mjs` and `readonly-rules.mjs`). With an unknown wrapper `abc`, reviewers are denied `abc git diff`, while `abc git push` and `abc rm -rf .swarm/current` are not recognized for any role. Users can only edit role files in the bundle, and an update overwrites them.
-  - **Idea:** two optional lists. One names wrappers to skip before the real command is checked. The other adds read-only commands per restricted role.
-  - **Keep:** unknown commands stay denied for read-only roles, because the hook cannot tell whether they write. The human decides what is added (see the next item). The option checks in `readonly-rules.mjs` still apply to added commands.
-  - **To check:** wrappers that also rename the command, as `rtk` does with `cat` → `rtk read`; and whether a wrapper has its own options before the command.
-
-- **Let an agent edit `.swarm/config.json` when the human approves** *(2026-12-22, proposed; needed for the item above and for per-repo model lists)*
-  - **Problem:** the hook denies every agent write to this file, even when the user asked for the change, so the user must edit JSON by hand.
-  - **Idea:** same pattern as the publish gate. With no run, the hook answers `ask`, so the user sees the change and approves it. During a run it stays denied, so an agent cannot loosen its own limits midway. Subagents stay denied.
-  - **Codex and headless sessions cannot ask:** keep denying, and have the agent print the change for the user to apply.
-  - **To check:** whether `ask` still shows a prompt when the user runs the harness with automatic approval. If not, a change to `publish` or the allowed lists could pass unseen. Validate the file against `config.schema.json` after the edit.
 
 - **Give `ui-agent` browser tools on Claude Code** *(2026-12-22, deferred from plan `03-test-audit`)*
   - **Problem:** the exported Claude `ui-agent` gets only `Read, Glob, Grep, Write, Bash, Agent`, and Claude Code has no `browser` subagent. A required `ui` review can therefore end INCONCLUSIVE, which blocks `close`.

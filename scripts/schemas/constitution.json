@@ -138,7 +138,7 @@
         "hook:shell"
       ],
       "plan": "P1",
-      "rule": "Agents never write .swarm/** outside their own role dirs (run.json, sessions.json, config.json, snapshots, archive/) through file tools or shell, idle, ACTIVE or PAUSED; only the CLI and the hook do."
+      "rule": "Agents never write .swarm/** outside their own role dirs (run.json, sessions.json, snapshots, archive/) through file tools or shell, idle, ACTIVE or PAUSED; only the CLI and the hook do. config.json: the main session may edit it through a file tool when no run exists and the human approves."
     },
     {
       "id": "R-022",

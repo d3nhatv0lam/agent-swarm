@@ -2,7 +2,7 @@
 
 ## 1. Roles & Permissions
 
-Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|normal|light`, `reviewer`, `orchestrator`) and is selected at dispatch time by `d3n-swarm task start` / `d3n-swarm review start` (reviewers prefer a distinct model from builders within the owner harness pool, degrading to a warning when the harness pool is exhausted).
+Per-task model routing lives in [`models.json`](../models.json) (`weights.heavy|normal|light`, `reviewer`, `orchestrator`), can be replaced per list by `models` in `.swarm/config.json` or `plan.json` (the plan wins), and is selected at dispatch time by `d3n-swarm task start` / `d3n-swarm review start` (reviewers prefer a distinct model from builders within the owner harness pool, degrading to a warning when the harness pool is exhausted; on Antigravity, models missing from `agy models` do not count). `*` in an entry stands for a version; `run.json` and `dispatch` hold the real name.
 
 | Role | Read-Only on Repo | Write Scope During Active Run |
 | :--- | :--- | :--- |
