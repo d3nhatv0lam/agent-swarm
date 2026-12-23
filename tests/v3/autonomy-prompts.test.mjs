@@ -287,9 +287,9 @@ test("README: an invalid spec or unused group name gives manual; a plan's group 
   assert.match(readme, /A typo in a plan's own `group` cannot be detected/);
 });
 
-test("TC-07 AC-7 CHANGELOG [Unreleased]", () => {
-  const unreleased = section(read("CHANGELOG.md"), /\[Unreleased\]/);
-  has(unreleased, [
+test("TC-07 AC-7 CHANGELOG 0.3.0", () => {
+  const release = section(read("CHANGELOG.md"), /\[0\.3\.0\]/);
+  has(release, [
     /`autonomy`: `"manual"` \(default\) or `"auto"`/,
     /^- \*\*On Antigravity with `--dangerously-skip-permissions`.*\*\*$/m,
     /tried live \(small plans and a fake `gh`, on Claude Code only\)/,
