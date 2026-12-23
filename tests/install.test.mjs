@@ -340,6 +340,28 @@ test("TC-02: Non-interactive -y auto-detects claude without agy bias and rejects
   assert.deepEqual(fs.readdirSync(path.join(emptyHome, ".agent-swarm")), [path.basename(autoJson.dest)], "only the first install may write a bundle");
 });
 
+test("plain install output has one line per agent, with the Codex note on its own line", async (t) => {
+  const source = makeSourceRepo(t);
+  const opts = { homeDir: realTempDir(t, "swarm-lines-home-"), cwd: realTempDir(t, "swarm-lines-cwd-") };
+  const argv = ["-g", "--harness", "agy,claude,codex", "-y", "--source", source];
+  const agents = (out) => out.split("\n").filter((l) => /^  (Antigravity|Claude Code|OpenAI Codex CLI): /.test(l));
+  const dry = await captureInstallCli([...argv, "--dry-run"], opts);
+  assert.deepEqual(agents(dry.stdout), [
+    "  Antigravity: loads this bundle directly",
+    "  Claude Code: adapter would be exported",
+    "  OpenAI Codex CLI: adapter would be exported"
+  ]);
+  const real = await captureInstallCli(argv, opts);
+  assert.equal(real.status, 0, real.stderr);
+  assert.deepEqual(agents(real.stdout), [
+    "  Antigravity: loads this bundle directly",
+    "  Claude Code: adapter exported",
+    "  OpenAI Codex CLI: adapter exported (run /hooks inside Codex CLI to approve .codex/hooks.json)"
+  ]);
+  const custom = await captureInstallCli(["-g", "--harness", "agy", "-y", "--dry-run", "--source", source, "--dest", path.join(opts.homeDir, "custom")], opts);
+  assert.deepEqual(agents(custom.stdout), [`  Antigravity: loads a bundle only from ${path.join(opts.homeDir, ".gemini", "config", "plugins", "agent-swarm")}`]);
+});
+
 test("TC-03: Global (-g) Antigravity vs Vendor-Neutral Global (-g --harness claude,codex -y) with zero ~/.gemini and absolute POSIX paths", async (t) => {
   const srcRepo = makeSourceRepo(t);
   const cwdProj = realTempDir(t, "swarm-tc03-cwd-");

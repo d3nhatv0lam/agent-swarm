@@ -1501,8 +1501,11 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     stdout.write(
       `${label} ${res.dest} (target: ${res.target}, harnesses: ${res.harnesses.join(",")})\n`
     );
-    if (res.adaptersExported.length > 0) {
-      stdout.write(`  Adapters exported: ${res.adaptersExported.join(", ")}\n`);
+    const agyDest = path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm");
+    for (const harness of res.harnesses) {
+      const note = harness === "codex" && !res.dryRun ? " (run /hooks inside Codex CLI to approve .codex/hooks.json)" : "";
+      const state = harness === "agy" ? (sameResolvedPath(res.dest, agyDest) ? "loads this bundle directly" : `loads a bundle only from ${agyDest}`) : `adapter ${res.dryRun ? "would be exported" : "exported"}`;
+      stdout.write(`  ${HARNESS_META[harness].label}: ${state}${note}\n`);
     }
     if (res.cleanedLooseSkills.length > 0) {
       stdout.write(`  Cleaned loose skills: ${res.cleanedLooseSkills.join(", ")}\n`);
@@ -1532,9 +1535,6 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
       for (const warn of res.warnings) {
         stderr.write(`[agent-swarm] warning: ${warn}\n`);
       }
-    }
-    if (!res.dryRun && res.harnesses.includes("codex")) {
-      stdout.write("  Note: Run /hooks inside Codex CLI to approve .codex/hooks.json.\n");
     }
     if (clack && clackIo) {
       const hasCli = Boolean(res.shim) || Boolean(findCommandOnPath("d3n-swarm", { envPath, platform, homeDir: homeReal }));

@@ -303,8 +303,10 @@ async function formatHumanSuccess(subcmd, rest, result) {
     }
     case "update": {
       const lines = result.installs.map((u) => {
-        const change = u.from === u.to ? `${u.to} (${u.to === result.latest ? "installed again" : "newer than npm"})` : `${u.from} -> ${u.to}`;
-        return `${u.target}: ${change} ${u.dest}${u.harnesses ? ` [${u.harnesses.join(", ")}]` : ""}`;
+        const where = `${u.dest}${u.harnesses ? ` [${u.harnesses.join(", ")}]` : ""}`;
+        if (u.from !== u.to) return `${u.target}: ${u.from} -> ${u.to} ${where}`;
+        if (u.to !== result.latest) return `${u.target}: ${u.to} (newer than npm) ${where}`;
+        return `${u.target}: Already the latest version (${u.to}). Reinstalled to make sure hooks and skills are complete. ${where}`;
       });
       if (result.warnings.length > 0) lines.push(...warningLines(result.warnings));
       if (result.installs.some((u) => u.to === result.latest)) lines.push("Restart open agent sessions, so they load the new hooks and skills.");
