@@ -54,7 +54,7 @@ Base: b8b5d110d721205b36b778d413d7f05d99aab195
 
 ## First distilling (2026-12-23)
 
-Done as described in "Next Exact Action", steps 2 to 4 and 6. `docs/LESSONS.md` went from 53 lessons to 28, so the reminder no longer appears and the threshold stays at 40. The user approved the whole table. `npm test`: 2144 pass, 0 fail. For the `check` rows, the code was broken in a temporary copy and the named tests went red. The independent review of the diff was still running when the draft PR was opened; its result belongs in the PR.
+Done as described in "Next Exact Action", steps 2 to 4 and 6. `docs/LESSONS.md` went from 53 lessons to 28, so the reminder no longer appears and the threshold stays at 40. The user approved the whole table. `npm test`: 2144 pass, 0 fail. For the `check` rows, the code was broken in a temporary copy and the named tests went red. The independent review found no lost lesson and one Important problem: the new orchestrator sentence did not say what to do when a finding does not hold. That is fixed and has tests, like the other new prompt sentences. The fix itself was not reviewed again. Left open: the second half of lesson 10 (check an unfinished lane before redoing it) is no longer written anywhere.
 
 Numbers are positions in `docs/LESSONS.md` at commit `f51f27d`.
 

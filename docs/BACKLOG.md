@@ -71,7 +71,7 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
 
 - **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
   - **Status:** the reminder (`close`, from 40 lessons) and the procedure ([`spec/DISTILL.md`](../spec/DISTILL.md)) are done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `04-lessons-distill`.
-  - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated, 10 were merged.
+  - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated or covered elsewhere, 10 were merged.
   - **Still open:** whether distilled lessons stop a mistake from coming back is untested.
 
 ## Review Timing

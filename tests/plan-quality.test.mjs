@@ -227,3 +227,26 @@ test("TC-09 AC-9 README: extra subagent, starts without asking, at most 3", () =
     /\b(?:up to|at most|maximum(?: of| is)?)\s+(?:3|three)\b/i
   ]);
 });
+
+for (const file of ["agents/orchestrator.md", "skills/agent-swarm/SKILL.md"]) {
+  test(`${file}: worker reports and review findings are checked before acting on them`, () => {
+    const raw = read(file);
+    assert.match(line(raw, /^\s+- Finish each (?:completed )?task with/), /"done" is a claim.*open the changed files first/);
+    const fail = line(raw, /^\s+- On `FAIL`/);
+    const steps = [
+      /first check the finding on the current version: reproduce a wrong behavior, or read the cited lines/,
+      /If it does not hold, do not reopen a task: run `review start` again and give the reviewer your evidence, or ask the human/,
+      /If it holds, run `d3n-swarm task reopen/,
+      /After the fix, run the same check again/,
+      /break the change once in a temporary copy to see a test fail/,
+      /list who uses the changed output/,
+      /Tell the human what stays unproven/
+    ].map((p) => fail.search(p));
+    assert.ok(!steps.includes(-1), `missing step: ${steps}`);
+    assert.deepEqual(steps, [...steps].sort((a, b) => a - b));
+  });
+}
+
+test("test-agent compares every TC sentence with an assertion", () => {
+  assert.match(read("agents/test-agent.md"), /Before you finish, compare every `TC-xx` sentence with an assertion/);
+});
