@@ -3,7 +3,7 @@
 Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories. Only Antigravity and Claude Code have been tried in real sessions; Codex CLI and generic are [experimental](#supported-harnesses).
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -57,7 +57,7 @@ npm install -g @d3nhatv0lam/agent-swarm
 agent-swarm
 ```
 
-To pin a version, install `@d3nhatv0lam/agent-swarm@0.3.0` instead. See [Updating](#updating) for later versions.
+To pin a version, install `@d3nhatv0lam/agent-swarm@0.4.0` instead. See [Updating](#updating) for later versions.
 
 ### Option 2: Run Once via `npx` or Let Your AI Agent Install It
 
@@ -236,7 +236,7 @@ flowchart LR
 | `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
 | `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers |
 | `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
-| `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans |
+| `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans. Warns (`group-unused`) about a name in `groups` that no plan uses, because every group then needs a human to merge it |
 | `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees |
 | `d3n-swarm spec worktree open <spec-dir> --group <group> [--base <ref>] [--dir <path>]` | Create linked worktrees for a parallel `spec.json` group |
 | `d3n-swarm spec worktree list <spec-dir> [--group <group>]` | List worktrees, branches, run status, and dirty state for a spec |

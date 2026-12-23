@@ -87,7 +87,7 @@ export async function specCheck(args = [], ctx = {}) {
     const testGlobs = loadTestGlobs(paths, { schemas, fs: fsImpl });
     const absSpecDir = path.resolve(cwd, rawSpecDir);
 
-    const { specId, errors, plans } = checkSpec(absSpecDir, {
+    const { specId, errors, plans, warnings } = checkSpec(absSpecDir, {
       schemas,
       testGlobs,
       fs: fsImpl
@@ -106,7 +106,7 @@ export async function specCheck(args = [], ctx = {}) {
 
     return {
       exitCode: 0,
-      result: envelope({ specId, plans })
+      result: envelope({ specId, plans, warnings })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

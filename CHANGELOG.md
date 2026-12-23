@@ -6,14 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 - `d3n-swarm update` updates the CLI, hooks and skills to the latest npm version: the project's local install, the global install, and the package of `npm install -g`. It refuses while a run exists in the repository or one of its worktrees, and agents cannot start it during a run. `agent-swarm --update` still works.
+- `spec check` warns with `group-unused` about a name in `groups` that no plan uses. Since 0.3.0 such a name makes every group of the spec `manual`, without saying why.
 
 ### Changed
 - The update notice says `d3n-swarm update`. The command it showed before failed when npm's global `bin` folder was not on `PATH`.
 
 ### Fixed
 - The publish gate also covers `npm stage publish` and `npm stage approve`.
+
+### Upgrade note
+- To get this version, run `npx @d3nhatv0lam/agent-swarm@latest --update` once more, because older versions do not have `d3n-swarm update`. If you installed with `npm install -g`, also run `npm install -g @d3nhatv0lam/agent-swarm@latest`.
+- Restart open agent sessions after upgrading.
 
 ## [0.3.0] - 2026-12-23
 

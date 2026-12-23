@@ -282,6 +282,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
         }
       } else if (Array.isArray(result.plans)) {
         lines.push(`plans: ${result.plans.length}`);
+        for (const w of result.warnings ?? []) lines.push(`warning: ${formatErrorEntry(w)}`);
         for (const p of result.plans) {
           const state = p.closed
             ? "closed"
