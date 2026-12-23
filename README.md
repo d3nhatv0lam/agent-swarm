@@ -3,7 +3,7 @@
 Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories. Only Antigravity and Claude Code have been tried in real sessions; Codex CLI and generic are [experimental](#supported-harnesses).
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.1-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -54,6 +54,12 @@ See [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md) for wire formats, role bind
 npx @d3nhatv0lam/agent-swarm
 ```
 
+| Name | What it is |
+| :--- | :--- |
+| `npx @d3nhatv0lam/agent-swarm` | The installer. You need it once; see [all options](#installer-options) |
+| `d3n-swarm` | The command in your terminal, including `d3n-swarm update` |
+| `/agent-swarm` | The skill you type inside your agent to run a plan |
+
 The setup wizard finds your agents, asks whether to install for one project or for all of them, and offers to put the `d3n-swarm` command on `PATH`. Accept that offer if you do not have the command yet. Later, [`d3n-swarm update`](#updating) is all you need.
 
 Without questions:
@@ -66,7 +72,7 @@ npx @d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/
 npx @d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
 ```
 
-To pin a version, use `npx @d3nhatv0lam/agent-swarm@0.4.0`. `npm install -g @d3nhatv0lam/agent-swarm` followed by `agent-swarm` also works, but it needs npm's global `bin` folder on `PATH` and can leave you with two copies of `d3n-swarm`.
+To pin a version, use `npx @d3nhatv0lam/agent-swarm@0.4.1`. `npm install -g @d3nhatv0lam/agent-swarm` followed by `agent-swarm` also works, but it needs npm's global `bin` folder on `PATH` and can leave you with two copies of `d3n-swarm`.
 
 > **Installing directly from GitHub (pre-publish / bleeding edge):** Pass `--allow-git=all` on newer npm versions (`npm install -g --allow-git=all github:d3nhatv0lam/agent-swarm` or `npx --allow-git=all github:d3nhatv0lam/agent-swarm`), or clone locally and run `npm install && npm install -g .`.
 
@@ -251,7 +257,9 @@ flowchart LR
 | `d3n-swarm update` | [Update](#updating) the CLI, hooks and skills to the latest npm version. Refused while a run exists |
 | `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
 
-#### Installer Options (`agent-swarm` / `npx @d3nhatv0lam/agent-swarm`)
+#### Installer Options
+
+For `npx @d3nhatv0lam/agent-swarm` (or `agent-swarm` after `npm install -g`). It has no subcommands.
 
 | Flag | Description |
 | :--- | :--- |

@@ -6,11 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-23
+
+The first version on npm with the changes of 0.4.0. See its upgrade note.
+
 ### Changed
-- The README recommends `npx @d3nhatv0lam/agent-swarm` to install and `d3n-swarm update` to update. `npm install -g` still works.
+- The README recommends `npx @d3nhatv0lam/agent-swarm` to install and `d3n-swarm update` to update. `npm install -g` still works. A short table says what `npx @d3nhatv0lam/agent-swarm`, `d3n-swarm` and `/agent-swarm` are for.
 - `spec/TOOL_POLICY.md` and the agent prompts name `d3n-swarm update` next to the other installers.
 
 ## [0.4.0] - 2026-12-23
+
+Not published on npm; 0.4.1 replaces it.
 
 ### Added
 - `d3n-swarm update` updates the CLI, hooks and skills to the latest npm version: the project's local install, the global install, and the package of `npm install -g`. It refuses while a run exists in the repository or one of its worktrees, and agents cannot start it during a run. `agent-swarm --update` still works.
