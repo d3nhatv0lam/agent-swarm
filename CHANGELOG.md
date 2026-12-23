@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- `start` and `spec worktree open` refuse a branch with a group merge whose tests failed or never finished (`E_MERGE_UNVERIFIED`). Before, the merged plans counted as `CLOSED`, so a new session could build the next plan on broken code. Fix the branch and run `verify-merge --apply` again, or reset it. Merges made by an older version, and a renamed branch, are not detected.
+
 ## [0.4.1] - 2026-12-23
 
 The first version on npm with the changes of 0.4.0. See its upgrade note.

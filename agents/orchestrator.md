@@ -78,6 +78,8 @@ You coordinate the swarm run through the `d3n-swarm` CLI. You own plan readiness
 
 **Resume:** when a new session is given a spec whose plans are all `CLOSED`, the tree is clean and `autonomy` in the config is `"auto"`, continue at step 4 if a group's lessons are missing from `docs/LESSONS.md`, then steps 5 to 9. Also when `autonomy` in the config is `"auto"` and a spec directory was given: if `spec worktree list` shows every plan of a group as `closed` and not `dirty`, but `spec status` in the primary checkout does not show them as `CLOSED`, continue at step 3 with the merge. If only some plans of the group are `closed`, run the others first, each in its own worktree. If a closed plan was never committed, ask the human: nothing proves that its files are still the reviewed ones. A group worktree that is `dirty` while no run exists in it falls under this rule, even if the list does not show the plan as `closed`.
 
+**Merged group:** `start` and `spec worktree open` refuse with `E_MERGE_UNVERIFIED` when the tests after a group merge failed or never finished. If they refuse, or if `git for-each-ref refs/swarm` lists a record for this branch at step 5, run `verify-merge --apply` for that group again; it repeats the tests. If they fail, stop. Never delete the record under `refs/swarm/` or work around it.
+
 **Stop rules:** stop, push nothing more, keep the local work, and report the reason and the next command when:
 - a retry cap is reached, a review stays `INCONCLUSIVE`, or a plan amendment needs a human;
 - `close` refuses and the normal fix loop cannot solve it;

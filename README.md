@@ -200,6 +200,8 @@ A typo in a plan's own `group` cannot be detected. It makes a separate group wit
 
 After a group merge, `--apply` runs only `verify.test` from `.swarm/config.json`, or `npm test` when it is not set, never the plans' own `verify.test`. A repository without `npm test` must set `verify.test` in the config to merge groups.
 
+If those tests fail or never finish, the merge stays on the branch, and `start` and `spec worktree open` refuse to build on it (`E_MERGE_UNVERIFIED`), with any `autonomy`. Commit a fix and run the same `verify-merge --apply` again, which repeats the tests, or reset the branch to before the merge. If the plan branches are gone, run the tests yourself and delete the record: `git for-each-ref refs/swarm` lists it, `git update-ref -d <record>` deletes it. The record stays in this clone, belongs to the branch name, and does not follow a rename or a copy that has new commits.
+
 ### 4. Human Controls (Interactive TTY)
 
 Run these directly from your terminal when you need to intervene in an active run:
@@ -340,7 +342,7 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 
 It needs a remote named `origin` and a logged-in `gh`. It starts from plans you already have; it does not approve a design for you. Apart from the merge default, the flow is instructions to the agent, not code.
 
-It has been tried live on Claude Code only, with very small plans and a fake `gh`: `manual`, two plans in sequence, a parallel group (its plans ran one after the other), resuming from a prepared state where a group was committed but not merged, and a failing pre-commit hook. Not tried yet: Antigravity and Codex CLI, a branch with a ready PR, a repo without a remote, a group with `"merge": "manual"`, and a session that dies after the last commit.
+It has been tried live on Claude Code only, with very small plans and a fake `gh`: `manual`, two plans in sequence, a parallel group (its plans ran one after the other), resuming from a prepared state where a group was committed but not merged or merged with failing tests, and a failing pre-commit hook. Not tried yet: Antigravity and Codex CLI, a branch with a ready PR, a repo without a remote, a group with `"merge": "manual"`, and a session that dies after the last commit.
 
 **What `auto` never does:**
 - Commit or push in a worktree while a run exists there. In a parallel group, one plan can be committed while another still runs in its own worktree. Workers and reviewers never commit or push.
