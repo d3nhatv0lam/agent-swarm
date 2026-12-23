@@ -520,6 +520,14 @@ function readInstalledMeta(destDir, target) {
   }
 }
 
+/** Two can exist: the bundle's folder depends on whether Antigravity was chosen. */
+export function detectGlobalInstalls(homeDir = os.homedir()) {
+  const home = resolveRealPath(path.resolve(homeDir));
+  return [path.join(home, ".gemini", "config", "plugins", "agent-swarm"), path.join(home, ".agents", "plugins", "agent-swarm")]
+    .map((dest) => readInstalledMeta(dest, "global"))
+    .filter(Boolean);
+}
+
 export function detectExistingInstall({ projectRoot = process.cwd(), homeDir = os.homedir(), preferredTarget = null } = {}) {
   const homeReal = resolveRealPath(path.resolve(homeDir));
   const projReal = projectRoot ? resolveRealPath(path.resolve(projectRoot)) : null;
@@ -529,9 +537,7 @@ export function detectExistingInstall({ projectRoot = process.cwd(), homeDir = o
     if (!projReal || isHome) return null;
     return readInstalledMeta(localBundleDir(homeReal, projReal), "local") ?? readInstalledMeta(oldLocalBundleDir(projReal), "local");
   };
-  const checkGlobal = () =>
-    readInstalledMeta(path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm"), "global") ??
-    readInstalledMeta(path.join(homeReal, ".agents", "plugins", "agent-swarm"), "global");
+  const checkGlobal = () => detectGlobalInstalls(homeReal)[0] ?? null;
 
   if (preferredTarget === "local") return checkLocal();
   if (preferredTarget === "global") return checkGlobal();

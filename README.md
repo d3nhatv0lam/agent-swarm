@@ -110,9 +110,11 @@ node <bundle>/scripts/swarm.mjs --help
 d3n-swarm update
 ```
 
-It works for every way of installing above. It updates the CLI, hooks and skills to the latest npm version, for the harnesses you chose before. Then restart open agent sessions.
+It updates the CLI, hooks and skills to the latest npm version, for the harnesses you chose before. Then restart open agent sessions.
 
-- In a project with a local install it updates that install, otherwise the global one, and it prints which.
+- It updates the project's local install, your global install, and the npm package if you installed with `npm install -g`, and it lists each one. It only warns about a local install in another worktree of the repository.
+- If an update fails, fix the problem it shows and run it again. It installs again even when the version is current.
+- It does not find an install made with `--dest`: run the installer again with the same options. Copies installed with pnpm, yarn or bun are updated with that tool.
 - It refuses while a run exists in the repository or one of its worktrees. It cannot see runs in other repositories, so close those before you update a global install.
 - Up to 0.3.0 this command does not exist. Run `npx @d3nhatv0lam/agent-swarm@latest --update` once instead. If you installed with `npm install -g`, also run `npm install -g @d3nhatv0lam/agent-swarm@latest`.
 

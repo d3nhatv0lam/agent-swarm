@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- `d3n-swarm update` updates the CLI, hooks and skills to the latest npm version, however you installed them. It refuses while a run exists in the repository or one of its worktrees, and agents cannot start it during a run. `agent-swarm --update` still works.
+- `d3n-swarm update` updates the CLI, hooks and skills to the latest npm version: the project's local install, the global install, and the package of `npm install -g`. It refuses while a run exists in the repository or one of its worktrees, and agents cannot start it during a run. `agent-swarm --update` still works.
 
 ### Changed
 - The update notice says `d3n-swarm update`. The command it showed before failed when npm's global `bin` folder was not on `PATH`.

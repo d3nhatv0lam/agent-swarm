@@ -124,7 +124,9 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **Left open after `d3n-swarm update`** *(2026-12-23)*
   - Not run on Windows, where it starts `npm.cmd` and `npx.cmd` through a shell and replaces the bundle it runs from.
-  - Copies installed globally with pnpm, yarn or bun are not updated; the command only warns.
+  - Copies installed globally with pnpm, yarn or bun are not updated; the command only warns. An install made with `--dest` is not found.
+  - The hook does not see an installer behind `npx -c`, `yarn`, `bun`, `xargs`, `$(…)`, a variable or a `node` option with a value. Most of these gaps also exist for `agent-swarm`. The command's own check for a run still applies.
+  - `npm` has no time limit there, so a hanging registry hangs the command.
 
 - **Leftovers from the PR #18 review** *(2026-12-22, low severity)*
   - `self-update --target local` still writes to `<repo>/.agents/plugins/agent-swarm`, which `start` refuses.

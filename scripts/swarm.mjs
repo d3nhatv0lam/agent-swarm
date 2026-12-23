@@ -301,13 +301,12 @@ async function formatHumanSuccess(subcmd, rest, result) {
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     case "update": {
-      const lines = [
-        result.updated ? `updated: ${result.from} -> ${result.to}` : `up to date: ${result.to}`,
-        `target: ${result.target} (${result.dest})`,
-        `harnesses: ${result.harnesses.join(", ")}`
-      ];
+      const lines = result.installs.map((u) => {
+        const change = u.from === u.to ? `${u.to} (${u.to === result.latest ? "current" : "newer than npm"})` : `${u.from} -> ${u.to}`;
+        return `${u.target}: ${change} ${u.dest}${u.harnesses ? ` [${u.harnesses.join(", ")}]` : ""}`;
+      });
       if (result.warnings.length > 0) lines.push(...warningLines(result.warnings));
-      if (result.updated) lines.push("Restart open agent sessions, so they load the new hooks and skills.");
+      if (result.installs.some((u) => u.from !== u.to)) lines.push("Restart open agent sessions, so they load the new hooks and skills.");
       return `${lines.join("\n")}\n`;
     }
     default:
@@ -374,6 +373,7 @@ function formatErrorEntry(err) {
 
 function formatHumanFailure(subcmd, rest, result) {
   const lines = [formatRefusal(result)];
+  if (subcmd === "update" && result.details?.path) lines.push(`the run is in ${result.details.path}`);
   const showErrors =
     subcmd === "start" ||
     (subcmd === "plan" && rest[0] === "check") ||
