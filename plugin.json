@@ -1,7 +1,7 @@
 {
   "name": "agent-swarm",
   "displayName": "Agent Swarm",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Multi-harness agent swarm (Antigravity, Claude Code; experimental: Codex CLI, Generic) with CLI-managed JSON state, lane isolation, green verification, independent reviews, and thin PreToolUse safety gates.",
   "suggestedPrompts": [
     "/agent-swarm docs/specs/",
