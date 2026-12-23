@@ -22,6 +22,10 @@ function startRepo(t, { config, plan, as = "agy" } = {}) {
     repoRoot,
     task: (id, model, ...rest) => cli(["task", "start", id, "--model", model, ...rest]),
     review: (kind, model, env) => cli(["review", "start", kind, "--model", model], env),
+    finishTests() {
+      assert.equal(cli(["task", "start", "t-test", "--model", "claude:sonnet"]).status, 0);
+      assert.equal(cli(["task", "done", "t-test"]).status, 0);
+    },
     build(model) {
       for (const id of ["t-test", "t-1"]) {
         const s = cli(["task", "start", id, "--model", model]);
@@ -145,7 +149,10 @@ function shell(repoRoot, command, role = null, extra = {}) {
   return decide("claude", JSON.stringify(payload), { env: { CLAUDE_PROJECT_DIR: repoRoot }, bundleRoot: REPO_ROOT });
 }
 const table = (repoRoot, rows) => {
-  for (const [role, command, verdict] of rows) assert.equal(shell(repoRoot, command, role).verdict, verdict, `${role ?? "root"}: ${command}`);
+  for (const [role, command, verdict] of rows) {
+    const res = shell(repoRoot, command, role);
+    assert.equal(res.verdict, verdict, `${role ?? "root"}: ${command} -> ${res.reason}`);
+  }
 };
 
 describe("commands.wrappers", () => {
@@ -228,4 +235,131 @@ describe("commands.readOnly", () => {
     for (const role of ["spec-reviewer", "quality-reviewer", "security-agent", "ui-agent"]) assert.equal(ok({ [role]: ["jq"] }), true, role);
     for (const bad of [{ "docs-agent": ["jq"] }, { "code-agent": ["jq"] }, { "ui-agent": [".*"] }, { "ui-agent": [""] }, { "ui-agent": "jq" }]) assert.equal(ok(bad), false, JSON.stringify(bad));
   });
+});
+
+describe("agent edits of the config", () => {
+  const S = "d3n-swarm/config@1";
+  const json = (o) => JSON.stringify({ schema: S, ...o }, null, 2);
+  const fileOf = (root) => path.join(root, ".swarm", "config.json");
+  const claude = (root, tool_name, tool_input, extra = {}, env = {}) =>
+    decide("claude", JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", permission_mode: "default", cwd: root, tool_name, tool_input, ...extra }), { env: { CLAUDE_PROJECT_DIR: root, ...env }, bundleRoot: REPO_ROOT });
+  const write = (root, content, extra, env) => claude(root, "Write", { file_path: fileOf(root), content }, extra, env);
+  const edit = (root, o) => claude(root, "Edit", { file_path: fileOf(root), ...o });
+  const agy = (root, name, args, extra = {}) =>
+    decide("agy", JSON.stringify({ toolCall: { name, args }, conversationId: "c", rootConversationId: "c", workspacePaths: [root], cwd: root, ...extra }), { env: {}, bundleRoot: REPO_ROOT });
+  const is = (res, verdict, ...texts) => {
+    assert.equal(res.verdict, verdict, JSON.stringify(res));
+    for (const x of texts) assert.ok(res.reason.includes(x), `${res.reason} should mention ${x}`);
+  };
+  const idle = (t, config) => makeTestFirstRepo(t, { config }).repoRoot;
+
+  test("idle main session: a valid write asks and names every changed setting", (t) => {
+    const root = idle(t, { defaultBranch: "main", retries: { maxReopens: 2 } });
+    fs.rmSync(path.dirname(fileOf(root)), { recursive: true });
+    is(write(root, json({ publish: { mode: "allow" } })), "ask", "publish", "allow"); // no .swarm/ yet
+    fs.mkdirSync(path.dirname(fileOf(root)));
+    fs.writeFileSync(fileOf(root), json({ defaultBranch: "main", retries: { maxReopens: 2 } }));
+    const res = write(root, json({ defaultBranch: "main", commands: { wrappers: ["abc"] }, testGlobs: ["t/**"] }));
+    is(res, "ask", "commands", "testGlobs", "retries (removed)");
+    assert.ok(!res.reason.includes("defaultBranch"), res.reason);
+    for (const permission_mode of ["acceptEdits", "auto", "plan"]) is(write(root, json(), { permission_mode }), "ask");
+    is(claude(root, "Write", { file_path: "src/../.swarm/config.json", content: json() }), "ask");
+  });
+
+  test("Edit is judged by its result", (t) => {
+    const root = idle(t, { retries: { maxReopens: 2, maxAttempts: 2 } });
+    is(edit(root, { old_string: '"maxReopens": 2', new_string: '"maxReopens": 5' }), "ask", "retries");
+    is(edit(root, { old_string: ": 2", new_string: ": 3", replace_all: true }), "ask", "retries");
+    is(edit(root, { old_string: ": 2", new_string: ": 3" }), "deny", "Write");
+    is(edit(root, { old_string: "missing", new_string: "x" }), "deny", "Write");
+    is(edit(root, { old_string: '"retries"', new_string: '"retry"' }), "deny", "retry");
+    is(edit(root, { old_string: '"maxReopens": 2', new_string: '"maxReopens": "$&"' }), "deny");
+    const multi = (edits) => claude(root, "MultiEdit", { file_path: fileOf(root), edits });
+    is(multi([{ old_string: '"maxReopens": 2', new_string: '"maxReopens": 4' }, { old_string: '"maxReopens": 4', new_string: '"maxReopens": 5' }]), "ask", ":5");
+    is(multi([]), "deny", "Write");
+  });
+
+  test("agy asks too; Codex and sessions that cannot ask get the paste text", (t) => {
+    const root = idle(t, { defaultBranch: "main" });
+    const Path = fileOf(root);
+    is(agy(root, "write_file", { Path, Content: json({ publish: { mode: "allow" } }) }), "ask", "publish");
+    is(agy(root, "edit_file", { Path, Target: '"main"', Replacement: '"dev"' }), "ask", "defaultBranch");
+    is(agy(root, "write_file", { Path, Content: "x", Append: true }), "deny");
+    is(agy(root, "write_file", { Path, Content: json() }, { conversationId: "child" }), "deny", "main session");
+    is(agy(root, "apply_edits", { edits: [{ path: Path, create: json() }], verify: "git push origin main" }), "ask", "config.json", "git push origin main");
+    is(agy(root, "apply_edits", { edits: [{ path: Path, create: json() }], verify: "rm -rf .swarm/archive" }), "deny");
+    const patch = `*** Begin Patch\n*** Add File: ${Path}\n+${JSON.stringify({ schema: S })}\n*** End Patch`;
+    const codex = decide("codex", JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", cwd: root, tool_name: "apply_patch", tool_input: { command: patch } }), { env: {}, bundleRoot: REPO_ROOT });
+    is(codex, "deny", "paste");
+    for (const permission_mode of ["bypassPermissions", "dontAsk", undefined]) is(write(root, json(), { permission_mode }), "deny", "paste");
+  });
+
+  test("subagents, invalid content, symlinks and other protected files are denied", (t) => {
+    const root = idle(t, { defaultBranch: "main" });
+    is(write(root, json(), { agent_id: "a", agent_type: "code-agent" }), "deny", "main session");
+    is(write(root, json(), {}, { SWARM_ROLE: "code-agent" }), "deny", "main session");
+    is(write(root, "{"), "deny", "not valid JSON");
+    is(write(root, "null"), "deny");
+    is(write(root, json({ nope: 1 })), "deny", "nope");
+    is(write(root, json({ commands: { wrappers: ["git"] } })), "deny", "git");
+    is(write(root, " ".repeat(6 * 1024 * 1024) + json()), "deny");
+    is(agy(root, "apply_edits", { edits: [{ path: fileOf(root), create: json() }, { path: path.join(root, ".swarm", "archive", "x"), create: "x" }] }), "deny");
+    for (const c of ["rm .swarm/config.json", "mv .swarm/config.json a", "echo x > .swarm/config.json"]) is(shell(root, c), "deny");
+    const target = path.join(root, "elsewhere.json");
+    fs.renameSync(fileOf(root), target);
+    fs.symlinkSync(target, fileOf(root));
+    is(write(root, json()), "deny");
+  });
+
+  test("denied while a run exists here, even corrupt or in a linked worktree that reads this file", (t) => {
+    const root = idle(t, { defaultBranch: "main" });
+    const wt = path.join(makeTempDir(t), "wt");
+    gitRun(root, ["worktree", "add", "-q", wt, "-b", "feat/wt"]);
+    is(write(root, json()), "ask");
+    fs.mkdirSync(path.join(wt, ".swarm", "current"), { recursive: true });
+    is(write(root, json()), "deny", wt);
+    fs.writeFileSync(fileOf(wt), json());
+    is(write(root, json()), "ask");
+    fs.mkdirSync(path.join(root, ".swarm", "current"));
+    is(write(root, json()), "deny", "run");
+  });
+
+  test("a session in a linked worktree cannot change the primary config it reads", (t) => {
+    const root = idle(t, { defaultBranch: "main" });
+    const wt = path.join(makeTempDir(t), "wt");
+    gitRun(root, ["worktree", "add", "-q", wt, "-b", "feat/wt"]);
+    is(claude(wt, "Write", { file_path: fileOf(root), content: json() }), "deny");
+    is(shell(wt, `echo x > ${fileOf(root)}`), "deny");
+    is(claude(wt, "Write", { file_path: fileOf(wt), content: json({ defaultBranch: "main" }) }), "ask");
+  });
+});
+
+test("a worker may mkdir its own task folder and nothing else in the run state", (t) => {
+  const task = (id, role, globs) => ({ id, role, globs, weight: "normal", deps: [], acs: ["AC-1"] });
+  const plan = makePlanObject({ tasks: [task("t-a", "code-agent", ["src/a/**"]), task("t-b", "code-agent", ["src/b/**"])] });
+  const r = startRepo(t, { plan, as: "claude", config: { commands: { wrappers: ["abc"] } } });
+  r.finishTests();
+  assert.equal(r.task("t-a", "claude:sonnet").status, 0);
+  const own = ".swarm/current/tasks/t-a";
+  table(r.repoRoot, [
+    ["code-agent", `mkdir -p ${own}`, "pass"],
+    ["code-agent", `mkdir -p ${r.repoRoot}/${own}/notes src/a/x`, "pass"],
+    ["code-agent", "cd .swarm/current/tasks && mkdir t-a", "pass"],
+    ["code-agent", `abc mkdir -p ${own}`, "pass"],
+    ["code-agent", `mkdir -p ${own} && rm -rf .swarm/current`, "deny"],
+    ["code-agent", `mkdir -p ${own} .swarm/current/tasks/t-b`, "deny"],
+    ["code-agent", `mkdir -p ${own} > .swarm/current/run.json`, "deny"],
+    ["code-agent", `mkdir -p ${own}/../t-b`, "deny"],
+    ["code-agent", `mkdir -p ${own}/$X`, "deny"],
+    ["code-agent", `mkdir -p ${own}/{a,../../../archive}`, "deny"],
+    ["code-agent", "mkdir -p .swarm/current/tasks/t-b", "deny"],
+    ["code-agent", "mkdir -p .swarm/current", "deny"],
+    ["code-agent", `touch ${own}/exit.md`, "deny"],
+    ["code-agent", `echo x > ${own}/exit.md`, "deny"],
+    ["test-agent", `mkdir -p ${own}`, "deny"],
+    ["spec-reviewer", `mkdir -p ${own}`, "deny"],
+    [null, `mkdir -p ${own}`, "deny"]
+  ]);
+  assert.equal(r.task("t-b", "claude:sonnet").status, 0);
+  table(r.repoRoot, [["code-agent", `mkdir -p ${own}`, "deny"]]); // two running tasks, session not bound to one
 });

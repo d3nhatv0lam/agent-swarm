@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadRoleDefaults } from "./agents.mjs";
+import { configEditDecision } from "./config-edit.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
 import { inspect } from "./hook-rules.mjs";
@@ -14,7 +15,7 @@ import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "
 import { publishDecision } from "./publish.mjs";
 import { readOnlyCommandWrites } from "./readonly-rules.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
-import { readConfig } from "./schema.mjs";
+import { primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
 import { scan } from "./shell-scan.mjs";
 import { commandStart } from "./wrappers.mjs";
 
@@ -179,7 +180,9 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const homeReal = normAbs(os.homedir());
   // When the home directory is a symlink, commands name the bundle through the unresolved path.
   const viaHome = bundleReal && isSameOrInside(bundleReal, homeReal) ? path.join(os.homedir(), path.relative(homeReal, bundleReal)) : null;
-  const protectedRoots = [...new Set([bundleRoot, bundleReal, viaHome].filter(Boolean))];
+  // A linked worktree without its own config reads the primary one, so its sessions may not change that file.
+  const sharedConfig = paths ? primaryConfigFileForLinkedWorktree(paths) : null;
+  const protectedRoots = [...new Set([bundleRoot, bundleReal, viaHome, sharedConfig].filter(Boolean))];
   const hookConfigReals = repoReal
     ? HOOK_CONFIG_FILES.map((rel) => normAbs(path.join(repoReal, rel)))
     : [];
@@ -208,7 +211,12 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     (bundleReal !== null && isSameOrInside(real, bundleReal)) ||
     hookConfigReals.some((hc) => real === hc);
 
-  // 1. File-tool checks: bundle/hook config (always) and protected state/archive (when paths is present).
+  const isRoot = isRootSession(ctx, env);
+  const canAsk = Boolean(ctx?.canAsk) && isRoot;
+  const asks = []; // reasons to ask the human; any deny below wins over them
+  const allowed = () => (asks.length > 0 ? { verdict: "ask", reason: asks.join("; ") } : PASS);
+
+  // 1. File-tool checks: bundle/hook config (always), protected state/archive and repo config (when paths is present).
   for (const p of editPaths) {
     if (isBundleOrHookConfig(normAbs(p))) {
       return deny(`[E_BUNDLE_WRITE] Writing to bundle or hook config is forbidden: ${p}`);
@@ -219,7 +227,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     const configReal = normAbs(paths.configFile);
     const protectedFilesReals = [
       ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name))),
-      configReal
+      ...(sharedConfig ? [normAbs(sharedConfig)] : [])
     ];
     for (const p of editPaths) {
       const real = normAbs(p);
@@ -227,7 +235,19 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         return deny(`[E_STATE_WRITE] Direct edits to v3 state or archive are forbidden: ${p}`);
       }
     }
+    if (editPaths.some((p) => normAbs(p) === configReal)) {
+      const changes = (ctx.fileChanges ?? []).filter((c) => normAbs(c.path) === configReal);
+      const d = configEditDecision(changes, { paths, bundleRoot, harness: ctx.harness, isRoot, canAsk });
+      if (d.verdict === "deny") return d;
+      asks.push(d.reason);
+    }
   }
+
+  const sessionOf = (run) => {
+    const roleDefaults = loadRoleDefaults(bundleRoot);
+    const workerRoles = new Set(Object.keys(roleDefaults).filter((r) => r !== "orchestrator"));
+    return { roleDefaults, ...resolveV3Session(ctx, { run, sessions: readV3Sessions(paths), env, workerRoles }) };
+  };
 
   // 2. Shell writes to bundle or hook config.
   let h = findHit("bundle", "hookConfig");
@@ -235,17 +255,28 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     return deny(`[E_BUNDLE_WRITE] Writing to bundle or hook config is forbidden (ask the user to run it): ${said(h)}`);
   }
 
-  // 3. Shell writes to run state.
-  h = findHit("state");
+  // 3. Shell writes to run state. A worker may create its own running task's folder, as its Write tool does.
+  let worker;
+  const makesOwnTaskDir = (hit, base) => {
+    if (!hit.mkdir || /[$`*?[{]/.test(hit.mkdir) || !paths) return false;
+    if (worker === undefined) {
+      worker = null;
+      try {
+        const { run } = readRun(paths, bundleRoot ? { bundleRoot } : {});
+        const s = sessionOf(run);
+        if (run.status === "ACTIVE" && s.role && s.role !== "orchestrator" && !s.roleDefaults[s.role]?.readOnly) worker = { run, ...s };
+      } catch {} // no run, or a corrupt one: stays denied
+    }
+    return worker !== null && allowedWrite(worker.run, worker.role, path.resolve(base ?? repoReal, hit.mkdir), { paths, taskId: worker.taskId, allowGlobParents: true });
+  };
+  h = inspected.flatMap((item) => item.hits.filter((hit) => hit.group === "state" && !makesOwnTaskDir(hit, item.cwd)))[0];
   if (h) {
     return deny(`[E_STATE_WRITE] Writing to run state is forbidden (use \`d3n-swarm\` commands to change run state): ${said(h)}`);
   }
 
   // 4. Publish, deploy, and self opt-in checks (per command cwd).
   const running = Boolean(paths && fs.existsSync(paths.currentDir));
-  const canAsk = Boolean(ctx?.canAsk) && isRootSession(ctx, env);
   const branches = new Map();
-  let ask = null;
   for (const item of inspected) {
     for (const hit of item.hits) {
       if (hit.group !== "optIn" && hit.group !== "publish" && hit.group !== "deploy") continue;
@@ -259,7 +290,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         branches
       });
       if (d?.verdict === "deny") return d;
-      if (d?.verdict === "ask") ask ??= d;
+      if (d?.verdict === "ask") asks.push(d.reason);
     }
   }
 
@@ -313,20 +344,17 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
 
     // Role resolution, file-tool write permissions, and role command allowlists.
     if (editPaths.length === 0 && commands.length === 0) {
-      return ask ?? PASS;
+      return allowed();
     }
     if (!run) {
       try {
         ({ run } = readRun(paths, bundleRoot ? { bundleRoot } : {}));
       } catch {
-        return ask ?? PASS;
+        return allowed();
       }
     }
 
-    const roleDefaults = loadRoleDefaults(bundleRoot);
-    const workerRoles = new Set(Object.keys(roleDefaults).filter((r) => r !== "orchestrator"));
-    const sessions = readV3Sessions(paths);
-    const { role, taskId } = resolveV3Session(ctx, { run, sessions, env, workerRoles });
+    const { roleDefaults, role, taskId } = sessionOf(run);
     const specDir = specDirOf(run);
     const ambiguousUnpinned = isAmbiguousUnpinned(run, role, taskId);
 
@@ -416,5 +444,5 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     }
   }
 
-  return ask ?? PASS;
+  return allowed();
 }

@@ -192,7 +192,8 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       writes.push(full);
       writeEntries.push({ target: curDir && !/^[/~$]/.test(target) && !/^[A-Za-z]:[/\\]/.test(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
       const group = protectedGroup(full, opts) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, expandHome(full).replace(/(\/\*?)+$/, ""))) ? "bundle" : null);
-      if (group) hits.push({ group, argv });
+      // The guard lets a worker create its own task folder, so it needs the target.
+      if (group) hits.push({ group, argv, ...(isMaker && /^(mkdir|md)$/.test(argv[0]) ? { mkdir: writeEntries.at(-1).target } : {}) });
     };
     for (const seg of segs) {
       const argv = argvOf(seg.words, wrappers);

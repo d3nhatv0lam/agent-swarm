@@ -357,7 +357,8 @@ export function validate(schema, value, { schemas = {} } = {}) {
   return { ok: errors.length === 0, errors };
 }
 
-function primaryConfigFileForLinkedWorktree(paths, fsImpl) {
+/** The primary worktree's config file when `paths` is a linked worktree, else null. */
+export function primaryConfigFileForLinkedWorktree(paths, fsImpl = fs) {
   const repoRoot = paths?.repoRoot;
   if (!repoRoot) return null;
   const dotGit = path.join(repoRoot, ".git");

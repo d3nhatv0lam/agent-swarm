@@ -188,7 +188,7 @@ export function allowedWrite(
     }
     for (const t of candidates) {
       const relTask = relativeTo(realTarget, path.join(realCurrent, "tasks", t.id));
-      if (relTask !== null && relTask !== "") return true;
+      if (relTask !== null && (relTask !== "" || allowGlobParents)) return true; // "" is the folder itself, for mkdir
       if (relRepo !== null && relRepo !== "" && !inSwarm) {
         if (matchesAny(relRepo, t.globs ?? [])) return true;
         if (allowGlobParents && isGlobAncestorDir(relRepo, t.globs ?? [])) return true;
