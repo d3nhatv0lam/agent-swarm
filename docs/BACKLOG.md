@@ -26,7 +26,7 @@ Deferred ideas and post-`v0.1.0` improvements to evaluate later.
   - Its docs describe `PreToolUse` hooks and subagents, so a full adapter looks possible. Until then, the README explains how to use Kimi through Claude Code.
 
 - **Not tested for the repo config** *(2026-12-23, plan `2026-12-22-repo-config`)*
-  - **The question in an interactive session:** only headless sessions were tried. Check that Claude Code and Antigravity show the whole question.
+  - **The question in an interactive Antigravity session:** only headless sessions were tried. The user confirmed on 2026-12-23 that Claude Code shows it correctly.
   - **Codex CLI:** config edits and declared commands have unit tests only, no live session.
   - **Windows and macOS:** only read, not run. If `agy` is installed as `agy.cmd`, the CLI cannot start it, so `review start` refuses a reviewer from the builder's family even when the account has no other.
   - **Hook timeout:** what each harness does when the hook takes longer than 10 s.
