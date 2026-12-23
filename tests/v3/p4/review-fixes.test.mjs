@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as amendCmd from "../../../scripts/lib/cmd/amend.mjs";
 import * as ownerCmd from "../../../scripts/lib/cmd/owner.mjs";
-import { loadModels } from "../../../scripts/lib/models.mjs";
+import { loadModels } from "../helpers.mjs";
 import { readRun, resolveRun, writeRun } from "../../../scripts/lib/run.mjs";
 import {
   REPO_ROOT,

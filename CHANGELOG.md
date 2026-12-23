@@ -12,9 +12,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A repeated review covers only what changed. `review start` returns a `scope` with the files changed since the last review of that kind and that reviewer's last verdict. It asks for a full review when the last one did not finish or cannot be trusted, and `--full` forces one.
 - `review start` returns the reviewer's model and `effort` in `dispatch`, and records the effort in `run.json`.
 - `plan check`, `spec check` and `start` warn with `ac-untested` when no `test-agent` task covers an acceptance criterion.
+- `.swarm/config.json` accepts `models`: your own model lists for this repo, which an upgrade does not overwrite. An invalid config now makes `task start` and `review start` refuse.
+- `.swarm/config.json` accepts `commands`: `wrappers` names tools that run another command, so `abc git push` is checked like `git push`, and `readOnly` adds commands for a reviewer role.
+- An agent can propose a change to `.swarm/config.json` when no run is active, and you approve it. Codex CLI cannot ask, so there the agent prints the JSON for you to paste. **On Antigravity with `--dangerously-skip-permissions`, the change is approved without being shown.**
+- README: how to use Kimi or DeepSeek models through Claude Code (not tested).
 - New skill `d3n-test-audit`: picks edge cases that fit the kind of problem and finds tests that would still pass if the code were wrong. `d3n-plan-intake`, `test-agent` and `quality-reviewer` use it.
 
 ### Changed
+- Model lists name families instead of versions (`agy:gemini-*neon`), and the orchestrator picks the first one your Antigravity account offers. Helium is now in every list, Claude through Antigravity in `heavy`, `normal` and `reviewer`, and Neon also in `reviewer`.
+- **Upgrade note:** older versions reject a config that has `models` or `commands`. Add them only after every install that uses the repo is upgraded.
 - **Breaking:** `close` refuses a review that says `PASS` without at least one bullet under `Evidence:` (`E_REVIEW_INVALID`, reason `MISSING_EVIDENCE`).
 - Reviewers finish everything they were asked to check before writing `PASS` or `FAIL`, and write `INCONCLUSIVE` otherwise. `spec-reviewer` labels each finding `missing`, `partial`, `contradicts` or `unrequested`.
 - When a review is `INCONCLUSIVE`, the orchestrator repeats it or asks you, instead of reopening a task that has no defect.
@@ -25,6 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** `--local` no longer accepts `agy`; install Antigravity with `--global`. An old local copy that Antigravity loads is kept, with a warning.
 
 ### Fixed
+- `review start` no longer refuses forever on Antigravity when the only other reviewer models in the list are not in your account.
+- Workers can create their own task folder with `mkdir`.
+- An agent can no longer change the `.swarm/config.json` of another checkout or worktree. Before, a session in a linked worktree could change the main one, which it reads when it has none.
+- `rtk cd <dir>` and `sudo cd <dir>` no longer make the hook judge the next commands by the wrong folder. Reviewers must use plain `cd`. After a reviewer's command has left the repo (`cd /tmp; cd <repo>; git diff`), `git` is denied for the rest of that command, because the `cd` back may fail.
 - Without `--json`, `task start` and `review start` now print `dispatch`, and warnings are shown in full. Before, only their number was printed.
 - Claude Code: agent prompts use Claude's tool names, such as `Read` instead of `read_file`.
 - `docs-agent` is no longer told to run a command, which it cannot do, and `d3n-nfr-audit` and `d3n-ui-audit` name report paths that reviewers may write.

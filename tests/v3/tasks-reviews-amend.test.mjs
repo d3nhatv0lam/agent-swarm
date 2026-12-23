@@ -10,7 +10,8 @@ import { hashOf } from "../../scripts/lib/cmd/guards.mjs";
 import * as ownerCmd from "../../scripts/lib/cmd/owner.mjs";
 import * as statusCmd from "../../scripts/lib/cmd/status.mjs";
 import { contentFp, listFiles } from "../../scripts/lib/git.mjs";
-import { dispatchFor, loadModels } from "../../scripts/lib/models.mjs";
+import { dispatchFor } from "../../scripts/lib/models.mjs";
+import { loadModels } from "./helpers.mjs";
 import { attribute } from "../../scripts/lib/perm.mjs";
 import { readRun, resolveRun, writeRun } from "../../scripts/lib/run.mjs";
 import {

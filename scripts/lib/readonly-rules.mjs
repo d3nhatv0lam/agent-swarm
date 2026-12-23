@@ -1,3 +1,5 @@
+import { commandStart } from "./wrappers.mjs";
+
 /**
  * Options that let an allowlisted "read-only" command write a file or run another program.
  * Plain spellings only, like hook-rules.mjs. Used for read-only roles.
@@ -36,11 +38,10 @@ function gitWrites(args) {
   return rest.some((a, i) => (valued.test(rest[i - 1] ?? "") ? false : a.startsWith("-") ? !/^(-[arvli]+|--(ignore-case|(no-)?abbrev|all|remotes|verbose|list|show-current|(no-)?contains|(no-)?merged|points-at|sort|format|(no-)?color|(no-)?column)(=.*)?)$/.test(a) : !lists));
 }
 
-/** True when the words of one command (env assignments first, `rtk` prefix allowed) can write or execute. */
-export function readOnlyCommandWrites(words) {
-  let i = 0;
-  for (; i < words.length && /^\w+\+?=/.test(words[i]); i++) if (RISKY_ENV.test(words[i]) && !SAFE_ENV.test(words[i])) return true;
-  if (words[i] === "rtk") i += words[i + 1] === "bypass" ? 2 : 1;
+/** True when the words of one command (env assignments and wrappers first) can write or execute. */
+export function readOnlyCommandWrites(words, wrappers = []) {
+  const i = commandStart(words, wrappers);
+  if (words.slice(0, i).some((w) => RISKY_ENV.test(w) && !SAFE_ENV.test(w))) return true;
   const prog = (words[i] ?? "").toLowerCase().replace(/\.exe$/, ""), args = words.slice(i + 1);
   switch (prog) {
     case "git": return gitWrites(args);

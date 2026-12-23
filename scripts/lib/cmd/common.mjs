@@ -258,7 +258,7 @@ export const FIX_HINTS = Object.freeze({
   E_OUT_OF_SCOPE: "revert or move edits outside the task owns globs",
   E_REVIEW_INVALID: "re-run the review for the current contentFp with a valid reviewer",
   E_AMEND_NEEDS_HUMAN: "run d3n-swarm plan amend from an interactive TTY with human confirmation",
-  E_MODEL_NOT_ALLOWED: "select an allowed model from models.json for this role",
+  E_MODEL_NOT_ALLOWED: "select a model listed in details.allowed (from the plan, the repo config, or models.json)",
   E_MODEL_DIVERSITY: "select a reviewer model different from the implementer model",
   E_BAD_TASK_STATE: "check task state with d3n-swarm status before transitioning",
   E_ATTEMPTS_EXHAUSTED: "escalate to a human; task retry attempts are exhausted",

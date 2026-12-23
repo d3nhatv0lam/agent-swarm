@@ -244,7 +244,7 @@ flowchart LR
 
 ## Configuration & Model Routing
 
-Optional per-repository settings go in `.swarm/config.json`. Only humans may edit this file; hooks block agent writes to it.
+Optional per-repository settings go in `.swarm/config.json`. An agent may propose a change to this file, and you approve it; see [Changing the config through an agent](#changing-the-config-through-an-agent).
 
 ```json
 {
@@ -265,6 +265,16 @@ Optional per-repository settings go in `.swarm/config.json`. Only humans may edi
     "maxReviewStarts": 3,
     "maxQuotaRetries": 6
   },
+  "models": {
+    "reviewer": [
+      { "model": "agy:gemini-*carbon", "effort": "high" },
+      { "model": "claude:opus", "effort": "high" }
+    ]
+  },
+  "commands": {
+    "wrappers": ["abc", "abc run"],
+    "readOnly": { "spec-reviewer": ["jq"] }
+  },
   "worktree": {
     "dir": "../.swarm-worktrees",
     "bootstrap": ["npm", "ci"],
@@ -275,7 +285,32 @@ Optional per-repository settings go in `.swarm/config.json`. Only humans may edi
 
 - `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
 - `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` or `abort`.
-- Model routing lives in [`models.json`](models.json) (`weights.heavy|normal|light`, `reviewer`, `orchestrator`) and is resolved at dispatch time by `d3n-swarm task start` and `review start`.
+- `models`: your own lists for `light`, `normal`, `heavy` and `reviewer`. Each list you give replaces that list in the bundle's [`models.json`](models.json); `models` in a `plan.json` wins over both. See [Model lists](#model-lists).
+- `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped, and it must be followed by one plain command. Characters such as `|`, `;`, `>` and `$` are refused there even in quotes (`abc rg "a|b"`), because some wrappers pass the text to a shell. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
+- `commands.readOnly`: extra commands for `spec-reviewer`, `quality-reviewer`, `security-agent` or `ui-agent`, matched by whole words. **The hook cannot tell whether a program it does not know writes files:** adding `node` or `npm test` lets that reviewer change the repo. Reviewers can run these commands only inside the repo and outside `.swarm/`.
+
+### Model lists
+
+Each list names models in order of preference. The orchestrator uses the first one that is available, and `task start` and `review start` refuse models that are not in the list.
+
+`*` stands for a version, so a new release needs no edit: `agy:gemini-*neon` matches `gemini-4-neon`. On Antigravity, the orchestrator runs `agy models` to see what your account offers, so the same lists work after you switch accounts. A completely new model family must be added by hand, because `agy models` does not say how strong a model is. `claude:opus` and `claude:sonnet` always mean the latest version.
+
+**Kimi, DeepSeek and other providers** can work through Claude Code when they offer an Anthropic-compatible endpoint. Set the variables from their guide ([Kimi](https://www.kimi.com/code/docs/en/third-party-tools/claude-code.html), [DeepSeek](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/)) before you start Claude Code. We have not tested this. Two things to know:
+- The run still records `claude:opus` or `claude:sonnet`, not the real model.
+- If both names point to the same model, the check that the reviewer differs from the builder cannot notice it.
+
+### Changing the config through an agent
+
+Ask the agent for the change. When no run is active, the hook checks the new content and asks you, naming every setting that changes. A change too long to show in full is denied.
+
+| Harness | What happens |
+| :--- | :--- |
+| Claude Code | You approve or refuse in the prompt. Denied in `bypassPermissions` and `dontAsk` modes. |
+| Antigravity | Same prompt. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode` unseen. |
+| Codex CLI | Its hooks cannot ask, so the edit is denied and the agent prints the JSON for you to paste. |
+| Generic | No hooks, so nothing is blocked or asked. |
+
+Agents cannot change the config during a run, through a shell command, from a subagent, or in another checkout or worktree. You can edit it by hand at any time; new model lists apply to the next `task start` or `review start`.
 
 ---
 

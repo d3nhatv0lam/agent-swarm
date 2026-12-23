@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { head } from "../git.mjs";
-import { dispatchFor, loadModels, pickEntry } from "../models.mjs";
+import { dispatchFor, loadModels, modelList, pickEntry } from "../models.mjs";
 import { RUN_FILE_RESERVE, resolveRun, writeRun } from "../run.mjs";
 import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags, readRetryCaps } from "./common.mjs";
 import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
@@ -119,8 +119,7 @@ export async function start(args = [], ctx = {}) {
     }
 
     const models = loadModels(bundleRoot);
-    const snapPlan = snapshotPlan(snapshot);
-    const list = snapPlan?.models?.[task.weight] ?? models.weights[task.weight];
+    const list = modelList(task.weight, { plan: snapshotPlan(snapshot), models, paths, bundleRoot, fs: fsImpl });
     const entry = pickEntry(list, model, effort);
     if (entry === null) {
       throwFail(

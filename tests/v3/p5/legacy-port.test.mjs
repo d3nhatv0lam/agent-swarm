@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { loadModels } from "../../../scripts/lib/models.mjs";
+import { loadModels } from "../helpers.mjs";
 import { resolveRun } from "../../../scripts/lib/run.mjs";
 import { decide } from "../../../scripts/lib/run-hook.mjs";
 import {

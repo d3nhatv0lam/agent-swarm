@@ -5,7 +5,7 @@ import path from "node:path";
 import * as amendCmd from "../../../scripts/lib/cmd/amend.mjs";
 import { resolveContractPaths } from "../../../scripts/lib/cmd/guards.mjs";
 import { planFp } from "../../../scripts/lib/git.mjs";
-import { loadModels } from "../../../scripts/lib/models.mjs";
+import { loadModels } from "../helpers.mjs";
 import { resolveRun } from "../../../scripts/lib/run.mjs";
 import { validate } from "../../../scripts/lib/schema.mjs";
 import {

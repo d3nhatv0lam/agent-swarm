@@ -4,103 +4,28 @@
  */
 import os from "node:os";
 import path from "node:path";
+import { scan } from "./shell-scan.mjs";
+import { progOf, wrapperLength } from "./wrappers.mjs";
 
-const MAX_NEST = 20;
 const words = (s) => s.split(" ");
 const KEYWORDS = new Set(words("then do else elif if while until { ! time coproc"));
-const LAUNCHERS = new Set(words("sudo env command nohup exec nice timeout xargs builtin rtk npx bunx pnpx uvx"));
+export const LAUNCHERS = new Set(words("sudo env command nohup exec nice timeout xargs builtin rtk npx bunx pnpx uvx"));
 const SHELLS = new Set(words("sh bash zsh dash ksh pwsh powershell cmd"));
 const OPT_IN = /^(\$env:AGENT_SWARM_ALLOW_PUBLISH(=|$)|AGENT_SWARM_ALLOW_PUBLISH=)/i;
-
-/** Segments {words, redirects}; text of $(…) and `…` is scanned as commands, heredoc bodies are dropped. */
-export function scan(src) {
-  const segs = [];
-  const run = (start, close, depth) => {
-    let seg = { words: [], redirects: [] };
-    let word = null, redirect = null, parens = 0, i = start;
-    const heredocs = [];
-    const add = (s) => { word = (word ?? "") + s; };
-    const endWord = () => {
-      if (word === null) return;
-      if (redirect === "heredoc") heredocs.push(word);
-      else if (redirect === "file") seg.redirects.push(word);
-      else if (!redirect) seg.words.push(word);
-      word = redirect = null;
-    };
-    const endSeg = () => {
-      endWord();
-      redirect = null;
-      if (seg.words.length || seg.redirects.length) segs.push(seg);
-      seg = { words: [], redirects: [] };
-    };
-    const joined = () => { const m = /^\\\r?\n/.exec(src.slice(i, i + 3)); if (m) i += m[0].length - 1; return Boolean(m); }; // line continuation
-    const nested = () => { // at "$(" or "`"
-      const tick = src[i] === "`";
-      i = run(i + (tick ? 1 : 2), tick ? "`" : ")", depth + 1);
-      add("$()");
-    };
-    const opens = () => depth < MAX_NEST && (src.startsWith("$(", i) || (src[i] === "`" && close !== "`"));
-    for (; i < src.length; i++) {
-      const c = src[i];
-      if (c === "\\") { if (!joined()) add(src[++i] ?? ""); continue; }
-      if (c === "'") { const e = src.indexOf("'", i + 1); add(src.slice(i + 1, e < 0 ? src.length : e)); i = e < 0 ? src.length : e; continue; }
-      if (c === '"') {
-        add("");
-        for (i++; i < src.length && src[i] !== '"'; i++) {
-          if (opens()) nested();
-          else if (src[i] === "\\") { if (!joined()) add(src[++i] ?? ""); }
-          else add(src[i]);
-        }
-        continue;
-      }
-      if (opens()) { nested(); continue; }
-      if (c === close && parens === 0) { endSeg(); return i; }
-      if (c === "#" && word === null) { const e = src.indexOf("\n", i); if (e < 0) break; i = e - 1; continue; }
-      if (src.startsWith("<<<", i)) { endWord(); i += 2; continue; }
-      if (src.startsWith("<<", i)) { endWord(); i += src[i + 2] === "-" ? 2 : 1; redirect = "heredoc"; continue; }
-      if (c === "<" || c === ">" || src.startsWith("&>", i)) {
-        if (word !== null && /^\d+$/.test(word)) word = null;
-        endWord();
-        if (c === "<" && src[i + 1] === ">") continue;
-        if (c === "&") i++;
-        if (c !== "<" && /[>|!]/.test(src[i + 1] ?? "")) i++;
-        if (src[i + 1] === "&") { i++; const m = /^(\d+|-)(?=[\s;|&()<>]|$)/.exec(src.slice(i + 1, i + 12)); if (m) { i += m[0].length; continue; } }
-        redirect = c === "<" ? "in" : "file";
-        continue;
-      }
-      if (c === "\n") {
-        endSeg();
-        while (heredocs.length) {
-          const tag = heredocs.shift();
-          for (let done = false; !done && i < src.length;) {
-            const e = src.indexOf("\n", i + 1), end = e < 0 ? src.length : e;
-            done = src.slice(i + 1, end).trim() === tag;
-            i = end;
-          }
-        }
-        continue;
-      }
-      if (c === "(") parens++;
-      if (c === ")" && parens > 0) parens--;
-      if (/[;|&()`]/.test(c)) { endSeg(); continue; }
-      if (/\s/.test(c)) { endWord(); continue; }
-      add(c);
-    }
-    endSeg();
-    return i;
-  };
-  run(0, null, 0);
-  return segs;
-}
 
 const LAUNCHER_OPTS = { sudo: /^-[ug]$/, timeout: /^(-s|--signal)$/, xargs: /^-[Ida]$/, env: /^-[uC]$/, npx: /^(-p|--package)$/ };
 const TWO_WORD = { pnpm: /^(dlx|exec)$/, yarn: /^(dlx|exec)$/, npm: /^(exec|x)$/, bun: /^x$/, uv: /^run$/, pipx: /^run$/, poetry: /^run$/, rtk: /^bypass$/ };
 
-/** Drops keywords, NAME=value and launchers; returns [program, ...args]. */
-function argvOf(list) {
+/** Drops keywords, NAME=value, launchers and declared wrappers; returns [program, ...args]. */
+function argvOf(list, wrappers) {
   for (let i = 0; i < list.length;) {
     if (KEYWORDS.has(list[i]) || /^\w+\+?=/.test(list[i])) { i++; continue; }
-    const prog = list[i].split(/[/\\]/).pop().replace(/(?<=.)@.*/, "").replace(/\.(exe|cmd)$/i, "").toLowerCase();
+    const wrapped = wrapperLength(list, i, wrappers, (a, b) => progOf(a) === progOf(b));
+    if (wrapped > 0) {
+      for (i += wrapped; i < list.length && list[i].startsWith("-");) i++;
+      continue;
+    }
+    const prog = progOf(list[i]);
     const next = list[i + 1], two = Boolean(next && Object.hasOwn(TWO_WORD, prog) && TWO_WORD[prog].test(next));
     if (two || LAUNCHERS.has(prog)) {
       const valued = !two && Object.hasOwn(LAUNCHER_OPTS, prog) ? LAUNCHER_OPTS[prog] : null;
@@ -197,6 +122,7 @@ const expandHome = (p) => p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.h
 function protectedGroup(raw, { repoRoot, protectedRoots }) {
   let p = path.posix.normalize(expandHome(raw ?? "").replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".")).replace(/(.)\/$/, "$1");
   if (protectedRoots.some((r) => inRoot(p, r))) return "bundle";
+  if (/\/\.swarm\/config\.json$/i.test(p)) return "state"; // any checkout's
   if (/^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
   if (p.startsWith("/")) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
   if (/(^|\/)\.agents\/plugins\/agent-swarm($|\/)/.test(p)) return "bundle";
@@ -208,6 +134,12 @@ const isHookDir = (p) => /(^|\/)\.(claude|codex)(\/?\*)?\/?$/.test(p);
 const WRITERS = new Set(words("rm mv cp tee touch mkdir rmdir ln chmod chown truncate install dd rename shred unlink rsync del copy move erase ren rd md set-content add-content clear-content out-file remove-item move-item copy-item new-item rename-item"));
 const LAST_ONLY = new Set(words("cp copy copy-item install rsync"));
 const MAKERS = new Set(words("mkdir md touch new-item"));
+
+/** Programs whose arguments the rules above and below judge. */
+export const CHECKED = new Set([
+  ...words("git gh sed perl node python python3 py eval export declare typeset set setx cd pushd popd chdir set-location mvn gradle agent-swarm"),
+  ...SHELLS, ...WRITERS, ...[PUBLISH, DEPLOY, DEPS, ALIAS, TWO_WORD].flatMap(Object.keys)
+]);
 
 /** Write targets of one command, with the rule exceptions for hook-config directories applied. */
 function targetsOf(argv) {
@@ -243,7 +175,7 @@ function targetsOf(argv) {
 }
 
 /** @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[]}} */
-export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null } = {}) {
+export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null, wrappers = [] } = {}) {
   protectedRoots = protectedRoots.map((r) => r.replaceAll("\\", "/")); const hits = [], writes = [], writeEntries = [], opts = { repoRoot, protectedRoots };
   const keepBase = (p) => (p && (protectedRoots.some((r) => inRoot(expandHome(p), r)) || (!/^(~|\$HOME)/.test(p) && PROTECTED_DIR.test(p))) ? p : "");
   const normDir = (p) => (p ? path.posix.normalize(p.replace(/\\/g, "/")).replace(/(.)\/$/, "$1") : "");
@@ -261,16 +193,23 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       writes.push(full);
       writeEntries.push({ target: curDir && !/^[/~$]/.test(target) && !/^[A-Za-z]:[/\\]/.test(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
       const group = protectedGroup(full, opts) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, expandHome(full).replace(/(\/\*?)+$/, ""))) ? "bundle" : null);
-      if (group) hits.push({ group, argv });
+      // The guard lets a worker create its own task folder. It checks the target from here and from the start folder, since a `cd` may fail or end with its subshell.
+      if (group) hits.push({ group, argv, ...(isMaker && /^(mkdir|md)$/.test(argv[0]) ? { mkdir: [writeEntries.at(-1).target, target] } : {}) });
     };
     for (const seg of segs) {
-      const argv = argvOf(seg.words);
+      const argv = argvOf(seg.words, wrappers);
       if (seg.words.slice(0, seg.words.length - argv.length + 1).some((w) => OPT_IN.test(w)) || (/^(export|declare|typeset|setx?)$/.test(argv[0]) && argv.slice(1).some((w) => /^AGENT_SWARM_ALLOW_PUBLISH(=|$)/.test(w)))) hits.push({ group: "optIn", argv: seg.words });
       for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words, false);
+      const lead = seg.words.slice(0, seg.words.length - argv.length);
+      if (wrappers.length > 0 && depth < 3) {
+        // abc "git push" or abc "CI=1 git push": the wrapper may pass the text to a shell
+        for (const w of [...lead, seg.words[lead.length] ?? ""]) if (/\s/.test(w)) visit(scan(w), depth + 1, base, curDir);
+      }
       if (!argv.length) continue;
       const prog = argv[0], args = argv.slice(1);
       moved ||= moves(prog, args);
       if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
+        if (!lead.every((w) => KEYWORDS.has(w) || /^(command|builtin|-p|\w+\+?=.*)$/s.test(w))) continue; // `sudo cd x` does not move this shell
         const to = args.find((a) => !a.startsWith("-")) ?? "~";
         base = keepBase(path.posix.normalize(base && !/^[/~$]/.test(to) ? `${base}/${to}` : to).replace(/(.)\/$/, "$1"));
         curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(/^[/]|^[A-Za-z]:[/\\]/.test(to) || !curDir ? to : `${curDir}/${to}`);

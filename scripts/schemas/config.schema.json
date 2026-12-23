@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "config.schema.json",
-  "title": ".swarm/config.json — optional per-repo settings written by a human; hooks block agent writes (R-021)",
+  "title": ".swarm/config.json — optional per-repo settings approved by a human; hooks ask before an agent edit or deny it (R-021)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -100,6 +100,55 @@
       },
       "description": "Per-task and per-review-kind escalation caps before E_ATTEMPTS_EXHAUSTED."
     },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "light": {
+          "$ref": "models.schema.json#/$defs/list"
+        },
+        "normal": {
+          "$ref": "models.schema.json#/$defs/list"
+        },
+        "heavy": {
+          "$ref": "models.schema.json#/$defs/list"
+        },
+        "reviewer": {
+          "$ref": "models.schema.json#/$defs/list"
+        }
+      },
+      "description": "Model lists for this repo. Each list replaces the one in models.json; plan.json models win over both."
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wrappers": {
+          "$ref": "#/$defs/commandList",
+          "description": "Tools that run another command, such as `abc git push`. The hook skips them and checks the real command."
+        },
+        "readOnly": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "spec-reviewer": {
+              "$ref": "#/$defs/commandList"
+            },
+            "quality-reviewer": {
+              "$ref": "#/$defs/commandList"
+            },
+            "security-agent": {
+              "$ref": "#/$defs/commandList"
+            },
+            "ui-agent": {
+              "$ref": "#/$defs/commandList"
+            }
+          },
+          "description": "Extra commands per read-only role, matched by whole words. The hook cannot tell whether they write: adding node or npm test lets that role change the repo."
+        }
+      },
+      "description": "Command-line tools the hook does not know."
+    },
     "worktree": {
       "type": "object",
       "additionalProperties": false,
@@ -129,6 +178,14 @@
     }
   },
   "$defs": {
+    "commandList": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._/@+][A-Za-z0-9._/@+-]*( [A-Za-z0-9._/@+-]+)*$"
+      },
+      "description": "Plain words separated by one space; not a regex."
+    },
     "argv": {
       "type": "array",
       "minItems": 1,

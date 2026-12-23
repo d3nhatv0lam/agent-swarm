@@ -7,13 +7,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadRoleDefaults } from "./agents.mjs";
+import { configEditDecision } from "./config-edit.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
-import { inspect, scan } from "./hook-rules.mjs";
+import { inspect } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { publishDecision } from "./publish.mjs";
 import { readOnlyCommandWrites } from "./readonly-rules.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
+import { primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
+import { scan } from "./shell-scan.mjs";
+import { commandStart } from "./wrappers.mjs";
 
 export const PASS = Object.freeze({ verdict: "pass" });
 
@@ -46,7 +50,7 @@ function gitDirEscapes(dir, repoReal, stateReal) {
   return !isSameOrInside(real, repoReal) || isSameOrInside(real, stateReal);
 }
 
-function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal) {
+function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, wrappers) {
   if (!roleEntry || commands.length === 0) return null;
   const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;
   if (list && list.length === 0) {
@@ -63,33 +67,45 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal) 
         })
         .filter(Boolean)
     : null;
+  const declared = (roleEntry.declared ?? []).map((e) => e.split(" ")); // commands.readOnly in the repo config
   if (!allow && !roleEntry.readOnly) return null;
 
   for (let idx = 0; idx < commands.length; idx++) {
     const cmd = commands[idx];
     const segs = scan(cmd);
     let dir = inspected[idx]?.cwd ?? repoReal ?? "";
+    let left = false; // a later `cd` back may fail or run in a subshell, so once outside counts for the whole command
     const resolveDir = (to) => path.resolve(dir, to.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()).replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, "."));
     for (const seg of segs) {
-      let i = 0;
-      while (i < seg.words.length && /^\w+\+?=/.test(seg.words[i])) i++;
-      if (seg.words[i] === "rtk") i++; // the rtk plugin rewrites `git diff` to `rtk git diff` before this hook sees it
-      if (seg.words[i - 1] === "rtk" && seg.words[i] === "bypass") i++;
-      const argv = seg.words.slice(i);
+      const start = commandStart(seg.words, wrappers);
+      const argv = seg.words.slice(start);
+      const wrapped = start > commandStart(seg.words); // rtk alone does not count: it never starts a shell
+      if (wrapped && allow && (argv.length === 0 || argv.some((w) => /[;&|<>$`\n]/.test(w)) || /\s/.test(argv[0]))) {
+        return `[Law #2] Role "${roleEntry.role}" may use a wrapper only with one plain command (${seg.words.join(" ")}).`;
+      }
+      const isCd = argv[0] === "cd" && seg.words.slice(0, start).every((w) => w.includes("=")); // a wrapped cd does not move this shell
       let gitDir = dir;
       if (argv[0] === "git" && argv[1] === "-C") gitDir = resolveDir(argv.splice(1, 2)[1] ?? "");
       const segText = argv.join(" ");
       if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
         return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
       }
-      if (allow && segText && argv[0] !== "cd" && !allow.some((re) => re.test(segText))) {
+      const builtIn = !allow || allow.some((re) => re.test(segText));
+      if (!builtIn && segText && !isCd && !declared.some((d) => d.every((w, k) => argv[k] === w))) {
         return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
       }
-      if (argv[0] === "cd") dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
-      if (roleEntry.readOnly && argv[0] === "git" && gitDirEscapes(gitDir, repoReal, stateReal)) {
+      // A declared command may name a relative script, and the role can write its own files under the state folder.
+      if (roleEntry.readOnly && segText && !isCd && (wrapped || !builtIn) && (left || gitDirEscapes(dir, repoReal, stateReal))) {
+        return `[Law #2] Read-only role "${roleEntry.role}" can run commands from the repo config only inside the repo and outside the run state folder (${segText}).`;
+      }
+      if (isCd) {
+        dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
+        left ||= gitDirEscapes(dir, repoReal, stateReal);
+      }
+      if (roleEntry.readOnly && argv[0] === "git" && (left || gitDirEscapes(gitDir, repoReal, stateReal))) {
         return `[Law #2] Read-only role "${roleEntry.role}" can run git only inside the repo and outside the run state folder (${seg.words.join(" ")}).`;
       }
-      if (roleEntry.readOnly && readOnlyCommandWrites(seg.words)) {
+      if (roleEntry.readOnly && (readOnlyCommandWrites(seg.words, wrappers) || (wrapped && readOnlyCommandWrites(segText.split(/\s+/))))) {
         return `[Law #2] Read-only role "${roleEntry.role}" cannot use options that write files or run programs (${seg.words.join(" ")}).`;
       }
     }
@@ -177,7 +193,9 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const homeReal = normAbs(os.homedir());
   // When the home directory is a symlink, commands name the bundle through the unresolved path.
   const viaHome = bundleReal && isSameOrInside(bundleReal, homeReal) ? path.join(os.homedir(), path.relative(homeReal, bundleReal)) : null;
-  const protectedRoots = [...new Set([bundleRoot, bundleReal, viaHome].filter(Boolean))];
+  // A linked worktree without its own config reads the primary one, so its sessions may not change that file.
+  const sharedConfig = paths ? primaryConfigFileForLinkedWorktree(paths) : null;
+  const protectedRoots = [...new Set([bundleRoot, bundleReal, viaHome, sharedConfig].filter(Boolean))];
   const hookConfigReals = repoReal
     ? HOOK_CONFIG_FILES.map((rel) => normAbs(path.join(repoReal, rel)))
     : [];
@@ -186,9 +204,11 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     : Array.isArray(ctx?.commandEntries)
       ? ctx.commandEntries
       : [];
+  const declared = cmdEntries.length > 0 && paths ? readConfig(paths, bundleRoot ? { bundleRoot } : {}).config?.commands : null;
+  const wrappers = declared?.wrappers ?? [];
   const inspected = cmdEntries.map((entry) => {
     const entryCwd = entry.cwd ? normAbs(entry.cwd) : repoReal;
-    const res = inspect(entry.command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd });
+    const res = inspect(entry.command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers });
     return { cwd: entryCwd, hits: res.hits, writes: res.writes, writeEntries: res.writeEntries ?? [] };
   });
   const findHit = (...groups) => {
@@ -204,7 +224,12 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     (bundleReal !== null && isSameOrInside(real, bundleReal)) ||
     hookConfigReals.some((hc) => real === hc);
 
-  // 1. File-tool checks: bundle/hook config (always) and protected state/archive (when paths is present).
+  const isRoot = isRootSession(ctx, env);
+  const canAsk = Boolean(ctx?.canAsk) && isRoot;
+  const asks = []; // reasons to ask the human; any deny below wins over them
+  const allowed = () => (asks.length > 0 ? { verdict: "ask", reason: asks.join("; ") } : PASS);
+
+  // 1. File-tool checks: bundle/hook config (always), protected state/archive and repo config (when paths is present).
   for (const p of editPaths) {
     if (isBundleOrHookConfig(normAbs(p))) {
       return deny(`[E_BUNDLE_WRITE] Writing to bundle or hook config is forbidden: ${p}`);
@@ -214,16 +239,31 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     const archiveReal = normAbs(paths.archiveDir);
     const configReal = normAbs(paths.configFile);
     const protectedFilesReals = [
-      ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name))),
-      configReal
+      ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name)))
     ];
+    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir) && fs.existsSync(path.join(path.dirname(real), "..", ".git"));
     for (const p of editPaths) {
       const real = normAbs(p);
       if (protectedFilesReals.includes(real) || isSameOrInside(real, archiveReal)) {
         return deny(`[E_STATE_WRITE] Direct edits to v3 state or archive are forbidden: ${p}`);
       }
+      if (real !== configReal && isConfig(real)) {
+        return deny(`[E_STATE_WRITE] [R-021] This config belongs to another checkout; change it from a session there: ${p}`);
+      }
+    }
+    if (editPaths.some((p) => normAbs(p) === configReal)) {
+      const changes = (ctx.fileChanges ?? []).filter((c) => normAbs(c.path) === configReal);
+      const d = configEditDecision(changes, { paths, bundleRoot, harness: ctx.harness, isRoot, canAsk });
+      if (d.verdict === "deny") return d;
+      asks.push(d.reason);
     }
   }
+
+  const sessionOf = (run) => {
+    const roleDefaults = loadRoleDefaults(bundleRoot);
+    const workerRoles = new Set(Object.keys(roleDefaults).filter((r) => r !== "orchestrator"));
+    return { roleDefaults, ...resolveV3Session(ctx, { run, sessions: readV3Sessions(paths), env, workerRoles }) };
+  };
 
   // 2. Shell writes to bundle or hook config.
   let h = findHit("bundle", "hookConfig");
@@ -231,17 +271,28 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     return deny(`[E_BUNDLE_WRITE] Writing to bundle or hook config is forbidden (ask the user to run it): ${said(h)}`);
   }
 
-  // 3. Shell writes to run state.
-  h = findHit("state");
+  // 3. Shell writes to run state. A worker may create its own running task's folder, as its Write tool does.
+  let worker;
+  const makesOwnTaskDir = (hit, base) => {
+    if (!hit.mkdir || hit.mkdir.some((p) => /[$`*?[{~]/.test(p)) || !paths) return false;
+    if (worker === undefined) {
+      worker = null;
+      try {
+        const { run } = readRun(paths, bundleRoot ? { bundleRoot } : {});
+        const s = sessionOf(run);
+        if (run.status === "ACTIVE" && s.role && s.role !== "orchestrator" && !s.roleDefaults[s.role]?.readOnly) worker = { run, ...s };
+      } catch {} // no run, or a corrupt one: stays denied
+    }
+    return worker !== null && hit.mkdir.every((p) => allowedWrite(worker.run, worker.role, path.resolve(base ?? repoReal, p), { paths, taskId: worker.taskId, allowGlobParents: true }));
+  };
+  h = inspected.flatMap((item) => item.hits.filter((hit) => hit.group === "state" && !makesOwnTaskDir(hit, item.cwd)))[0];
   if (h) {
     return deny(`[E_STATE_WRITE] Writing to run state is forbidden (use \`d3n-swarm\` commands to change run state): ${said(h)}`);
   }
 
   // 4. Publish, deploy, and self opt-in checks (per command cwd).
   const running = Boolean(paths && fs.existsSync(paths.currentDir));
-  const canAsk = Boolean(ctx?.canAsk) && isRootSession(ctx, env);
   const branches = new Map();
-  let ask = null;
   for (const item of inspected) {
     for (const hit of item.hits) {
       if (hit.group !== "optIn" && hit.group !== "publish" && hit.group !== "deploy") continue;
@@ -255,7 +306,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         branches
       });
       if (d?.verdict === "deny") return d;
-      if (d?.verdict === "ask") ask ??= d;
+      if (d?.verdict === "ask") asks.push(d.reason);
     }
   }
 
@@ -309,20 +360,17 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
 
     // Role resolution, file-tool write permissions, and role command allowlists.
     if (editPaths.length === 0 && commands.length === 0) {
-      return ask ?? PASS;
+      return allowed();
     }
     if (!run) {
       try {
         ({ run } = readRun(paths, bundleRoot ? { bundleRoot } : {}));
       } catch {
-        return ask ?? PASS;
+        return allowed();
       }
     }
 
-    const roleDefaults = loadRoleDefaults(bundleRoot);
-    const workerRoles = new Set(Object.keys(roleDefaults).filter((r) => r !== "orchestrator"));
-    const sessions = readV3Sessions(paths);
-    const { role, taskId } = resolveV3Session(ctx, { run, sessions, env, workerRoles });
+    const { roleDefaults, role, taskId } = sessionOf(run);
     const specDir = specDirOf(run);
     const ambiguousUnpinned = isAmbiguousUnpinned(run, role, taskId);
 
@@ -369,7 +417,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         }
       } else {
         const roleDef = roleDefaults[role] ?? {};
-        const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef }, inspected, repoReal, normAbs(paths.swarmDir));
+        const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef, declared: declared?.readOnly?.[role] }, inspected, repoReal, normAbs(paths.swarmDir), wrappers);
         if (roleCmdErr !== null) {
           return deny(`[E_OUT_OF_SCOPE] ${roleCmdErr}`);
         }
@@ -412,5 +460,5 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     }
   }
 
-  return ask ?? PASS;
+  return allowed();
 }

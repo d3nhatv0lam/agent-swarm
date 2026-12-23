@@ -8,7 +8,7 @@ import * as amendCmd from "../../scripts/lib/cmd/amend.mjs";
 import { RULE_OF, SwarmError } from "../../scripts/lib/cmd/common.mjs";
 import * as ownerCmd from "../../scripts/lib/cmd/owner.mjs";
 import { withRunLock } from "../../scripts/lib/lock.mjs";
-import { loadModels } from "../../scripts/lib/models.mjs";
+import { loadModels } from "./helpers.mjs";
 import { readRun, resolveRun } from "../../scripts/lib/run.mjs";
 import { decide } from "../../scripts/lib/run-hook.mjs";
 import {

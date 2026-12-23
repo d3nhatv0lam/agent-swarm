@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { MAX_FILE_BYTES, fail } from "./errors.mjs";
-import { loadSchemas, validate } from "./schema.mjs";
+import { loadSchemas, readConfig, validate } from "./schema.mjs";
 
 export function loadModels(bundleRoot) {
   const filePath = path.join(bundleRoot, "models.json");
@@ -58,14 +59,33 @@ export function loadModels(bundleRoot) {
   };
 }
 
+/** The list for a weight or "reviewer": the plan's, else the repo config's, else the bundle's. Lists are not merged. */
+export function modelList(key, { plan, models, paths, bundleRoot, fs: fsImpl }) {
+  const cfg = readConfig(paths, { bundleRoot, fs: fsImpl });
+  if (cfg.status === "invalid") fail("E_PLAN_INVALID", { errors: cfg.errors }, "config.json failed schema validation");
+  return plan?.models?.[key] ?? cfg.config?.models?.[key] ?? (key === "reviewer" ? models.reviewer : models.weights[key]);
+}
+
+/** `*` in an entry stands for a version (`4-`, `4.1-`, `5-5`, or nothing), so a new release needs no edit. */
+export function matchesModel(entry, model) {
+  if (typeof entry?.model !== "string") return false;
+  const parts = entry.model.split("*").map((s) => s.replace(/[.]/g, "\\."));
+  return new RegExp(`^${parts.join("(\\d+([.-]\\d+)*-?)?")}$`).test(model);
+}
+
+/** First entry that allows `model`, carrying the real name instead of the pattern. */
 export function pickEntry(list, model, effort) {
   if (!Array.isArray(list) || typeof model !== "string") return null;
-  for (const entry of list) {
-    if (entry && entry.model === model && (effort === undefined || entry.effort === effort)) {
-      return entry;
-    }
-  }
-  return null;
+  const entry = list.find((e) => matchesModel(e, model) && (effort === undefined || e.effort === effort));
+  return entry ? { ...entry, model } : null;
+}
+
+/** Models this agy account offers, as `agy:<id>` without the effort suffix; null when agy cannot tell. */
+export function agyModels() {
+  const res = spawnSync("agy", ["models"], { encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] });
+  if (res.status !== 0) return null;
+  const ids = [...res.stdout.matchAll(/^(\S+)\t/gm)].map((m) => `agy:${m[1].replace(/-(none|low|medium|high|xhigh|max)$/, "")}`);
+  return ids.length ? ids : null;
 }
 
 export function dispatchFor(entry, { agySubagent } = {}) {

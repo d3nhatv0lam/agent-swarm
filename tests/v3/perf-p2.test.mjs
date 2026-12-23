@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { loadModels } from "../../scripts/lib/models.mjs";
+import { loadModels } from "./helpers.mjs";
 import { budget, REPO_ROOT, makeTestFirstRepo, runHookClaude, runSwarmCli, seedRed } from "./helpers.mjs";
 
 describe("NFR (Plan 02): v3 hook decision latency budget with role resolution (Linux p95 <= 150 ms)", () => {
