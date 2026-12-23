@@ -161,7 +161,7 @@ d3n-swarm close --token <token>
 
 ### 3. Parallel Multi-Plan Worktrees (`spec worktree`)
 
-For multi-plan specs that define parallel `groups` in `spec.json`:
+For multi-plan specs that define parallel `groups` in `spec.json`. Plans of a group keep their lessons in `handover.md`; add them to `docs/LESSONS.md` after the merge, because `verify-merge` refuses a file that two plans changed.
 
 ```bash
 # Create linked git worktrees outside the repo (default: ../.swarm-worktrees/...)
@@ -367,7 +367,7 @@ Ask the agent for the change. When no run is active, the hook checks the new con
 | Harness | What happens |
 | :--- | :--- |
 | Claude Code | You approve or refuse in the prompt. Denied in `bypassPermissions` and `dontAsk` modes. |
-| Antigravity | Same prompt. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode`, or set `autonomy` to `"auto"`, unseen. |
+| Antigravity | Same prompt, but not yet checked in an interactive session. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode`, or set `autonomy` to `"auto"`, unseen. |
 | Codex CLI | Its hooks cannot ask, so the edit is denied and the agent prints the JSON for you to paste. |
 | Generic | No hooks, so nothing is blocked or asked. |
 

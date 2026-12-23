@@ -26,15 +26,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When `spec-reviewer` audits a plan before start, it lists broken Goal → AC links: a goal without an acceptance criterion, and a criterion that serves no goal.
 - `verify-merge --apply` uses `autonomy` when a group sets no `merge`, so with `"auto"` it merges without asking.
 - The merge policy is now `manual` when the committed `spec.json` does not match the schema, or `groups` has a name that no plan uses. A typo in a plan's own `group` cannot be detected.
+- With `"manual"`, the orchestrator still commits, pushes or opens a PR only when you explicitly approve it. Before, its instructions told it never to push, also when you asked.
 - `d3n-plan-intake` leaves `groups.<name>.merge` out when you choose no policy.
 - `/agent-swarm` runs a plan that belongs to a parallel group in its own worktree, also when you give it only the plan directory and with `"manual"`. Before, such a plan could run in the primary checkout, and `verify-merge` then refused the group.
 
 ### Fixed
+- Plans of a parallel group keep their lessons in `handover.md` until the group is merged. Before, two plans that both edited `docs/LESSONS.md` made `verify-merge` refuse the group.
 - `spec worktree list` no longer shows closed plans as `closed=false` when it runs inside a linked worktree.
 
 ### Upgrade note
 - Older versions reject a config that has `autonomy`. Add it only after every install that uses the repo is upgraded.
 - Restart open agent sessions after upgrading, so they load the new prompts.
+- Remove names from `groups` in `spec.json` that no plan uses, and commit the change. One such name makes every group of the spec `manual`, so a group with `"merge": "auto"` no longer merges without you. `spec check` does not warn about it.
 - A `design.md` without `Status: APPROVED` makes `d3n-plan-intake` stop or ask. Set the status in designs that you already approved.
 
 ## [0.2.0] - 2026-12-23

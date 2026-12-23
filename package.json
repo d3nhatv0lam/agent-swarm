@@ -1,7 +1,7 @@
 {
   "name": "@d3nhatv0lam/agent-swarm",
   "version": "0.3.0",
-  "description": "Multi-agent orchestration CLI and runtime hooks for Antigravity, Claude Code, OpenAI Codex CLI, and generic AGENTS.md repositories.",
+  "description": "Multi-agent orchestration CLI and runtime hooks for Antigravity and Claude Code, with experimental support for OpenAI Codex CLI and generic AGENTS.md repositories.",
   "author": "Duong Minh Duc",
   "license": "Apache-2.0",
   "keywords": [
