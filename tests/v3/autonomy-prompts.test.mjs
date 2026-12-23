@@ -120,8 +120,9 @@ for (const file of ["agents/orchestrator.md", "skills/agent-swarm/SKILL.md"]) {
     test("AC-2 before the first plan: read autonomy, check remote and gh, warn", () => {
       has(line(text, /^\d\. Before the first plan/), [/`autonomy` from `\.swarm\/config\.json`/, /remote/, /`gh auth status`/, /tell the human now that the flow will stop before the push/]);
     });
-    test("AC-2 group plan keeps its lessons in handover.md until the merge", () => {
-      has(line(text, /^2\. Write .*handover\.md/), [/in a parallel group keeps its lessons in `handover\.md` only/, /`Lessons: none — collected after the group merge`/]);
+    test("AC-2 group plan keeps its lessons in handover.md until the merge, with manual too", () => {
+      has(line(text, /^- \*\*`manual`/), [/tell the human that the lessons in each `handover\.md` go into `docs\/LESSONS\.md` after the group merge/]);
+      has(line(text, /^2\. Write .*handover\.md/), [/in a parallel group, whatever `autonomy` says, keeps its lessons in `handover\.md` only/, /`Lessons: none — collected after the group merge`/]);
     });
     test("AC-2 before start: group worktrees listed first, opened only when none, no closed plan rerun", () => {
       has(line(text, BEFORE_START[file][0]), [
@@ -287,9 +288,9 @@ test("README: an invalid spec or unused group name gives manual; a plan's group 
   assert.match(readme, /A typo in a plan's own `group` cannot be detected/);
 });
 
-test("TC-07 AC-7 CHANGELOG [Unreleased]", () => {
-  const unreleased = section(read("CHANGELOG.md"), /\[Unreleased\]/);
-  has(unreleased, [
+test("TC-07 AC-7 CHANGELOG 0.3.0", () => {
+  const release = section(read("CHANGELOG.md"), /\[0\.3\.0\]/);
+  has(release, [
     /`autonomy`: `"manual"` \(default\) or `"auto"`/,
     /^- \*\*On Antigravity with `--dangerously-skip-permissions`.*\*\*$/m,
     /tried live \(small plans and a fake `gh`, on Claude Code only\)/,

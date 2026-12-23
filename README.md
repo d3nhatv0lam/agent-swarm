@@ -3,7 +3,7 @@
 Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories. Only Antigravity and Claude Code have been tried in real sessions; Codex CLI and generic are [experimental](#supported-harnesses).
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -62,7 +62,7 @@ To upgrade later (quick 1-step sync using your saved config):
 ```bash
 npm install -g @d3nhatv0lam/agent-swarm@latest && agent-swarm --update
 # Or pin a specific version:
-npm install -g @d3nhatv0lam/agent-swarm@0.2.0
+npm install -g @d3nhatv0lam/agent-swarm@0.3.0
 ```
 
 ### Option 2: Run Once via `npx` or Let Your AI Agent Install It
@@ -161,7 +161,7 @@ d3n-swarm close --token <token>
 
 ### 3. Parallel Multi-Plan Worktrees (`spec worktree`)
 
-For multi-plan specs that define parallel `groups` in `spec.json`:
+For multi-plan specs that define parallel `groups` in `spec.json`. Plans of a group keep their lessons in `handover.md`; add them to `docs/LESSONS.md` after the merge, because `verify-merge` refuses a file that two plans changed.
 
 ```bash
 # Create linked git worktrees outside the repo (default: ../.swarm-worktrees/...)
@@ -367,7 +367,7 @@ Ask the agent for the change. When no run is active, the hook checks the new con
 | Harness | What happens |
 | :--- | :--- |
 | Claude Code | You approve or refuse in the prompt. Denied in `bypassPermissions` and `dontAsk` modes. |
-| Antigravity | Same prompt. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode`, or set `autonomy` to `"auto"`, unseen. |
+| Antigravity | Same prompt, but not yet checked in an interactive session. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode`, or set `autonomy` to `"auto"`, unseen. |
 | Codex CLI | Its hooks cannot ask, so the edit is denied and the agent prints the JSON for you to paste. |
 | Generic | No hooks, so nothing is blocked or asked. |
 
