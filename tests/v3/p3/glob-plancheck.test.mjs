@@ -56,7 +56,8 @@ function makePlanFixture(dir, planObj, { planMd = "# Plan\n" } = {}) {
 
 function withTestTask(planObj, acs = planObj.acs.map((ac) => ac.id)) {
   const testTask = { id: "t-tests", role: "test-agent", globs: ["tests/**"], weight: "normal", deps: [], acs };
-  return { ...planObj, tasks: [...planObj.tasks, testTask] };
+  const builders = planObj.tasks.map((task) => ({ ...task, deps: [...(task.deps ?? []), testTask.id] }));
+  return { ...planObj, tasks: [...builders, testTask] };
 }
 
 describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck, specStatus, lessons, attribution", () => {
@@ -735,12 +736,12 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
     const root = makeTempDir(t, "swarm-p3-untested-");
     const opts = { schemas: loadSchemas(REPO_ROOT), testGlobs: DEFAULT_TEST_GLOBS, fs };
     const acList = (...nums) => nums.map((n) => ({ id: `AC-${n}`, ears: `WHEN event ${n} occurs THE SYSTEM SHALL react.` }));
-    const task = (id, role, acs) => ({
+    const task = (id, role, acs, deps = []) => ({
       id,
       role,
       globs: [`${role === "test-agent" ? "tests" : "src"}/${id}/**`],
       weight: "normal",
-      deps: [],
+      deps,
       acs
     });
     const check = (id, overrides) => {
@@ -749,17 +750,18 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
       return checkPlan(pDir, opts);
     };
     const build = task("build", "code-agent", ["AC-1"]);
+    const buildAfterA = task("build", "code-agent", ["AC-1"], ["a"]);
 
     const cases = [
-      ["01-partial", acList(1, 2), [build, task("a", "test-agent", ["AC-1"])], [{ kind: "ac-untested", acs: ["AC-2"] }]],
+      ["01-partial", acList(1, 2), [buildAfterA, task("a", "test-agent", ["AC-1"])], [{ kind: "ac-untested", acs: ["AC-2"] }]],
       // Plan order, not id order
       ["01-no-tests", acList(3, 1, 2), [build], [{ kind: "ac-untested", acs: ["AC-3", "AC-1", "AC-2"] }]],
-      ["01-split", acList(1, 2), [build, task("a", "test-agent", ["AC-1"]), task("b", "test-agent", ["AC-2"])], []],
+      ["01-split", acList(1, 2), [buildAfterA, task("a", "test-agent", ["AC-1"]), task("b", "test-agent", ["AC-2"])], []],
       ["01-docs-only", acList(1, 2), [task("docs", "docs-agent", ["AC-1"])], []],
       [
         "01-many",
         acList(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
-        [build, task("a", "test-agent", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `AC-${n}`))],
+        [buildAfterA, task("a", "test-agent", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `AC-${n}`))],
         [
           { kind: "ac-count", count: 11 },
           { kind: "ac-untested", acs: ["AC-11"] }
@@ -782,6 +784,58 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
       assert.deepEqual(res.errors.map((e) => e.kind), errorKinds, id);
       assert.deepEqual(res.warnings, [{ kind: "ac-untested", acs: ["AC-1"] }], id);
     }
+  });
+
+  test("code-before-tests: checkPlan names the code tasks that wait for no test of their ACs", (t) => {
+    const root = makeTempDir(t, "swarm-p3-order-");
+    const opts = { schemas: loadSchemas(REPO_ROOT), testGlobs: DEFAULT_TEST_GLOBS, fs };
+    const acs = [1, 2].map((n) => ({ id: `AC-${n}`, ears: `WHEN event ${n} occurs THE SYSTEM SHALL react.` }));
+    const task = (id, role, taskAcs, deps = []) => ({ id, role, globs: [`${role === "test-agent" ? "tests" : "src"}/${id}/**`], weight: "normal", deps, acs: taskAcs });
+    const code = (id, taskAcs, deps) => task(id, "code-agent", taskAcs, deps);
+    const tests = (id, taskAcs, deps) => task(id, "test-agent", taskAcs, deps);
+    const warn = (id, ...taskAcs) => ({ kind: "code-before-tests", task: id, acs: taskAcs });
+    const both = ["AC-1", "AC-2"];
+
+    const cases = [
+      ["01-parallel", [code("a", both), tests("t", both)], [warn("a", ...both)]],
+      ["01-repeated-ac", [code("a", ["AC-1", "AC-1"]), tests("t", both)], [warn("a", "AC-1")]],
+      ["01-direct", [code("a", both, ["t"]), tests("t", both)], []],
+      ["01-indirect", [code("a", both, ["m"]), code("m", ["AC-1"], ["d"]), task("d", "docs-agent", ["AC-1"], ["t"]), tests("t", both)], []],
+      // Waiting for the tests of another AC is not enough
+      ["01-other-ac", [code("a", both, ["t"]), tests("t", ["AC-1"]), tests("u", ["AC-2"])], [warn("a", "AC-2")]],
+      ["01-tests-last", [code("a", both), tests("t", both, ["a"])], [warn("a", ...both)]],
+      // A later end-to-end test of an AC that already has tests first is fine
+      ["01-e2e-later", [code("a", both, ["t"]), tests("t", both), tests("e2e", both, ["a"])], []],
+      ["01-each-task", [code("a", ["AC-1"]), code("b", ["AC-2"]), tests("t", both)], [warn("a", "AC-1"), warn("b", "AC-2")]],
+      // An AC without a test task is reported once, as ac-untested
+      ["01-no-tests", [code("a", both)], [{ kind: "ac-untested", acs: both }]],
+      ["01-no-acs", [code("a", undefined), tests("t", both)], []],
+      ["01-docs", [task("d", "docs-agent", both), tests("t", both)], []]
+    ];
+    for (const [id, tasks, expected] of cases) {
+      const pDir = path.join(root, "2026-12-20-demo", "plans", id);
+      makePlanFixture(pDir, makePlanObject({ id, acs, tasks }));
+      const res = checkPlan(pDir, opts);
+      assert.deepEqual(res.errors, [], id);
+      assert.deepEqual(res.warnings, expected, id);
+    }
+
+    // A cycle must end the walk, not hang it
+    const pDir = path.join(root, "2026-12-20-demo", "plans", "01-cycle");
+    makePlanFixture(pDir, makePlanObject({ id: "01-cycle", acs, tasks: [code("a", both, ["b"]), code("b", both, ["a"]), tests("t", both)] }));
+    const res = checkPlan(pDir, opts);
+    assert.deepEqual(res.errors.map((e) => e.kind), ["cycle"]);
+    assert.deepEqual(res.warnings, [warn("a", ...both), warn("b", ...both)]);
+  });
+
+  test("the plan.json example of d3n-plan-intake passes without a warning, and its code waits for its tests", (t) => {
+    const skill = fs.readFileSync(path.join(REPO_ROOT, "skills", "d3n-plan-intake", "SKILL.md"), "utf8");
+    const example = JSON.parse(/```json\r?\n([\s\S]*?)```/.exec(skill)[1]);
+    const pDir = path.join(makeTempDir(t, "swarm-p3-example-"), "2026-12-20-demo", "plans", example.id);
+    makePlanFixture(pDir, example);
+    const res = checkPlan(pDir, { schemas: loadSchemas(REPO_ROOT), testGlobs: DEFAULT_TEST_GLOBS, fs });
+    assert.deepEqual([res.errors, res.warnings], [[], []]);
+    assert.deepEqual(example.tasks.find((x) => x.role === "code-agent").deps, ["tests"]);
   });
 
   test("ac-untested: the existing v3.0 plans emit no such warning", () => {

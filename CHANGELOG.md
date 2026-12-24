@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `plan check`, `spec check` and `start` warn with `code-before-tests` when a `code-agent` task does not depend, directly or through other tasks, on a `test-agent` task for the same acceptance criterion. The plan is still accepted.
+
 ### Changed
+- Tests come before the code by default: `d3n-plan-intake` makes each code task depend on the test task for the same criteria. Before, its example ran both at the same time, so the code worker's brief listed no tests. Such plans take longer, because the code waits. Code and tests still run in parallel when the contracts fix every output and the plan says why.
+- When a code worker reports that a test contradicts the plan, the orchestrator compares the test with the criterion, the contracts, the Test Matrix and the design. It reopens the test task only when these agree; if the plan is contradictory, silent or looks wrong, it stops and asks you.
 - `d3n-plan-intake` asks for acceptance criteria that name every output a test will check, and any test failure that exists before the plan.
 - `d3n-test-audit` also flags tests that stay green because another check refuses with the same error code, and says how to test the order of writes.
 

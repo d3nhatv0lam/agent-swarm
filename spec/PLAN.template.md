@@ -29,6 +29,7 @@
 
 - `src/module/**` — code-agent
 - `tests/module/**` — test-agent
+- Order: tests first (default) | parallel, because <how `## Contracts` fixes every output the tests check>
 
 ## Contracts
 

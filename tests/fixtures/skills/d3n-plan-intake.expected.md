@@ -35,8 +35,9 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
 - **Single Weight Table:** Present one table (`task | role | weight | one-line reason`) and confirm it in one step. Defaults: tests and contracts `heavy`, core logic `normal`, mechanical/docs `light`.
 - Resolve every required section so zero ambiguities remain:
   1. **Objective** — what changes, why, and the user-visible outcome.
-  2. **Acceptance Criteria** — verifiable EARS criteria (`SHALL`) in `plan.json` `acs[]` and markdown checkboxes (`- [ ] ...`) in `plan.md`. For brownfield changes, tag items with **Delta Specs** (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`). Before freezing them, ask the requirement questions in `.agents/plugins/agent-swarm/skills/d3n-test-audit/SKILL.md`: is each one measurable, and are error, recovery and rollback behaviors stated? Name every output that a test will check (such as `null` or an error, a name or a path), because tests written in parallel with the code guess what is left open. When a criterion says that the whole suite passes, name the platform and any failure that exists before the plan, and set `verify.test` to a command that passes without that failure, because `close` needs a green run.
+  2. **Acceptance Criteria** — verifiable EARS criteria (`SHALL`) in `plan.json` `acs[]` and markdown checkboxes (`- [ ] ...`) in `plan.md`. For brownfield changes, tag items with **Delta Specs** (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`). Before freezing them, ask the requirement questions in `.agents/plugins/agent-swarm/skills/d3n-test-audit/SKILL.md`: is each one measurable, and are error, recovery and rollback behaviors stated? Name every output that a test will check (such as `null` or an error, a name or a path), because the tests are written before the code and guess what is left open. When a criterion says that the whole suite passes, name the platform and any failure that exists before the plan, and set `verify.test` to a command that passes without that failure, because `close` needs a green run.
   3. **Scope / Lanes** — exact repo-relative backticked paths/globs per role, keeping parallel lanes disjoint. Builder globs (any role other than `test-agent`) may use wildcards (`src/**`) but must not be test-shaped (`tests/**`, `**/*.test.*`, `**/*.spec.*`); test files belong to `test-agent` tasks. When the change is visible to users (behavior, commands, options, config, public API), search the docs for it and add a `docs-agent` task that owns those files and depends on the code tasks. In a parallel `group`, two plans cannot own the same file, so put shared docs such as `CHANGELOG.md` in one later plan.
+     **Tests first:** a `code-agent` task lists in `deps` the `test-agent` task that covers the same acceptance criteria. With several code tasks, prefer one test file per code task, so that each worker can run its own. For a refactor, the test task pins the current behavior before the code changes; these tests pass from the start. Let code and tests run in parallel only when `## Contracts` fixes every output that the tests check, and write that reason in `## Scope / Lanes`.
   4. **Contracts (Source-Grounded)** — frozen interfaces shared across lanes (signatures, DTOs, CLI flags, exit codes, file formats), or `None`. Verify every existing internal/library signature directly in source/types (tag unverified APIs `UNVERIFIED` until checked); `d3n-swarm task brief` automatically injects `## Contracts` into worker briefs.
   5. **Test Matrix** — concrete `TC-xx` seeds with independent expected oracles covering all 6 edge-case groups (`null/empty`, `inclusive/exclusive boundaries`, `concurrency / duplicate submit`, `scale / large dataset`, `malformed / untrusted input`, `I/O / error recovery`) plus Anti-False-Green NFR verification. Choose 1–3 problem types from `.agents/plugins/agent-swarm/skills/d3n-test-audit/SKILL.md` and add the cases they call for.
   6. **Out of Scope** — explicit exclusions so agents do not drift, plus the closing-protocol line: `Closing protocol: the close requires a handover with Pitfalls & Lessons.`
@@ -56,8 +57,8 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
     { "id": "AC-1", "ears": "WHEN start runs THE SYSTEM SHALL create run.json." }
   ],
   "tasks": [
-    { "id": "core", "role": "code-agent", "globs": ["src/**"], "weight": "normal", "deps": [], "acs": ["AC-1"] },
-    { "id": "tests", "role": "test-agent", "globs": ["tests/**"], "weight": "heavy", "deps": [], "acs": ["AC-1"] }
+    { "id": "tests", "role": "test-agent", "globs": ["tests/**"], "weight": "heavy", "deps": [], "acs": ["AC-1"] },
+    { "id": "core", "role": "code-agent", "globs": ["src/**"], "weight": "normal", "deps": ["tests"], "acs": ["AC-1"] }
   ],
   "reviews": ["spec", "quality"]
 }
@@ -70,7 +71,7 @@ Only ask follow-up questions for unresolved gaps, walking **one question at a ti
 node .agents/plugins/agent-swarm/scripts/swarm.mjs plan check <planDir> --json
 ```
 
-- **Exit `0`:** Schema, cross-checks, disjoint globs, non-test-shaped builder globs, and zero open questions pass.
+- **Exit `0`:** Schema, cross-checks, disjoint globs, non-test-shaped builder globs, and zero open questions pass. Read `warnings[]` too: for `code-before-tests`, add the missing `deps` entry, or keep the order and write the reason in `## Scope / Lanes`.
 - **Exit `2` (`PLAN_NOT_READY` / `E_PLAN_INVALID` / `E_TEST_GLOB_IN_BUILDER`):** Fix `errors[]` (cycles, overlaps, test-shaped builder globs, `open-questions`, missing files) or ask the user (one question at a time, with a recommended answer), update `plan.json`/`plan.md`, and re-run until exit `0`.
 - **Exit `64` (`E_USAGE`):** Fix the `<planDir>` path or CLI flags and re-run.
 2. **Phase-0 `[plan-audit]`:** For multi-agent plans, dispatch `spec-reviewer` (read-only) to audit repo paths, contracts, edge cases, and NFR layers before `start`.
