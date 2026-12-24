@@ -6,12 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-24
+
 ### Changed
 - `start` also refuses the branches in `publish.protectedBranches`. Before, it refused only `main`, `master` and `defaultBranch`, so a run on a protected `release/1.0` committed there and stopped only at the push. To keep running on such a branch, remove it from the list.
+- The agent prompts say what to do on a protected branch: create a feature branch from it. With `autonomy: "auto"`, the draft PR then targets the protected branch it started from, such as `release/1.0`.
 
 ### Fixed
 - `spec worktree verify-merge --apply` and `spec worktree open` read `publish.protectedBranches` as patterns, as the hook does. Before, they compared exact names, so with `release/*` and `autonomy: "auto"` a group was merged into `release/1.0` without asking.
-- A tag with the same name as the branch no longer hides it: with a tag `main`, `start` ran on `main`, and `spec worktree open` had the same gap. `verify-merge` and `open` also use the branch and not the tag, so an older tag cannot supply the merge policy or the base commit.
+- A tag with the same name as the branch no longer hides it: with a tag `main`, `start` ran on `main`, and `spec worktree open` had the same gap. `open`, `list` and `verify-merge` also use the branch and not the tag, for the target branch and the plan branches. Before, an older tag could supply the merge policy or the base commit, or replace a plan branch, so the merge left out later commits.
+- `verify-merge` treats a committed `spec.json` that lists a plan id twice as `manual`. Before, a plan that was also in a `manual` group could be merged without asking.
+- `spec worktree open` and `verify-merge` refuse the spec folder of a linked worktree and name the one to use. With `worktree.dir` inside the repository, `verify-merge` called closed plans not closed, and `open` printed a wrong start command.
 
 ## [0.4.2] - 2026-12-23
 
