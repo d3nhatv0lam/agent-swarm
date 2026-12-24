@@ -22,7 +22,7 @@ Sources: `docs/BACKLOG.md` ("A fresh checkout can look changed to the CLI", "Wor
   2. Only when the first one printed something: `git config -z --get-regexp '^core\.(autocrlf|eol)$'` in `repoRoot`. Its keys are left out.
 - Output format with `-z`: `core.autocrlf\n<value>\0`. A key without a value prints `core.autocrlf\0` and is passed as `-c core.autocrlf`. The last entry of a key wins.
 - When the caller's own environment already sets `GIT_CONFIG_NOSYSTEM` to a true value (`1`, `true`, `yes`, `on`, any case, or a non-zero integer), there is no lookup. This is checked before the kept result. There is also no flag: the user's git ignores the system config too.
-- A lookup that fails or exits non-zero adds no flag. The CLI then behaves as before this plan, which refuses more, not less.
+- A lookup that fails adds no flag. For the second one, exit code 1 is not a failure: it means that no other config sets either key, so the flags stay. The CLI then behaves as before this plan, which refuses more, not less.
 - The result, also an empty or failed one, is kept for the life of the process, per `repoRoot` and `GIT_CONFIG_SYSTEM`. A later change of the config is not seen in that process.
 
 ### C-02 — Exit record text (plan 02)
