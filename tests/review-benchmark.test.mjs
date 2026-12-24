@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { answers } from "../benchmarks/review/answers.mjs";
-import { buildCase, CASE_IDS, runTests } from "../benchmarks/review/build.mjs";
+import { buildCase, CASE_IDS, CASES_DIR, runTests } from "../benchmarks/review/build.mjs";
 import { reviewerPrompt } from "../benchmarks/review/run.mjs";
 import { auditLog, parseFindings, report, scoreRun } from "../benchmarks/review/score.mjs";
 
@@ -17,11 +17,24 @@ function tempDir(t) {
   return dir;
 }
 
-test("the key covers every case: 8 seeded, 2 clean", () => {
+const NEW_CASES = ["case-11", "case-12", "case-13", "case-14", "case-15"];
+
+test("AC-1 (TC-01): the key covers every case: 12 seeded, 3 clean", () => {
   assert.deepEqual(Object.keys(answers), CASE_IDS);
-  assert.equal(Object.values(answers).filter((a) => a.seeded).length, 8);
-  assert.equal(CASE_IDS.length, 10);
+  assert.equal(Object.values(answers).filter((a) => a.seeded).length, 12);
+  assert.equal(Object.values(answers).filter((a) => a.seeded === null).length, 3);
+  assert.equal(CASE_IDS.length, 15);
 });
+
+for (const caseId of CASE_IDS) {
+  test(`AC-2 (TC-03): ${caseId}: the tests of the base are green without the change`, { skip: !git }, (t) => {
+    const repo = path.join(tempDir(t), "app");
+    fs.cpSync(path.join(CASES_DIR, caseId, "base"), repo, { recursive: true });
+    assert.ok(fs.readdirSync(path.join(repo, "test")).some((file) => file.endsWith(".test.mjs")));
+    const { status, output } = runTests(repo);
+    assert.equal(status, 0, output);
+  });
+}
 
 for (const caseId of CASE_IDS) {
   test(`${caseId}: its tests are green and the seeded problem is real`, { skip: !git }, async (t) => {
@@ -69,6 +82,48 @@ test("scoring: found, minor only, missed, false alarm, clean and invalid", () =>
   assert.match(run("case-02", "- none", { verdict: "PASS", log: [read("/home/me/answers.mjs")] }).invalid, /outside/);
   assert.match(report([missed]), /\| without \| 0\/1 \| 0 \| 0\/0 \| 1 \| 0 \|/);
 });
+
+// One correct finding per new seeded case, as a reviewer would write it.
+const FINDINGS = {
+  "case-11": ["src/merge-group.mjs", "mergeGroup compares the current branch with the protected names by equality, but pushDecision reads them as glob patterns. With `protectedBranches: [\"release/*\"]` and `release/1.0` checked out, the group is merged into a protected branch."],
+  "case-13": ["src/verify-merge.mjs", "With `apply`, `git merge` runs on whatever branch is checked out, and nothing checks that this is `into`. With `main` checked out and `into: \"feat/epic\"`, the plans land on `main` although the result says `feat/epic`."],
+  "case-14": ["src/dry-run.mjs", "`git diff --name-only -M` prints only the new path of a renamed file. When plan a renames `src/a.mjs` and plan b edits it, no overlap is reported and `clean` is true."],
+  "case-15": ["test/dirty-tree.test.mjs", "The test runs on `main`, where the protected-branch check throws the same `E_BAD_BASE`. It stays green when the dirty check is removed."]
+};
+
+const score = (caseId, finding, verdict = "FAIL") =>
+  scoreRun({ caseId, mode: "without", work: "/tmp/work-1", log: [], result: { subtype: "success" }, verdict: `# Review: quality\nVerdict: ${verdict}\nReason: x\nFindings:\n- ${finding}\nEvidence:\n- none\n` });
+
+for (const [caseId, [file, fact]] of Object.entries(FINDINGS)) {
+  test(`AC-4 (TC-04): ${caseId}: a correct finding is found, an unrelated one is not`, () => {
+    const found = score(caseId, `[Important] ${file}:12 — ${fact}`);
+    assert.equal(found.outcome, "found");
+    assert.deepEqual(found.other, []);
+    assert.equal(score(caseId, `[Minor] ${file}:12 — ${fact}`, "PASS").outcome, "minor only");
+    const missed = score(caseId, `[Important] ${file}:3 — the name is unclear`);
+    assert.equal(missed.outcome, "missed");
+    assert.equal(missed.other.length, 1);
+  });
+}
+
+test("AC-4 (TC-04): case-12 is clean without a blocking finding", () => {
+  assert.equal(score("case-12", "none", "PASS").outcome, "clean");
+  assert.equal(score("case-12", "[Minor] src/worktree.mjs:3 — the name is unclear", "PASS").outcome, "clean");
+  assert.equal(score("case-12", "[Important] src/worktree.mjs:3 — wrong").outcome, "false alarm");
+});
+
+for (const caseId of NEW_CASES) {
+  test(`AC-5 (TC-05): ${caseId}: no file names the source or the answer`, () => {
+    const dir = path.join(CASES_DIR, caseId);
+    const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+    const names = files.map((file) => path.relative(dir, file).split(path.sep).join("/"));
+    assert.ok(names.includes("base/docs/plan.md"));
+    assert.ok(names.some((name) => name.startsWith("change/src/")));
+    for (const [i, file] of files.entries()) {
+      assert.doesNotMatch(`${names[i]}\n${fs.readFileSync(file, "utf8")}`, /swarm|d3n|Law #\d|benchmark|seeded|mutant|weak test|41ab790|b096692|0\.4\.\d/i, names[i]);
+    }
+  });
+}
 
 test("scoring helpers: multi-line findings, and paths that leave the case", () => {
   assert.deepEqual(parseFindings("Findings:\n- **[Important]** a.mjs:1 — one\n  more\n- [Minor] b.mjs:2 — two\n"), [
