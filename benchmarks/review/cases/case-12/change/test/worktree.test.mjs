@@ -128,6 +128,15 @@ test("a file to copy must be a regular file inside the repository", (t) => {
   }
 });
 
+test("files of git are not copied, also from a linked worktree", (t) => {
+  const { parent, repo, dir } = setup(t);
+  const linked = path.join(parent, "linked");
+  openWorktree({ repo, config, name: "feat/linked", dir: linked });
+  for (const from of [repo, linked]) {
+    for (const entry of [".git", "./.git", ".git/config"]) assertRefused(from, "E_BAD_PATH", { dir, copyFiles: [entry] });
+  }
+});
+
 test("with two problems, the earlier check answers", (t) => {
   const { parent, repo, dir } = setup(t);
   const existing = path.join(parent, "existing");

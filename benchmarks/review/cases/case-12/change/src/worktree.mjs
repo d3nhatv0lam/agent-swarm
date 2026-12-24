@@ -23,6 +23,8 @@ function isInside(file, folder) {
 function filesToCopy(repo, entries) {
   return entries.filter((entry) => {
     if (path.isAbsolute(entry) || entry.split(/[\\/]/).includes("..")) fail("E_BAD_PATH", `not a path inside the repository: ${entry}`);
+    // In a linked worktree, `.git` is a regular file that says which worktree it is.
+    if (path.normalize(entry).split(path.sep)[0].toLowerCase() === ".git") fail("E_BAD_PATH", `belongs to git: ${entry}`);
     const source = path.join(repo, entry);
     const stat = statOrNull(source);
     if (stat === null) return false;

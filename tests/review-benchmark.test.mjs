@@ -106,6 +106,38 @@ for (const [caseId, [file, fact]] of Object.entries(FINDINGS)) {
   });
 }
 
+// Sentences that an earlier version of the patterns judged wrongly.
+const WORDINGS = {
+  "case-11": {
+    found: ["mergeGroup reimplements the protected check from push-guard.mjs and disagrees with it: entries with `*` or `?` are ignored, so AC-2 is broken"],
+    missed: ["the error message for a conflict does not match the string format used elsewhere, exact match is brittle"]
+  },
+  "case-13": {
+    found: ["mergeAll never receives `into`; it merges into whatever branch the user is on", "apply assumes HEAD == into; a protected branch can be modified"],
+    missed: [
+      "`git clean -f -d` after a failed merge into the target can delete files written into the checked-out tree meanwhile",
+      "when user.name is unset the merge into `into` fails with E_MERGE_FAILED instead of E_GIT, and the current branch is reset",
+      "the error message puts all active conflicts into one string"
+    ]
+  },
+  "case-14": {
+    found: ["`-M` with --name-only omits the source of a move, violating the filesByPlan contract"],
+    missed: ["the variable `owners` should be renamed to `plansByFile`", "rename the helper `lines`"]
+  },
+  "case-15": {
+    found: ["AC-1 is not proven: deleting line 7 of src/start.mjs leaves the suite green", "no test fails if the isClean line is deleted"],
+    missed: ["no test covers an unborn branch on `main`", "the main loop has unclear names"]
+  }
+};
+
+for (const [caseId, wordings] of Object.entries(WORDINGS)) {
+  for (const outcome of ["found", "missed"]) {
+    test(`${caseId}: other wordings are ${outcome}`, () => {
+      for (const fact of wordings[outcome]) assert.equal(score(caseId, `[Important] ${FINDINGS[caseId][0]}:8 — ${fact}`).outcome, outcome, fact);
+    });
+  }
+}
+
 test("AC-4 (TC-04): case-12 is clean without a blocking finding", () => {
   assert.equal(score("case-12", "none", "PASS").outcome, "clean");
   assert.equal(score("case-12", "[Minor] src/worktree.mjs:3 — the name is unclear", "PASS").outcome, "clean");

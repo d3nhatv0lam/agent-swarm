@@ -28,7 +28,7 @@ test("plans that change different files are clean", (t) => {
   });
 });
 
-test("the files of a plan come from all its commits, and not from those of the target",(t) => {
+test("the files of a plan come from all its commits, and not from those of the target", (t) => {
   const repo = setup(t, { a: { write: { "src/new.mjs": "a new module", "docs/résumé 1.md": "Ana" }, remove: ["src/old.mjs"] } });
   commitOn(repo, "plan/a", { write: { "README.md": "app, second edition" } });
   commitOn(repo, "main", { write: { "docs/guide.md": "changed on main" } });
@@ -46,7 +46,7 @@ test("a plan without commits has no files", (t) => {
   });
 });
 
-test("a file in two plans is an overlap, also when the merge has no conflict",(t) => {
+test("a file in two plans is an overlap, also when the merge has no conflict", (t) => {
   for (const [path, a, b] of [
     ["src/app.mjs", { write: { "src/app.mjs": lines("a", "9") } }, { write: { "src/app.mjs": lines("1", "b") } }],
     ["src/new.mjs", { write: { "src/new.mjs": "same" } }, { write: { "src/new.mjs": "same" } }],
@@ -61,7 +61,7 @@ test("a file in two plans is an overlap, also when the merge has no conflict",(t
   }
 });
 
-test("a file with a conflict between two plans is an overlap too",(t) => {
+test("a file with a conflict between two plans is an overlap too", (t) => {
   const repo = setup(t, { a: { write: { "src/old.mjs": "export const old = 2;\n" } }, b: { remove: ["src/old.mjs"] } });
   const { clean, conflicts, overlaps } = dryRun({ repo, into: "main", plans });
   assert.equal(clean, false);

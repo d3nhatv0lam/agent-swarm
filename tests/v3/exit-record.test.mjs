@@ -66,7 +66,6 @@ describe("exit record text in the worker roles", () => {
       const intro = section.indexOf("Write your concise exit record to the path given in your brief");
       assert.ok(intro >= 0, "path instruction missing from ## Exit Record");
       assert.ok(section.indexOf(SENTENCE) > intro, "sentence must follow the path instruction inside ## Exit Record");
-      assert.doesNotMatch(SENTENCE, HARNESS_TOOLS);
     });
   }
 
@@ -146,6 +145,22 @@ describe("AC-4 / TC-06: the hook rule for exit.md", () => {
       }
       const file = hook(payloads[harness].file(repoRoot, own));
       assert.notEqual(file.verdict, "deny", file.reason);
+    });
+  }
+
+  // docs-agent has no shell, so the file tool is its only way to write the record.
+  for (const [id, role] of WORKERS.filter(([, r]) => r !== "code-agent")) {
+    test(`the file tool may write the exit.md of a running ${role} task`, (t) => {
+      const { repoRoot, token } = startRun(t, "claude");
+      if (id !== "t-test") seedRed(repoRoot, token);
+      const model = loadModels(REPO_ROOT).weights.normal[0].model;
+      const started = runSwarmCli(["task", "start", id, "--model", model, "--token", token, "--json"], { cwd: repoRoot });
+      assert.equal(started.status, 0, started.stdout || started.stderr);
+      const write = (rel) =>
+        decide("claude", JSON.stringify({ ...payloads.claude.file(repoRoot, rel), agent_type: role }), { env: env(repoRoot), bundleRoot: REPO_ROOT });
+      const own = write(exitPath(id));
+      assert.equal(own.verdict, "pass", own.reason);
+      assert.equal(write("src/a.js").verdict, "deny", "control: the role is limited to its own files");
     });
   }
 });

@@ -20,7 +20,7 @@ Add `openWorktree`, which opens a new branch in a linked worktree, so that two p
   1. `name` is protected → `E_BAD_BASE`.
   2. The branch exists → `E_BRANCH_EXISTS`. A tag with that name is not a branch.
   3. Something exists at `dir`, also an empty folder → `E_DIR_EXISTS`.
-  4. An entry of `copyFiles` is absolute, contains `..`, is not a regular file (a folder or a link) or resolves outside the repository → `E_BAD_PATH`.
+  4. An entry of `copyFiles` is absolute, contains `..`, is `.git` or lies in it, is not a regular file (a folder or a link) or resolves outside the repository → `E_BAD_PATH`.
 - Git refuses the name or cannot create the branch or the worktree → `E_GIT`.
 - A failed copy throws its own error, none of the codes above. It fails when the place in the new worktree is taken by something that is not a regular file, or lies behind a link. A committed regular file is overwritten by the copy.
 - Missing parent folders of `dir` are created. They stay after an error.

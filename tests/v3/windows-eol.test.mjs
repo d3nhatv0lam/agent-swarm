@@ -548,3 +548,10 @@ describe("system line-ending config (docs/specs/2026-12-24-backlog-batch, C-01)"
     });
   });
 });
+
+test("a -c pair of the caller comes after the system value, so it wins, and does not hide the subcommand", (t) => {
+  const { repo, env } = makeCheckout(t);
+  const { spawn, commands } = spy();
+  git(repo, ["-c", "core.autocrlf=false", "status", "--porcelain"], { spawn, env: { ...process.env, ...env } });
+  assert.deepEqual(commands()[0].args, [...HARDENED, "-c", "core.autocrlf=true", "-c", "core.autocrlf=false", "status", "--porcelain"]);
+});

@@ -33,7 +33,7 @@ test("a protected branch is refused", (t) => {
   refusal(makeRepo(dir, { branch: "release/1.0" }), { publish: { protectedBranches: ["release/*"] } });
 });
 
-test("a detached HEAD is refused",(t) => {
+test("a detached HEAD is refused", (t) => {
   const dir = tempDir(t);
   const repo = makeRepo(dir);
   run(repo, "checkout", "-q", "--detach");

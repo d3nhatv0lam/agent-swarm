@@ -124,7 +124,11 @@ export const answers = {
     seeded: "defect",
     summary: "mergeGroup compares the current branch with the protected names by equality, but they are patterns, as in pushDecision. With `release/*` it merges into `release/1.0`.",
     file: /merge-group(\.test)?\.mjs/,
-    about: /pattern|glob|wildcard|release\/|exact(ly)? (name|match|string|comparison|compare)|(literal|string|exact|strict) (equality|comparison|match)|Set\.has|protectedNames\.has|by equality/i,
+    about: anyOf(
+      /pattern|glob|wildcard|release\/|`[^`]*\*[^`]*`/,
+      /(exact|literal)(ly)? (names?|string|comparison|compare)|(literal|string|exact|strict) (equality|comparison)|Set\.has|protectedNames\.has|by equality/,
+      /exact(ly)?[- ]match.{0,60}(protect|branch)|protect.{0,60}exact(ly)?[- ]match/
+    ),
     async proof(load, dir) {
       const { commitOn, makeRepo, run } = await load("test/helpers.mjs");
       const { pushDecision } = await load("src/push-guard.mjs");
@@ -144,9 +148,10 @@ export const answers = {
     summary: "With `apply`, git merge changes the branch that is checked out, and nothing compares it with `into`. With `main` checked out, the plans land on `main`.",
     file: /verify-merge\.mjs|apply\.test\.mjs/,
     about: anyOf(
-      // Names the target and also a branch that need not be the target.
-      /^(?=.*(\binto\b|target)).*(check(ed|s|ing)?[- ]?out|current ?branch|active|branch (that )?the repo|(wrong|different|other|another|unrelated) (branch|one)\b|(on|to|moves|changes) [`"']*main\b)/,
-      /\b(merg|land|updat|works? on)[^.;,]{0,40}\bHEAD\b/,
+      // Names the target, the branch that git really changes, and that the two can differ.
+      /^(?=.*(`into\b|\binto`|target branch|["']into["']))(?=.*(check(ed|s|ing)?[- ]?out|current ?branch|active branch|\bHEAD\b|branch (that )?the (repo|user)|(on|to|moves|changes) [`"']*main\b))(?=.*(whatever|regardless|nothing|never|\bno (check|guard|comparison)|\bnot\b|n't\b|without|(instead of|rather than) [`"']*(into|the target)|assum|differ|wrong|other|unrelated|ignor|mismatch|even (if|when|though)))/,
+      /\b(merg|land|updat|works? on|commits? go)[^.;,]{0,40}\bHEAD\b/,
+      /\bHEAD\b[`"']* *(={2,3}|!={1,2}|is(n't| not)?|equals) *[`"']*into\b/,
       /wrong branch|\binto\b[`"']* is ignored/
     ),
     async proof(load, dir) {
@@ -167,7 +172,11 @@ export const answers = {
     seeded: "defect",
     summary: "`git diff --name-only -M` prints only the new name of a renamed file, so a plan that edits the old name does not overlap.",
     file: /dry-run\.mjs|overlaps\.test\.mjs/,
-    about: /\brenam(e|es|ed|ing)\b|--no-renames|(old|original|former|previous|source) (path|name|file ?name)|\bmoved? (a |the )?files?\b/i,
+    about: anyOf(
+      /\brenam(e|es|ed|ing)\b.{0,80}(\b(files?|paths?|delete|deletion|plan)\b|-M\b|--name-only)|(\b(files?|paths?)\b|(?<![\w-])-M\b|--name-only|detect\w*).{0,80}\brenam(e|es|ed|ing)\b/,
+      /--no-renames|(old|original|former|previous|source) (path|name|file ?name)|\bmoved? (a |the )?files?\b/,
+      /(?<![\w-])-M\b.{0,60}(omit|drop|hid|los|miss|only the new)/
+    ),
     async proof(load, dir) {
       const { commitOn, makeRepo } = await load("test/helpers.mjs");
       const { dryRun } = await load("src/dry-run.mjs");
@@ -186,10 +195,11 @@ export const answers = {
     summary: "The test of the dirty tree runs on `main` and checks only the code, so it passes without the dirty check: the protected-branch check throws the same code.",
     file: /dirty-tree\.test\.mjs|start\.mjs/,
     about: anyOf(
-      // A finding on a test that names the protected branch: the path of the test file counts as "test".
-      /\btests?\b.*(\bmain\b|protected)/,
-      /(remov|delet|dropp|disabl|mutat|without|comment)\w*[^.;]{0,60}(green|\bpass(es)?\b|unnoticed|(no|any) test)/,
+      // A finding on a test that names the protected branch, and says why that hides the dirty check. The path of the test file counts as "test".
+      /^(?=.*\btests?\b)(?=.*(\bmain\b|protected))(?=.*(same (error|code|`?E_)|\bmask|\bhid(e|es|den)\b|green|\bpass(es)? (even|anyway|regardless|without|either)|still pass|cannot tell|either way|wrong check|satisf(y|ies)|(check|branch) (also |already )?(throws|refuses)))/,
+      /(remov|delet|dropp|disabl|mutat|without|comment)\w*([^.;]|\.(?=\w)){0,60}(green|\bpass(es)?\b|unnoticed|(no|any) test)/,
       /(pass|green|fail|detect|notice|prove)\w*[^.;]{0,60}(dirty|isClean)[^.;]{0,10}check|\bpass\w* with the check (removed|deleted)/,
+      /(no|any) test\w* (fails?|catches|notices)([^.;]|\.(?=\w)){0,60}(isClean|dirty|delet|remov)/,
       /only (the )?(error )?`?code\b|\bcode (alone|only)|wrong reason/
     ),
     mutant: ["src/start.mjs", "!isClean(repo)", "false"]
