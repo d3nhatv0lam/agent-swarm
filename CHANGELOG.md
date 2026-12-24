@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- In Claude Code on Windows, a `Bash` command is no longer read as a PowerShell command too: a comma or parentheses do not make a list, so `rm src/a,b.txt` writes one file. The advice of 0.5.1 to quote such a name in Git Bash is no longer needed there. It still applies to Antigravity and Codex CLI, which do not tell the hook which shell runs a command. Paths with backslashes, `/c/...` or short names are still checked.
+- Only the paths of a file cmdlet (`Set-Content`, `Copy-Item`, `New-Item` and the like) count as write targets, in every shell. Its content (`-Value`) and the values of other parameters do not, so `Set-Content notes.md ".swarm/current"` is a write to `notes.md` only. Still counted: the `-Name` of `New-Item`, the new name of `Rename-Item`, and the `-Value` of a new link. With a parameter that the hook does not know, other words may count too.
+- The hook refuses a command that is too large to check (`E_STATE_WRITE`), in every shell, with or without a run: more than 10,000 write targets, more than 2,000,000 characters of target paths, a path longer than 32,767 characters, or in PowerShell more than 50 nested levels. Split the command into smaller ones.
+- `self-update --target local` without `--dest` is removed, because it installed into the repository, where `start` refuses the bundle. It now exits with 1. Use `agent-swarm --local`.
+
+### Fixed
+- The hook did not see the `PowerShell` tool of Claude Code, so a command there could delete the run state, edit the bundle or the hook config, or push to a protected branch unchecked. The hook now checks it like `Bash`, on every system, also for read-only roles and command lists. Aliases such as `ri` count as their cmdlets there. The exported `.claude/agents/*.md` now list `PowerShell` as a tool wherever they list `Bash`. The hook reads plain spellings and is not a sandbox. This was tested with test input only: no live Windows session and no real PowerShell was run.
+- The installer (`agent-swarm`) refuses every install and update, local or global, while a run exists in the project or in any worktree of its repository (exit code 2, nothing written). Before, `--update --global` installed during a run, and a run in a linked worktree was missed.
+- The installer also refuses when git is there but cannot list the worktrees (for another reason than "not a git repository"), and when `--dest` is inside the repository of the project. The two default global bundle folders are still accepted.
+
+### Upgrade note
+- Run `d3n-swarm update`, then restart open agent sessions. The old hook matcher does not cover `PowerShell`, so until then those commands are not checked. `d3n-swarm update` covers your global installs and the local install of the current project, so run it in each project with a local install. For an install made with `--dest`, run the installer again with the same options; a `--dest` inside the project's repository is refused now (except the default global bundle folders), so choose a folder outside.
+
 ## [0.5.1] - 2026-12-24
 
 ### Changed

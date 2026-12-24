@@ -33,6 +33,7 @@ Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **C
 
 - **Yes** means that real sessions were run, not that every feature was tried there. New features are usually tried on Claude Code first; for example, [`autonomy`](#hands-off-runs-autonomy) has not been tried on Antigravity.
 - **Codex CLI** has automated tests only, with sample data written from its public documentation. Nobody has confirmed that its hooks block anything in a real session, so do not rely on them as protection yet.
+- **Claude Code's `PowerShell` tool** is checked like `Bash`, on every system; after an update from 0.5.1 or older, restart open sessions. This has test input only: no live Windows session and no real PowerShell was run. The hook reads plain spellings and is not a sandbox.
 - **Generic** has automated tests for the installer and the CLI only. No agent has been seen following the exported instructions, and there are no hooks to stop one that does not.
 
 **Help wanted:** if you use Codex CLI or another agent that reads `AGENTS.md`, see [how to test a harness](CONTRIBUTING.md#testing-codex-cli-and-generic).
@@ -272,11 +273,13 @@ For `npx @d3nhatv0lam/agent-swarm` (or `agent-swarm` after `npm install -g`). It
 | `--harness <csv\|all>` | Select harnesses: `agy` (global only), `claude`, `codex`, `generic` (local only), or `all` |
 | `--shim-dir <dir>` | Write a `d3n-swarm` executable shim into `<dir>` |
 | `--project <dir>` | Target project directory for local install (default: current directory) |
-| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory (`--dest` must be outside the project, and new, empty or an earlier agent-swarm bundle) |
+| `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory (`--dest` must be outside the project and its git repository, and new, empty or an earlier agent-swarm bundle; the two default global bundle folders are always accepted as a location) |
 | `--clean-loose-skills` | Remove loose bundled skills under `.agents/skills/` before exporting |
 | `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore` |
 | `--run-tests` | Run source repository tests before promoting the bundle |
 | `--dry-run` / `--json` / `-y, --yes` | Preview without writing, output JSON, or run non-interactively |
+
+Every install and update, also `--global` and `--dry-run`, stops with exit code 2 while a run exists in the project (`--project`, or the current folder) or in any worktree of its repository. It also stops when git cannot list the worktrees, except when git reports "not a git repository" or is not installed. It does not see runs in other repositories.
 
 </details>
 
