@@ -33,6 +33,10 @@ Commands that Claude Code runs through its `PowerShell` tool do not reach the ho
 
 - C-01 and C-02 in `contracts.md`.
 - `inspect(command, options)` and `withDrivePaths(command)` in `scripts/lib/hook-rules.mjs` keep their names, and without a new option they return what they return now, except for AC-7. A test reaches the shell through `decide` or `normalize`, not through a private option.
+- `scripts/lib/guard-v3.mjs` exports the pure function `inspectEntry(command, { shell, windows, ...options })`. It applies C-02, passes `options` to `inspect`, and returns `{ hits, writes, writeEntries }`. The guard uses it with `windows: IS_WIN`; tests call it with `windows: true` and a `C:/repo` root on every system, because otherwise AC-5 and AC-6 run only in the Windows job of CI.
+- `hook-rules.mjs` stays at or below 300 lines (`tests/v3/p5/rules.test.mjs`). New scanning code goes into `shell-scan.mjs`.
+- The fixed parameter list of AC-7 includes unambiguous abbreviations (`-Enc`, `-ea`) and `-Name:value`. A switch such as `-Recurse` or `-Force` takes no value. With shell `powershell`, `rm`, `del`, `cp`, `mv` and the other existing short names follow the rules of their cmdlets.
+- Allowed edit of an existing test: in "the hook refuses short names and PowerShell lists" of `windows-paths.test.mjs`, the commands with a list or parentheses move from `Bash` to `PowerShell`. Everything else there stays.
 - `UNVERIFIED`: the exact value of `tool_name` is taken from the tool name and the documented matcher `Bash|PowerShell`; the docs do not print it. Nobody has a Windows session here, so the final report says so.
 - `UNVERIFIED`: that Claude Code ignores `PowerShell` in an agent's `tools` where the tool is off. The export already lists other tools that a session may lack.
 
@@ -40,19 +44,20 @@ Commands that Claude Code runs through its `PowerShell` tool do not reach the ho
 
 - TC-01 (AC-1): export over 0.5.1 settings with an own user hook → one matcher of ours with `PowerShell`, the user hook unchanged; exporting twice changes nothing.
 - TC-02 (AC-2): `Bash`, `PowerShell`, an empty and a missing `command`, a `command` that is not a string, Antigravity and Codex payloads.
-- TC-03 (AC-3): on Linux, through `decide` with `tool_name: "PowerShell"`: `Remove-Item .swarm\archive -Recurse`, `Set-Content .claude\settings.json x`, `git push origin main`, `$env:AGENT_SWARM_ALLOW_PUBLISH=1`, and during a run `git commit -m x`, `npm install x` → each as through `Bash`.
+- TC-03 (AC-3): on Linux, through `decide` with `tool_name: "PowerShell"`: `Remove-Item .swarm\archive -Recurse`, `Set-Content .claude\settings.json x`, `git push origin main`, `$env:AGENT_SWARM_ALLOW_PUBLISH=1`, and during a run `git commit -m x`, `npm install x` → each as through `Bash`. A command is also found in `$r = git push origin main`, `& git push origin main`, `try { … } catch {}`, `if ($x) { … }`, `ForEach-Object { … }` and `% { … }`, `Invoke-Expression '…'` and `iex '…'`, after `<# note #>`, and after `Set-Location "C:\my dir\";`. Refused too: `npm test | Tee-Object .swarm\current\run.json`, `Push-Location .swarm; Remove-Item current` (also with `sl`), `${env:AGENT_SWARM_ALLOW_PUBLISH}=1`, `Set-Item Env:AGENT_SWARM_ALLOW_PUBLISH 1`, and a write to a bundle under `/d/tools/bundle` on Linux.
 - TC-04 (AC-3): valid commands pass: `Get-Content .swarm\current\run.json`, `git diff HEAD~1 | Out-File out.txt`, `npm test; if ($LASTEXITCODE) { exit 1 }`, `Get-ChildItem src | Select-Object -First 5`.
 - TC-05 (AC-4): `` Write-Output "a`n"; Remove-Item .swarm\current `` is refused; a line that ends in a backtick joins the next; `"say ""hi"""` and `@"…"@` that only mention `Remove-Item .swarm\current` pass, and a command after them is judged.
-- TC-06 (AC-5, on Windows): `Bash` with `rm src/a,b.txt` in the lane `src/` passes; `/c/…`, `"C:\…"`, `SWARM~1` and `powershell -Command "Remove-Item a,.swarm\current"` are refused.
-- TC-07 (AC-6): the tests of `windows-paths.test.mjs` without a shell stay as they are; the hook corpus gives the same verdicts.
-- TC-08 (AC-7): in the lane `src/`, `Set-Content src\a.js x`, `Set-Content -Value x -Path src\a.js`, `Out-File -FilePath src\a.js -Encoding utf8`, `New-Item src\a -ItemType Directory` and `Remove-Item src\a -ErrorAction SilentlyContinue` pass; the same with `docs\a.js` as the path is refused. `Set-Content notes.md ".swarm\current"` passes outside a run.
-- TC-09 (AC-8): `ri .swarm\current` is refused as PowerShell; `ni react` and `ri String` pass as `Bash`.
+- TC-06 (AC-5, through `inspectEntry` on every system and through `decide` on Windows): `Bash` with `rm src/a,b.txt` in the lane `src/` passes; `/c/…`, `"C:\…"`, `SWARM~1`, `rm -rf ..\.swarm\current` from a subfolder, `Remove-Item -Path:.swarm\current` and `powershell -Command "Remove-Item a,.swarm\current"` are refused.
+- TC-07 (AC-6): the tests of `windows-paths.test.mjs` without a shell stay as they are, apart from the edit allowed in Contracts; the hook corpus gives the same verdicts.
+- TC-08 (AC-7): in the lane `src/`, `Set-Content src\a.js x`, `Set-Content -Value x -Path src\a.js`, `Out-File -FilePath src\a.js -Encoding utf8`, `New-Item src\a -ItemType Directory` and `Remove-Item src\a -ErrorAction SilentlyContinue` pass; the same with `docs\a.js` as the path is refused. `Set-Content notes.md ".swarm\current"` passes outside a run. `if ($x) { Remove-Item src\a.js }` writes only `src/a.js`. Refused: `Remove-Item -Recurse -Force .swarm\current`, `New-Item -Path . -Name .swarm/config.json`, `New-Item -Path src -Name a.js` in the lane `src/lib/`, and `New-Item -ItemType SymbolicLink -Path src/x -Value .swarm/current`. `Copy-Item src\a.js out.js` writes only `out.js`.
+- TC-09 (AC-8): `ri .swarm\current` is refused as PowerShell; `ni react` and `ri String` pass as `Bash`; a config with the wrapper `ni` stays valid.
 - TC-10 (AC-9): `spec-reviewer` may run `git diff` and `git status; git log`, and may not run `Set-Content x y`, `git diff $(Remove-Item x)` or a command outside its list.
 - TC-11 (INV-03): 100 KB of backticks, quotes, commas, parentheses and `@"` as PowerShell stays within the budget of `rules.test.mjs`.
 
 ## Out of Scope
 
 - A pipe into `Remove-Item`, `(Join-Path …)` as an argument, `[IO.File]::Delete(…)`, `cmd //c`, and `.swarm.\current`: they stay in the backlog.
+- Commands behind `-EncodedCommand`, `Start-Process`, or text that is not a literal (`iex $x`): they go to the backlog.
 - Which shell Antigravity and Codex use on Windows.
 - How Claude Code starts the hook itself on Windows without Git Bash.
 - `README.md`, `CHANGELOG.md`, `docs/BACKLOG.md` and `spec/`: plan `03-docs`.

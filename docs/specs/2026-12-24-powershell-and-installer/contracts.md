@@ -8,8 +8,8 @@
 
 ## Invariants
 
-- **INV-01** — Everything that 0.5.1 refuses for `Bash`, on any system, stays refused, except what C-02 names.
-- **INV-02** — On Linux and macOS, `Bash` commands give the same verdict as before.
+- **INV-01** — Everything that 0.5.1 refuses for `Bash`, on any system, stays refused, except what C-02 and AC-7 of plan 01 name.
+- **INV-02** — On Linux and macOS, `Bash` commands give the same verdict as before, except for AC-7 of plan 01.
 - **INV-03** — The hook adds no process start, and reads 100 KB of any input within the budgets of `tests/v3/p5/rules.test.mjs`. Those budgets do not change.
 - **INV-04** — Installing outside a git repository, and without git on the machine, works as before.
 - **INV-05** — No test depends on the repository it runs in: the suite also passes while `.swarm/current` exists there, because `d3n-swarm verify` runs it in that state.
@@ -25,13 +25,16 @@
 | `shell` | Windows | Linux, macOS |
 |---|---|---|
 | `"powershell"` | PowerShell reading only, every rule group | the same |
-| `"bash"` | bash reading, plus `C:\a` and `/c/a` as drive paths; no PowerShell lists or parentheses | bash reading |
+| `"bash"` | bash reading, every rule group; and the second reading of 0.5.1 without list splitting and without dropping parentheses, which counts for writes and for the groups `state`, `bundle` and `hookConfig` | bash reading |
 | absent | both readings, as in 0.5.1 | bash reading |
 
 - Allowed change: with `shell: "bash"` on Windows, `rm src/a,b.txt` writes one file, `src/a,b.txt`.
-- Text for a nested shell (`powershell -Command "…"`, `cmd /c "…"`) keeps the reading of that shell.
+- So `..\.swarm\current`, `C:\a`, `/c/a` and `-Path:.swarm\current` stay covered for `"bash"` on Windows.
+- PowerShell on Linux and macOS: `/x/…` stays an absolute path, not a drive.
+- Text for a nested shell (`powershell -Command "…"`, `cmd /c "…"`) keeps the reading of that shell. Inside a `PowerShell` command, nested `pwsh` and `powershell` text gets the PowerShell reading on every system. Inside `Bash` on Linux and macOS nothing changes.
 
 ### C-03 — One check for runs (plan 02)
 
 - `findTrees(cwd, env)` moves from `scripts/lib/cmd/update.mjs` to `scripts/lib/worktree.mjs` and is exported there. Its result `{ root, primary, trees }` and its error `E_UPDATE_FAILED` do not change. `d3n-swarm update` and the installer both use it.
-- Refusal of the installer: exit code `2`, `ok: false` with `--json`, and an `error` with the path of the worktree and the words `close or abort`.
+- Refusal of the installer: exit code `2`, `ok: false` with `--json`, and an `error` with the path of the worktree and the words `.swarm/current` and `close or abort`.
+- The installer runs the check from the nearest existing parent of the project folder, and finds out separately whether git can start: a missing folder and a missing git both give `ENOENT`.
