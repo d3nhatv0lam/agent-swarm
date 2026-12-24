@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - The CLI follows `core.autocrlf` and `core.eol` from the system git config, where Git for Windows sets `core.autocrlf=true`. Before, it ignored them, so right after a checkout it could report CRLF files as changed while your git reported a clean tree, and `start` or `spec worktree verify-merge` (`worktree-dirty`) refused. Your own setting still wins. Merges and worktrees that the CLI makes now get the same line endings as with your git.
+- On Windows, `start` and `d3n-swarm update` work when the current folder is written in its short form (`RUNNER~1`) or in another case. Before, `start` refused every plan ("planDir resolves outside repoRoot") and did not notice a bundle inside the repository, and `update` never ended.
 
 ## [0.4.3] - 2026-12-24
 
