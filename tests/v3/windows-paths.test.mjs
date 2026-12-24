@@ -88,6 +88,89 @@ describe("shell commands with Windows paths, read on any system", () => {
     test(`${command} -> ${group}`, () => assert.deepEqual(groups(command), group ? [group] : []));
   }
 
+  // Short (8.3) names, as Windows would resolve them; the guard asks the file system.
+  const SHORT = { "c:/w/repo/swarm~1": ".swarm", "c:/w/repo/claude~1": ".claude", "c:/w/repo/.claude/settin~1.jso": "settings.json", "c:/w/repo/swarm-~1": "swarm-docs", "d:/tools/bundle~1": "bundle" };
+  const longName = (p) => SHORT[p.toLowerCase()] ?? null;
+  const read = (command) => inspect(withDrivePaths(command), { ...opts, cwd: "c:\\w\\repo", longName });
+
+  for (const [command, group] of [
+    ["rm -rf SWARM~1/current", "state"],
+    ["rm -rf swarm~1", "state"],
+    ["Remove-Item SWARM~1\\current -Recurse", "state"],
+    ["rm -rf src/../SWARM~1/current", "state"],
+    ["rm -rf $PWD/SWARM~1/current", "state"],
+    ["rm -rf C:\\w\\repo\\SWARM~1\\current", "state"],
+    ["rm -rf /c/w/repo/SWARM~1/current", "state"],
+    ["cd SWARM~1 && rm -rf current", "state"],
+    ["cd src; rm -rf ../SWARM~1/current", "state"],
+    ["echo x > SWARM~1/current/run.json", "state"],
+    ["dd if=a of=SWARM~1/current/run.json", "state"],
+    ["echo x > .claude/SETTIN~1.JSO", "hookConfig"],
+    ["cp settings.json CLAUDE~1/", "hookConfig"],
+    ["rm -rf D:\\tools\\BUNDLE~1", "bundle"],
+    ["Remove-Item .swarm\\current,.swarm\\archive", "state"],
+    ["Remove-Item docs\\a,SWARM~1\\current", "state"],
+    ["rm docs\\a,.swarm\\current", "state"],
+    ["Remove-Item 'docs\\a','.swarm\\current'", "state"],
+    ["Remove-Item -Path:.swarm\\current", "state"],
+    ["Remove-Item -LiteralPath:'.swarm\\current' -Force:$true", "state"],
+    ["Remove-Item -Path:docs\\a,.swarm\\current", "state"],
+    ["Set-Content -Path:.claude\\settings.json x", "hookConfig"],
+    ["Copy-Item -Destination:.swarm\\current\\run.json -Path:a.json", "state"],
+    ["Copy-Item -Destination .swarm\\current\\run.json -Path a.json", "state"],
+    ['Remove-Item (".swarm\\current")', "state"],
+    ['Remove-Item -Path:(".swarm\\current")', "state"],
+    ["Remove-Item @('docs\\a', '.swarm\\current')", "state"],
+    ['Remove-Item ".swarm\\current\\"', "state"],
+    ['powershell -Command "Remove-Item docs\\a,.swarm\\current"', "state"],
+    ["pwsh -c \"Remove-Item ('.swarm\\current')\"", "state"],
+    ["pwsh -c Remove-Item docs\\a,.swarm\\current", "state"]
+  ]) {
+    test(`${command} -> ${group}`, () => assert.ok(read(command).hits.some((h) => h.group === group), JSON.stringify(read(command))));
+  }
+
+  // [command, what it writes]: a target too many would refuse a worker in its own lane.
+  for (const [command, ...writes] of [
+    ["rm -rf SWARM-~1/current", "swarm-docs/current"],
+    ["rm -rf OTHER~1/current", "OTHER~1/current"],
+    ["cp notes.md CLAUDE~1/", ".claude/notes.md"],
+    ["git diff HEAD~1 > out.txt", "out.txt"],
+    ["cat SWARM~1/current/run.json"],
+    ["Get-Content .swarm\\current\\run.json,.swarm\\current\\sessions.json"],
+    ["Remove-Item src\\a.js,src\\b.js", "src/a.js", "src/b.js"],
+    ["Remove-Item -Path:src\\a.js -Force:$true", "src/a.js"],
+    ["Copy-Item -Path:.swarm\\current\\run.json -Destination:out.json", "out.json"],
+    ["Copy-Item -Destination:out.json -Path:.swarm\\current\\run.json", "out.json"],
+    ["Set-Content out.txt (Get-Content .swarm\\current\\run.json)", "out.txt"],
+    ["(rm src/a.js)", "src/a.js"],
+    ["echo $(rm src/a.js)", "src/a.js"],
+    ["files=(\"a\" \".swarm/current\"); rm src/a.js", "src/a.js"],
+    ["sed -i 1,5d src/a.js", "src/a.js"],
+    ["chmod u+x,g+x src/a.sh", "u+x,g+x", "src/a.sh"],
+    ["touch src/a,b.txt", "src/a,b.txt"],
+    ["echo x > src/a,b.txt", "src/a,b.txt"],
+    ["cp --preserve=mode,timestamps src/a src/b", "src/b"],
+    ["rm -rf src/{a,b}", "src/{a,b}"],
+    ["rm -rf src/{a,{b,c}}", "src/{a,{b,c}}"],
+    ["rm \"src/a,.swarm/current\"", "src/a,.swarm/current"],
+    ["rm \"src/a (1).js\"", "src/a (1).js"],
+    ["echo \"say \\\"hi\\\" > .swarm/current\""],
+    ["echo \"rm (\\\".swarm/current\\\"), done\""]
+  ]) {
+    test(`${command} is not refused`, () => {
+      const res = read(command);
+      assert.deepEqual([res.hits, res.writes], [[], writes]);
+    });
+  }
+
+  test("a command keeps its commas in the refusal text", () => {
+    assert.deepEqual(read("git commit -m a,b").hits.map((h) => h.argv), [["git", "commit", "-m", "a,b"]]);
+  });
+
+  test("elsewhere, a short name is an ordinary name", () => {
+    assert.deepEqual(inspect("rm -rf SWARM~1/current", { repoRoot: "/w/repo", cwd: "/w/repo", longName: () => ".swarm" }).hits, []);
+  });
+
   test("a bundle below a folder with a non-ASCII name", () => {
     const { hits } = inspect(withDrivePaths("echo x > 'C:\\Users\\Đức\\b\\a.mjs'"), { repoRoot: "c:\\w", protectedRoots: ["C:\\Users\\Đức\\b"], cwd: "c:\\w" });
     assert.deepEqual(hits.map((h) => h.group), ["bundle"]);
@@ -124,6 +207,21 @@ describe("on Windows", { skip: process.platform !== "win32" && "needs Windows" }
     }
     assert.equal(verdict("rm -rf ../.swarm", path.join(repoRoot, "src")), "deny");
     for (const command of [`echo x > "${path.join(repoRoot, "src", "a.js")}"`, "echo x > ../README.md", "npm test"]) assert.equal(verdict(command, path.join(repoRoot, "src")), "pass", command);
+  });
+
+  test("the hook refuses short names and PowerShell lists, and nothing beside them", (t) => {
+    const { repoRoot } = makeTestFirstRepo(t);
+    const swarm = path.join(repoRoot, ".swarm"), docs = path.join(repoRoot, "swarm-documents");
+    for (const dir of [swarm, docs]) fs.mkdirSync(path.join(dir, "current"), { recursive: true });
+    const short = path.basename(shortName(swarm)), other = path.basename(shortName(docs));
+    assert.match(short, /~\d/, "the drive must make short names");
+    assert.match(other, /~\d/);
+    const verdict = (command, tool_name = "Bash") =>
+      decide("claude", JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", cwd: repoRoot, tool_name, tool_input: { command } }), { env: { CLAUDE_PROJECT_DIR: repoRoot }, bundleRoot: REPO_ROOT }).verdict;
+    for (const command of [`rm -rf ${short}/current`, `cd ${short} && rm -rf current`, `Remove-Item ${short}\\current`, "Remove-Item docs\\a,.swarm\\current", "Remove-Item -Path:.swarm\\current", 'Remove-Item (".swarm\\current")']) assert.equal(verdict(command), "deny", command);
+    fs.rmSync(path.join(swarm, "current"), { recursive: true }); // no run: only the protected paths are judged
+    for (const command of [`rm -rf ${short}/current`, "Remove-Item docs\\a,.swarm\\current"]) assert.equal(verdict(command), "deny", command);
+    for (const command of [`rm -rf ${other}/current`, "git diff HEAD~1 > out.txt", "Remove-Item src\\a.js,src\\b.js", "Remove-Item -Path:src\\a.js", 'Remove-Item ("src\\a.js")', "sed -i 1,5d src/a.js"]) assert.equal(verdict(command), "pass", command);
   });
 
   test("npm runs, with its exit code and arguments", async (t) => {
