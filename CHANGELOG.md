@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- `d3n-plan-intake` asks for acceptance criteria that name every output a test will check, and any test failure that exists before the plan.
+- `d3n-test-audit` also flags tests that stay green because another check refuses with the same error code, and says how to test the order of writes.
+
 ## [0.4.3] - 2026-12-24
 
 ### Changed

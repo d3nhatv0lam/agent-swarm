@@ -41,7 +41,8 @@ If no test would fail, that is a `GAP`. Also flag:
 - **Tautological tests:** the expected value comes from the code under test or repeats its formula.
 - **Tests tied to internals:** they break on a harmless refactor, or check calls instead of results.
 - **Unrealistic mocks:** the mock returns, orders or fails in a way the real dependency does not.
-- **Simulated crashes:** an injected exception does not prove crash or rollback behavior. That needs a stopped process or a real transaction, and a check of the state left behind.
+- **Simulated crashes:** an injected exception does not prove crash or rollback behavior. That needs a stopped process or a real transaction, and a check of the state left behind. When the order of writes is a safety rule, make one write fail and check the files that remain; finishing the command and restoring a file does not test the order.
+- **The wrong check refuses:** two checks can return the same error code, so the test stays green when one of them is gone. Build the input so that only one check can refuse, or assert the reason too. When an earlier check may rightly refuse first, assert the verdict and the set of reasons you accept.
 
 Prefer the strongest property available: roundtrip, comparison with an independent oracle, idempotence, or an invariant. A single example is weaker.
 
