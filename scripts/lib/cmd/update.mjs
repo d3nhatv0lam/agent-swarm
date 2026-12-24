@@ -41,7 +41,7 @@ function findTrees(cwd, env) {
 /** `cwd` and its parents up to the root of its worktree. */
 function foldersUpTo(root, cwd) {
   const folders = [cwd];
-  while (root && folders.at(-1) !== root) folders.push(path.dirname(folders.at(-1)));
+  while (root && folders.at(-1) !== root && path.dirname(folders.at(-1)) !== folders.at(-1)) folders.push(path.dirname(folders.at(-1)));
   return folders;
 }
 

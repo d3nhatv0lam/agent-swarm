@@ -133,8 +133,12 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - Git for Windows sets `core.autocrlf=true` in the system config, and up to 0.4.3 `scripts/lib/git.mjs` ignored that config (`GIT_CONFIG_NOSYSTEM=1`). Right after a checkout the CLI's git then reported CRLF files as changed, while the user's git reported a clean tree. `verify-merge` said `worktree-dirty`; `start` uses the same check. A later `git status` by the user cleared it.
   - **Workaround for 0.4.3 and older:** `git config --global core.autocrlf true`, or a `.gitattributes` with `* text=auto eol=lf`.
   - **Checked on a GitHub Windows runner** (2026-12-24, git 2.56.1.windows.2): on a fresh CRLF checkout the old CLI refused `start` ("dirty working tree") and `verify-merge` (`worktree-dirty`); the new one accepts both and still reports a real edit. The 52 tests that were new then pass there when `TEMP` is a long path.
-- **`start` refuses a plan when the repository path has a short Windows name** *(2026-12-24, same runner, old and new CLI)*: when a folder in the path is written in its short form, such as `RUNNER~1`, it fails with `E_PLAN_INVALID`, "planDir resolves outside repoRoot"; with the long form of the same folder it works. It explains part of the red tests below, because `TEMP` on the runner has the short form. Compare both paths in the same form.
-- **The test suite is red on Windows** *(2026-12-24: about 200 of 1460 tests fail and 8 are cancelled, on 0.4.2 too)*: sort the failures into test-only problems and real ones before Windows goes into the CI matrix.
+- **Another Windows name of the repository folder** *(2026-12-24, found on a GitHub Windows runner)*
+  - **Status:** done. In a folder written in its short form (`RUNNER~1`) or in another case, `start` refused every plan ("planDir resolves outside repoRoot") and missed a bundle inside the repository, and `d3n-swarm update` never ended. Git gives the long name and `fs.realpathSync` keeps the typed one, so both commands now use the native form.
+- **The test suite is still red on Windows** *(2026-12-24, one run per side: 203 failed and 8 cancelled before the fix above, 36 failed after it)*: none of the 36 is new. Sort them into test-only problems and real ones before Windows goes into the CI matrix. Look first at these, which may be real:
+  - `createRun` on an existing run ends in `EPERM` from the rename instead of `E_RUN_EXISTS` (`tests/v3/state.test.mjs`).
+  - Shell writes into the bundle pass the hook (`guard.test.mjs`, `p5/corpus.test.mjs`); perhaps only because the tests put `\` paths into a shell command.
+  - The config guard between linked worktrees (`repo-config.test.mjs`), and the lookup of the branch before a push (`p5/publish.test.mjs`).
 
 ## Reviewer & Worker Commands
 
