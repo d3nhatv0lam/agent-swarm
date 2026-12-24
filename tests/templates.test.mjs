@@ -222,7 +222,9 @@ test("tests come first: the prompts say who waits, when parallel is fine, and wh
   assert.match(intake, /for `code-before-tests`, add the missing `deps` entry, or keep the order and write the reason/);
   assert.match(readRepo("spec", "PLAN.template.md"), /^- Order: tests first \(default\) \| parallel, because/m);
   for (const raw of [readRepo("agents", "orchestrator.md"), readRepo("skills", "agent-swarm", "SKILL.md")]) {
-    assert.match(raw, /reports a wrong test, check it against the plan, then `task reopen` the test task/);
+    assert.match(raw, /test contradicts the plan, compare the test `file:line` with the acceptance criterion, `## Contracts`, the Test Matrix and `design\.md`/);
+    assert.match(raw, /all state the same result and it makes sense, the test is wrong: `task reopen` the test task with that evidence in `--reason`, without asking/);
+    assert.match(raw, /contradict each other, leave the result open or look wrong themselves[^\n]*change neither test, code nor plan[^\n]*ask the human[^\n]*`plan amend` only after they decide/);
   }
   for (const file of [["README.md"], ["spec", "SWARM_SPEC.md"], ["CHANGELOG.md"]]) {
     assert.ok(readRepo(...file).includes("code-before-tests"), file.join("/"));
