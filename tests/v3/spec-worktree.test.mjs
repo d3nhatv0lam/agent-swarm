@@ -628,6 +628,20 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
     assert.equal(created.json.details.branch, planBranch);
   });
 
+  test("a spec that only the linked worktree has is refused without naming a folder that does not exist", (t) => {
+    const r = makeClosedGroup(t);
+    const wt = path.join(path.dirname(r.repoRoot), "wt-new");
+    gitExec(r.repoRoot, ["worktree", "add", "-q", "-b", "feat/new-spec", wt, "feat/epic"]);
+    fs.cpSync(path.join(wt, r.specRel), path.join(wt, "docs/specs/new"), { recursive: true });
+    const args = ["spec", "worktree", "open", "docs/specs/new", "--group", "g"];
+    const res = runSwarmCli([...args, "--json"], { cwd: wt });
+    refused(res, "E_USAGE");
+    assert.match(res.json.message, /primary checkout, and .* does not have it/);
+    const plain = runSwarmCli(args, { cwd: wt });
+    assert.match(plain.stdout + plain.stderr, /primary checkout, and .* does not have it/);
+    assert.doesNotMatch(plain.stdout + plain.stderr, /^use /m);
+  });
+
   test("a tag with the name of a plan branch does not replace it: list and the merge use the branch", (t) => {
     const r = makeClosedGroup(t);
     r.setAutonomy("auto");
@@ -635,7 +649,7 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
     const wt = path.join(path.dirname(r.repoRoot), "wt-auth");
     gitExec(r.repoRoot, ["worktree", "add", "-q", wt, planBranch]);
     const work = gitExec(wt, ["rev-parse", "HEAD"]);
-    fs.writeFileSync(path.join(wt, "src/auth/fix.js"), "");
+    fs.writeFileSync(path.join(wt, "src/auth/fix.js"), "fix\n");
     gitExec(wt, ["add", "-A"]);
     gitExec(wt, ["commit", "-qm", "fix"]);
 
@@ -646,6 +660,16 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
     const dry = r.merge();
     assert.ok(dry.json.filesByPlan["01-auth"].includes("src/auth/fix.js"), dry.stdout);
     assert.equal(dry.json.mergeCommands[0], `git merge --no-ff refs/heads/${planBranch}`);
+
+    // A conflict that only the branch has, not the tag, is found before the merge.
+    const clean = r.sha();
+    r.write("src/auth/fix.js", "other\n");
+    r.commit("the same file on the target branch");
+    const conflict = r.merge("--apply");
+    refused(conflict, "E_OUT_OF_SCOPE");
+    assert.equal(conflict.json.details.conflicts.length, 1, conflict.stdout);
+    gitExec(r.repoRoot, ["reset", "-q", "--hard", clean]);
+
     const res = r.merge("--apply");
     assert.equal(res.status, 0, res.stdout || res.stderr);
     assert.equal(res.json.merged[0], planBranch);

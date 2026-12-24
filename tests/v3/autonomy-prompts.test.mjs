@@ -285,6 +285,14 @@ test("TC-06 AC-6 README says when it stops", () => {
   has(list, [/retry cap/, /INCONCLUSIVE/, /amendment/, /`close`/, /commit fails/, /dirty/, /`verify-merge` refuses/, /tests fail/, /ready for review/, /push is rejected/, /hook asks or denies/, /no remote/, /`gh`/, /draft PRs/]);
 });
 
+test("0.4.3: both prompts name every protected branch, the way out, and what a duplicate plan id does", () => {
+  for (const file of ["agents/orchestrator.md", "skills/agent-swarm/SKILL.md"]) {
+    has(line(read(file), /lean working tree on a branch that is not protected/), [/`main`, `master`, `defaultBranch`/, /`publish\.protectedBranches`/, /create a feature branch from it with `git switch -c <name>`/]);
+    has(line(read(file), /If that spec is missing/), [/lists a plan twice/, /the policy is `manual`/]);
+  }
+  assert.match(read("spec/SWARM_SPEC.md"), /lists a plan id twice/);
+});
+
 test("README: an invalid spec or unused group name gives manual; a plan's group typo cannot be detected", () => {
   has(line(readme, /^1\. If that file/), [/does not match the schema/, /misspelled name that no plan uses/, /policy is `manual`/]);
   assert.match(readme, /A typo in a plan's own `group` cannot be detected/);

@@ -53,7 +53,7 @@ function loadSpecAndConfig(rawSpecDir, { cwd, bundleRoot, fsImpl, gitOpts }) {
 }
 
 /** The spec folder relative to the primary checkout. A linked worktree has its own copy, on its own branch, so it is refused. */
-function specRelInPrimary(absSpecDir, primaryRoot, gitOpts) {
+function specRelInPrimary(absSpecDir, primaryRoot, { gitOpts, fsImpl }) {
   const ask = (flag) => {
     const res = git(absSpecDir, ["rev-parse", flag], gitOpts);
     if (res.error || res.status !== 0) fail("E_USAGE", { specDir: absSpecDir }, "specDir must be inside a git repository");
@@ -62,7 +62,10 @@ function specRelInPrimary(absSpecDir, primaryRoot, gitOpts) {
   const rel = ask("--show-prefix").replace(/\/$/, "");
   if (relativeTo(ask("--show-toplevel"), primaryRoot) !== "") {
     const use = path.join(primaryRoot, rel);
-    fail("E_USAGE", { specDir: absSpecDir, use }, `specDir must be in the primary checkout: use ${use}`);
+    if (fsImpl.existsSync(path.join(use, "spec.json"))) {
+      fail("E_USAGE", { specDir: absSpecDir, use }, `specDir must be in the primary checkout: use ${use}`);
+    }
+    fail("E_USAGE", { specDir: absSpecDir }, `specDir must be in the primary checkout, and ${primaryRoot} does not have it: commit the spec on the branch that is checked out there`);
   }
   return rel;
 }
@@ -106,7 +109,7 @@ export async function open(args = [], ctx = {}) {
       gitOpts
     });
 
-    const specRelFromPrimary = specRelInPrimary(absSpecDir, primaryRoot, gitOpts);
+    const specRelFromPrimary = specRelInPrimary(absSpecDir, primaryRoot, { gitOpts, fsImpl });
 
     // 1. Validate spec (including cross-plan overlap check in group)
     const specCheck = checkSpec(absSpecDir, { schemas, testGlobs, fs: fsImpl });
@@ -314,7 +317,7 @@ export async function verifyMerge(args = [], ctx = {}) {
       fsImpl,
       gitOpts
     });
-    const specRelFromPrimary = specRelInPrimary(absSpecDir, primaryRoot, gitOpts);
+    const specRelFromPrimary = specRelInPrimary(absSpecDir, primaryRoot, { gitOpts, fsImpl });
     const specId = specObj.id;
     const members = resolveGroupPlans(specObj, group);
     const targetBranch = flags.into ?? currentBranch(primaryRoot, gitOpts);

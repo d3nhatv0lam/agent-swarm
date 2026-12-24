@@ -16,9 +16,6 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Problem:** `hashFiles` (`scripts/lib/git.mjs`) hashes only path and content. It does not see `chmod`, a file replaced by a symlink whose target equals the file's text, a file name containing `\`, or a nested git repo. `close` accepts a `chmod` made after the reviews, and a delta `scope` does not list it.
   - **To check:** adding the file mode changes every fingerprint, so active runs need `verify` and reviews again after an upgrade.
 
-- **`plan amend` may keep a test result of another command** *(2026-12-24, read in the code, not reproduced)*
-  - When the human changes `verify.test` in the config during a run, a later amend takes the new command into the run but keeps the green result of the old one (`verifyCmd` and `verify` in `scripts/lib/cmd/amend.mjs`), so `close` could accept it. Rare.
-
 - **Medium-task `lite` execution profile & quota routing** *(2026-12-21)*
   - See proposal: [`docs/plans/2026-12-21-lite-profile-proposal.md`](plans/2026-12-21-lite-profile-proposal.md) (covers Option A `lite` profile, Option B role-based effort tuning, and Option C planner vs dispatcher split).
 
@@ -124,6 +121,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The publish gate and config edits both use `force_ask`, which that flag approves without showing it. The hook payload does not reveal the flag. Accepted for config edits (plan `2026-12-22-repo-config`, D1); not decided for pushes.
 
 ## Reviewer & Worker Commands
+
+- **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
+  - The hook refuses `cat > .swarm/current/tasks/<id>/exit.md` and allows the `Write` tool. Most workers then use `Write`; some give up, and the record is missing. `close` does not need it.
+  - **Idea:** say "with the `Write` tool" in the brief and the worker roles, then compare with the old text.
 
 - **Give `ui-agent` browser tools on Claude Code** *(2026-12-22, deferred from plan `03-test-audit`)*
   - **Problem:** the exported Claude `ui-agent` gets only `Read, Glob, Grep, Write, Bash, Agent`, and Claude Code has no `browser` subagent. A required `ui` review can therefore end INCONCLUSIVE, which blocks `close`.

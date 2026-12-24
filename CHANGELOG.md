@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A tag with the same name as the branch no longer hides it: with a tag `main`, `start` ran on `main`, and `spec worktree open` had the same gap. `open`, `list` and `verify-merge` also use the branch and not the tag, for the target branch and the plan branches. Before, an older tag could supply the merge policy or the base commit, or replace a plan branch, so the merge left out later commits.
 - `verify-merge` treats a committed `spec.json` that lists a plan id twice as `manual`. Before, a plan that was also in a `manual` group could be merged without asking.
 - `spec worktree open` and `verify-merge` refuse the spec folder of a linked worktree and name the one to use. With `worktree.dir` inside the repository, `verify-merge` called closed plans not closed, and `open` printed a wrong start command.
+- `plan amend` drops the green test result when it takes a new `verify.test` from the config. Before, `close` accepted the result of the old command.
 
 ## [0.4.2] - 2026-12-23
 
