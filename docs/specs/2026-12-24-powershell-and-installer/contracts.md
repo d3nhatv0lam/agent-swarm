@@ -9,7 +9,7 @@
 ## Invariants
 
 - **INV-01** — Everything that 0.5.1 refuses for `Bash`, on any system, stays refused, except what C-02 and AC-7 of plan 01 name.
-- **INV-02** — On Linux and macOS, `Bash` commands give the same verdict as before, except for AC-7 of plan 01.
+- **INV-02** — On Linux and macOS, `Bash` commands give the same verdict as before, except for AC-7 of plan 01 and C-04.
 - **INV-03** — The hook adds no process start, and reads 100 KB of any input within the budgets of `tests/v3/p5/rules.test.mjs`. Those budgets do not change.
 - **INV-04** — Installing outside a git repository, and without git on the machine, works as before.
 - **INV-05** — No test depends on the repository it runs in: the suite also passes while `.swarm/current` exists there, because `d3n-swarm verify` runs it in that state.
@@ -32,6 +32,11 @@
 - So `..\.swarm\current`, `C:\a`, `/c/a` and `-Path:.swarm\current` stay covered for `"bash"` on Windows.
 - PowerShell on Linux and macOS: `/x/…` stays an absolute path, not a drive.
 - Text for a nested shell (`powershell -Command "…"`, `cmd /c "…"`) keeps the reading of that shell. Inside a `PowerShell` command, nested `pwsh` and `powershell` text gets the PowerShell reading on every system. Inside `Bash` on Linux and macOS nothing changes.
+
+### C-04 — Commands too large to judge (plan 01)
+
+- For every shell, the guard refuses a command with `E_STATE_WRITE`, with or without a run, when it has more than 10,000 write targets, more than 2,000,000 characters of target paths, a path of more than 32,767 characters, or in PowerShell more than 50 nested levels. The refusal tells the agent to split the command.
+- Everything that is built or kept per target counts, also targets that no file rule judges, such as `env:x`. So no command ends the hook process or outlasts its timeout before the rules for state, bundle and publish have answered.
 
 ### C-03 — One check for runs (plan 02)
 

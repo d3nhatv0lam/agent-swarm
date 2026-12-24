@@ -226,10 +226,13 @@ describe("on Windows", { skip: process.platform !== "win32" && "needs Windows" }
     assert.match(other, /~\d/);
     const verdict = (command, tool_name = "Bash") =>
       decide("claude", JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", cwd: repoRoot, tool_name, tool_input: { command } }), { env: { CLAUDE_PROJECT_DIR: repoRoot }, bundleRoot: REPO_ROOT }).verdict;
-    for (const command of [`rm -rf ${short}/current`, `cd ${short} && rm -rf current`, `Remove-Item ${short}\\current`, "Remove-Item docs\\a,.swarm\\current", "Remove-Item -Path:.swarm\\current", 'Remove-Item (".swarm\\current")']) assert.equal(verdict(command), "deny", command);
+    for (const command of [`rm -rf ${short}/current`, `cd ${short} && rm -rf current`, `Remove-Item ${short}\\current`, "Remove-Item -Path:.swarm\\current"]) assert.equal(verdict(command), "deny", command);
+    for (const command of ["Remove-Item docs\\a,.swarm\\current", 'Remove-Item (".swarm\\current")']) assert.equal(verdict(command, "PowerShell"), "deny", command);
     fs.rmSync(path.join(swarm, "current"), { recursive: true }); // no run: only the protected paths are judged
-    for (const command of [`rm -rf ${short}/current`, "Remove-Item docs\\a,.swarm\\current"]) assert.equal(verdict(command), "deny", command);
-    for (const command of [`rm -rf ${other}/current`, "git diff HEAD~1 > out.txt", "Remove-Item src\\a.js,src\\b.js", "Remove-Item -Path:src\\a.js", 'Remove-Item ("src\\a.js")', "sed -i 1,5d src/a.js"]) assert.equal(verdict(command), "pass", command);
+    assert.equal(verdict(`rm -rf ${short}/current`), "deny");
+    assert.equal(verdict("Remove-Item docs\\a,.swarm\\current", "PowerShell"), "deny");
+    for (const command of [`rm -rf ${other}/current`, "git diff HEAD~1 > out.txt", "Remove-Item -Path:src\\a.js", "sed -i 1,5d src/a.js"]) assert.equal(verdict(command), "pass", command);
+    for (const command of ["Remove-Item src\\a.js,src\\b.js", 'Remove-Item ("src\\a.js")']) assert.equal(verdict(command, "PowerShell"), "pass", command);
   });
 
   test("npm runs, with its exit code and arguments", async (t) => {

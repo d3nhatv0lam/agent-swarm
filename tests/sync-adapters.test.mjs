@@ -49,10 +49,10 @@ test("claude: exports all 8 agents without static model lines and maps invoke_su
   const ui = fs.readFileSync(path.join(res.agentsDir, "ui-agent.md"), "utf8");
   const sec = fs.readFileSync(path.join(res.agentsDir, "security-agent.md"), "utf8");
 
-  assert.match(orch, /^name: orchestrator\n^description: .+\n^tools: Read, Glob, Grep, Edit, Write, Bash, Agent$/m);
+  assert.match(orch, /^name: orchestrator\n^description: .+\n^tools: Read, Glob, Grep, Edit, Write, Bash, PowerShell, Agent$/m);
   assert.doesNotMatch(orch, /^model:/m);
   assert.doesNotMatch(orch, /\binvoke_subagent\b/);
-  assert.match(ui, /^tools: Read, Glob, Grep, Write, Bash, Agent$/m);
+  assert.match(ui, /^tools: Read, Glob, Grep, Write, Bash, PowerShell, Agent$/m);
   assert.doesNotMatch(sec, /\bEdit\b/);
 });
 
@@ -91,8 +91,36 @@ test("claude: merges PreToolUse hook into existing .claude/settings.json without
   assert.equal(parsed.hooks.Stop.length, 1);
   assert.equal(parsed.hooks.PreToolUse.length, 2);
   assert.equal(parsed.hooks.PreToolUse[0].hooks[0].command, "node ./custom-user-guard.mjs");
-  assert.equal(parsed.hooks.PreToolUse[1].matcher, "Bash|Edit|Write|MultiEdit|NotebookEdit");
+  assert.equal(parsed.hooks.PreToolUse[1].matcher, "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit");
   assert.equal(parsed.hooks.PreToolUse[1].hooks[0].command, hookCommandFor(outDir, "hook-claude.mjs"));
+});
+
+test("AC-1 / TC-01: an update from 0.5.1 writes one matcher with PowerShell and keeps the hooks of the user", (t) => {
+  const outDir = tempOut(t);
+  const settings = path.join(outDir, ".claude", "settings.json");
+  const own = { matcher: "Bash", hooks: [{ type: "command", command: "node ./my-guard.mjs" }] };
+  const ours = (matcher) => ({ matcher, hooks: [{ type: "command", command: hookCommandFor(outDir, "hook-claude.mjs", bundleRoot, { preferAbsolute: true }), timeout: 10 }] });
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [own, ours("Bash|Edit|Write|MultiEdit|NotebookEdit")] } }));
+
+  exportAdapters({ target: "claude", outDir });
+  const first = fs.readFileSync(settings, "utf8");
+  assert.deepEqual(JSON.parse(first).hooks.PreToolUse, [own, ours("Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit")]);
+  exportAdapters({ target: "claude", outDir });
+  assert.equal(fs.readFileSync(settings, "utf8"), first, "exporting twice changes nothing");
+});
+
+test("AC-1: every exported agent with Bash lists PowerShell right after it", (t) => {
+  const { agentsDir } = exportAdapters({ target: "claude", outDir: tempOut(t) });
+  let withBash = 0;
+  for (const file of fs.readdirSync(agentsDir)) {
+    const tools = /^tools: (.+)$/m.exec(fs.readFileSync(path.join(agentsDir, file), "utf8"))[1].split(", ");
+    assert.equal(tools.filter((name) => name === "PowerShell").length, tools.includes("Bash") ? 1 : 0, file);
+    if (!tools.includes("Bash")) continue;
+    withBash++;
+    assert.equal(tools[tools.indexOf("Bash") + 1], "PowerShell", file);
+  }
+  assert.ok(withBash > 0);
 });
 
 test("claude: CLI export succeeds and uses repo-relative hook path when nested", (t) => {
@@ -140,12 +168,12 @@ test("claude: snapshot of exported spec-reviewer, quality-reviewer, and d3n-plan
   const qualMd = fs.readFileSync(path.join(res.agentsDir, "quality-reviewer.md"), "utf8");
   const codeMd = fs.readFileSync(path.join(res.agentsDir, "code-agent.md"), "utf8");
 
-  assert.match(specMd, /^---\nname: spec-reviewer\ndescription: .+\ntools: Read, Glob, Grep, Write, Bash\n---/);
+  assert.match(specMd, /^---\nname: spec-reviewer\ndescription: .+\ntools: Read, Glob, Grep, Write, Bash, PowerShell\n---/);
   assert.doesNotMatch(specMd, /^model:/m);
   assert.doesNotMatch(specMd, /^tools:.*\b(?:Edit|Agent|Task)\b/m);
   assert.doesNotMatch(specMd, /check-(?:plan|close)/);
 
-  assert.match(qualMd, /^---\nname: quality-reviewer\ndescription: .+\ntools: Read, Glob, Grep, Write, Bash\n---/);
+  assert.match(qualMd, /^---\nname: quality-reviewer\ndescription: .+\ntools: Read, Glob, Grep, Write, Bash, PowerShell\n---/);
   assert.doesNotMatch(qualMd, /^model:/m);
   assert.doesNotMatch(qualMd, /^tools:.*\b(?:Edit|Agent|Task)\b/m);
   assert.doesNotMatch(qualMd, /check-(?:plan|close)/);

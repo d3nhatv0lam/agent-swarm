@@ -31,11 +31,12 @@ Commands that Claude Code runs through its `PowerShell` tool do not reach the ho
 
 ## Contracts
 
-- C-01 and C-02 in `contracts.md`.
+- C-01, C-02 and C-04 in `contracts.md`.
 - `inspect(command, options)` and `withDrivePaths(command)` in `scripts/lib/hook-rules.mjs` keep their names, and without a new option they return what they return now, except for AC-7. A test reaches the shell through `decide` or `normalize`, not through a private option.
 - `scripts/lib/guard-v3.mjs` exports the pure function `inspectEntry(command, { shell, windows, ...options })`. It applies C-02, passes `options` to `inspect`, and returns `{ hits, writes, writeEntries }`. The guard uses it with `windows: IS_WIN`; tests call it with `windows: true` and a `C:/repo` root on every system, because otherwise AC-5 and AC-6 run only in the Windows job of CI.
 - `hook-rules.mjs` stays at or below 300 lines (`tests/v3/p5/rules.test.mjs`). New scanning code goes into `shell-scan.mjs`.
 - The fixed parameter list of AC-7 includes unambiguous abbreviations (`-Enc`, `-ea`) and `-Name:value`. A switch such as `-Recurse` or `-Force` takes no value. With shell `powershell`, `rm`, `del`, `cp`, `mv` and the other existing short names follow the rules of their cmdlets.
+- A path computed in parentheses: `+` joins its operands to one path; after any other operator (`-replace`, `-f`, …) only the left operand is judged.
 - Allowed edit of an existing test: in "the hook refuses short names and PowerShell lists" of `windows-paths.test.mjs`, the commands with a list or parentheses move from `Bash` to `PowerShell`. Everything else there stays.
 - `UNVERIFIED`: the exact value of `tool_name` is taken from the tool name and the documented matcher `Bash|PowerShell`; the docs do not print it. Nobody has a Windows session here, so the final report says so.
 - `UNVERIFIED`: that Claude Code ignores `PowerShell` in an agent's `tools` where the tool is off. The export already lists other tools that a session may lack.
@@ -53,11 +54,12 @@ Commands that Claude Code runs through its `PowerShell` tool do not reach the ho
 - TC-09 (AC-8): `ri .swarm\current` is refused as PowerShell; `ni react` and `ri String` pass as `Bash`; a config with the wrapper `ni` stays valid.
 - TC-10 (AC-9): `spec-reviewer` may run `git diff` and `git status; git log`, and may not run `Set-Content x y`, `git diff $(Remove-Item x)` or a command outside its list.
 - TC-11 (INV-03): 100 KB of backticks, quotes, commas, parentheses and `@"` as PowerShell stays within the budget of `rules.test.mjs`.
+- TC-12 (C-04): a protected act followed by each of these is refused, without a crash and within the budget: a very long `cd` and thousands of deletes, dropped `New-Item` hook folders, thousands of redirects, copies into a long hook folder, and `Move-Item` with long lists of `env:` names. `rm` with 9,000 files in the lane passes.
 
 ## Out of Scope
 
 - A pipe into `Remove-Item`, `(Join-Path …)` as an argument, `[IO.File]::Delete(…)`, `cmd //c`, and `.swarm.\current`: they stay in the backlog.
-- Commands behind `-EncodedCommand`, `Start-Process`, or text that is not a literal (`iex $x`): they go to the backlog.
+- Commands behind `-EncodedCommand`, `Start-Process`, or text that is not a literal (`iex $x`), and paths that `-f`, `-replace` or another operator computes: they go to the backlog.
 - Which shell Antigravity and Codex use on Windows.
 - How Claude Code starts the hook itself on Windows without Git Bash.
 - `README.md`, `CHANGELOG.md`, `docs/BACKLOG.md` and `spec/`: plan `03-docs`.
