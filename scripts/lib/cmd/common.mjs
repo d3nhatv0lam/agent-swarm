@@ -241,7 +241,7 @@ export const FIX_HINTS = Object.freeze({
   E_NO_REPO: "run inside a git repository",
   E_NO_RUN: "run d3n-swarm start <planDir> --as <harness>",
   E_RUN_EXISTS: "run d3n-swarm status or close/abort the active run",
-  E_BAD_BASE: "clean the working tree and checkout a non-default branch",
+  E_BAD_BASE: "use a clean working tree on a branch that is not protected: git switch -c <name>, or ask the user to change publish.protectedBranches in the repo config",
   E_PLAN_INVALID: "fix plan.json, plan.md, config.json, or contract paths and retry",
   E_BUNDLE_WRITE: "reinstall agent-swarm so the bundle is outside the repo, and keep bundle/hook files unmodified",
   E_NOT_OWNER: "run d3n-swarm resume --as <harness> or pass the current --token",

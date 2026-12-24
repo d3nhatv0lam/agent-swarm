@@ -187,6 +187,28 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assertSwarmOnlyContains(paths.swarmDir, ["config.json"]);
     }
 
+    // publish.protectedBranches: names or patterns, as in the hook and the group merge
+    {
+      const { repoRoot, planRelDir } = makeTempRepo(t, { branch: "release/1.0" });
+      const paths = resolveRun(repoRoot);
+      fs.mkdirSync(paths.swarmDir, { recursive: true });
+      const start = (protectedBranches, ...flags) => {
+        fs.writeFileSync(paths.configFile, JSON.stringify({ schema: "d3n-swarm/config@1", publish: { mode: "allow", protectedBranches } }), "utf8");
+        return runSwarmCli(["start", planRelDir, "--as", "claude", ...flags], { cwd: repoRoot });
+      };
+      for (const pattern of ["release/*", "release/1.0"]) {
+        const res = start(["main", pattern], "--json");
+        assert.equal(res.status, 2, pattern);
+        assert.equal(res.json?.code, "E_BAD_BASE");
+        assert.deepEqual(res.json.details, { reason: "protected branch", branch: "release/1.0", protected: ["main", "master", pattern] });
+        assertSwarmOnlyContains(paths.swarmDir, ["config.json"]);
+      }
+      const plain = start(["release/*"]);
+      assert.match(plain.stdout + plain.stderr, /git switch -c <name>.*publish\.protectedBranches/s, "both ways out are named");
+      const ok = start(["release", "hotfix/*"], "--json");
+      assert.equal(ok.status, 0, ok.stdout || ok.stderr);
+    }
+
     // 4. E_PLAN_INVALID cases (with details.errors[])
     const invalidCases = [
       {
