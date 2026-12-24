@@ -77,6 +77,8 @@ function makeSourceRepo(t, { status = null, withGit = false } = {}) {
 }
 
 async function captureInstallCli(argv, opts = {}) {
+  // Without them the installer reads this repository, which can have a run, and the real home folder.
+  assert.ok(opts.homeDir && (opts.cwd || argv.includes("--project")), `pass a home and a project folder: ${argv.join(" ")}`);
   let stdout = "";
   let stderr = "";
   const status = await runInstallCli(argv, {
@@ -502,7 +504,7 @@ test("TC-05: Local safety guards refuse projectRoot === homeDir and Status: ACTI
 
   const actSrcGlobal = await captureInstallCli(
     ["-g", "--harness", "claude", "-y", "--source", srcActive, "--json"],
-    { homeDir: fakeHome }
+    { homeDir: fakeHome, cwd: cleanProj }
   );
   assert.equal(actSrcGlobal.status, 2);
   assert.match(JSON.parse(actSrcGlobal.stdout).error, /\.swarm\/current|active/i);
@@ -649,7 +651,7 @@ test("TC-06: --clean-loose-skills unlinks symlinks without deleting external tar
   });
   const gRes = await captureInstallCli(
     ["-g", "--harness", "codex", "--clean-loose-skills", "-y", "--source", srcRepo, "--json"],
-    { homeDir: globalHome }
+    { homeDir: globalHome, cwd: projDir }
   );
   assert.equal(gRes.status, 0, gRes.stderr);
   assert.match(fs.readFileSync(path.join(globalHome, ".agents", "skills", "agent-swarm", "SKILL.md"), "utf8"), /^# Agent Swarm/m);

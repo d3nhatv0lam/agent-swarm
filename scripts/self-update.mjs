@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Controlled bundle promoter & portable bootstrap installer (`scripts/self-update.mjs`).
- * Promotes the 9 canonical bundle items plus `.installed-meta.json` to `--target global|local`
+ * Promotes the 9 canonical bundle items plus `.installed-meta.json` to `--target global`
  * or `--dest <dir>` only when destination is isolated, swarm is not ACTIVE, bundle & symlinks
  * are intact, manifests are valid, and `node --test` passes.
  */
@@ -117,8 +117,6 @@ export function defaultRunTests(repoRoot) {
 }
 
 export function resolveInstallDest({
-  repoRoot,
-  projectRoot = null,
   target = "global",
   dest = null,
   homeDir = os.homedir()
@@ -134,12 +132,9 @@ export function resolveInstallDest({
     return { target: "global", dest: path.join(homeDir, ".gemini", "config", "plugins", "agent-swarm") };
   }
   if (target === "local") {
-    return {
-      target: "local",
-      dest: path.join(path.resolve(projectRoot ?? repoRoot ?? process.cwd()), ".agents", "plugins", "agent-swarm")
-    };
+    throw new Error("--target local needs --dest; for a local install run agent-swarm --local");
   }
-  throw new Error(`Invalid --target "${target}" (expected global or local)`);
+  throw new Error(`Invalid --target "${target}" (expected global)`);
 }
 
 function sameResolvedPath(a, b) {
@@ -302,7 +297,7 @@ export function promoteBundle({
 
   let resolved;
   try {
-    resolved = resolveInstallDest({ repoRoot: repoReal, projectRoot: projectReal, target, dest, homeDir });
+    resolved = resolveInstallDest({ target, dest, homeDir });
   } catch (err) {
     return {
       ok: false,
@@ -344,14 +339,6 @@ export function promoteBundle({
 
   // Gate 1: Destination realpath boundary
   const destReal = resolveRealPath(resolved.dest);
-  if (resolved.target === "local") {
-    const localRootReal = projectReal ?? repoReal;
-    if (relativeTo(destReal, localRootReal)?.toLowerCase() !== ".agents/plugins/agent-swarm") {
-      return fail(
-        `Destination "${resolved.dest}" (resolves to "${destReal}") violates local bundle boundary; expected ".agents/plugins/agent-swarm" inside "${localRootReal}".`
-      );
-    }
-  }
   if (violatesRootBoundary(destReal, repoReal)) {
     return fail(
       `Destination "${resolved.dest}" (resolves to "${destReal}") violates repoRoot boundary; choose an external path or .agents/plugins/agent-swarm.`
@@ -571,7 +558,7 @@ export function runCli(
   const parsed = parseCliArgs(argv);
   if (parsed.error) {
     stderr.write(
-      `Usage: self-update [--repo <dir>] [--target <global|local>] [--dest <dir>] [--dry-run] [--skip-tests] [--json] (${parsed.error})\n`
+      `Usage: self-update [--repo <dir>] [--target <global>] [--dest <dir>] [--dry-run] [--skip-tests] [--json] (${parsed.error})\n`
     );
     return 1;
   }
@@ -588,7 +575,7 @@ export function runCli(
   }
 
   try {
-    resolveInstallDest({ repoRoot, target: parsed.target, dest: parsed.dest, homeDir });
+    resolveInstallDest({ target: parsed.target, dest: parsed.dest, homeDir });
   } catch (err) {
     stderr.write(`[self-update] ${err.message}\n`);
     return 1;

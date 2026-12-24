@@ -15,8 +15,10 @@ import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SwarmError } from "./lib/errors.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
+import { runDirOf } from "./lib/run.mjs";
 import { repointShim, writeShim } from "./lib/shim.mjs";
 import { PACKAGE_NAME, checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
+import { findTrees } from "./lib/worktree.mjs";
 import { BUNDLE_ITEMS, defaultRunTests, promoteBundle, resolveInstallDest } from "./self-update.mjs";
 import { EXPORTED_SKILLS, exportAdapters, isAgentSwarmSkill, RETIRED_SKILLS } from "./sync-adapters.mjs";
 
@@ -520,10 +522,38 @@ function readInstalledMeta(destDir, target) {
   }
 }
 
+/** The default global bundle folders: with Antigravity, and without it. */
+const globalBundleDirs = (homeReal) => [
+  path.join(homeReal, ".gemini", "config", "plugins", "agent-swarm"),
+  path.join(homeReal, ".agents", "plugins", "agent-swarm")
+];
+
+/** Why nothing may be installed for this project folder (into `dest`, when --dest gave one), or null. */
+function installRefusal(projReal, homeReal, dest) {
+  let from = projReal;
+  // The nearest folder, not a file: git runs in it. The root may be missing too (a Windows drive).
+  while (path.dirname(from) !== from && !(fs.existsSync(from) && fs.statSync(from).isDirectory())) from = path.dirname(from);
+  let trees = [];
+  // ENOENT here can only mean that there is no git, so no repository to look at.
+  if (fs.existsSync(from) && spawnSync("git", ["--version"], { windowsHide: true }).error?.code !== "ENOENT") {
+    try {
+      ({ trees } = findTrees(from, process.env));
+    } catch (err) {
+      return err.message;
+    }
+  }
+  const busy = [projReal, ...trees].find((dir) => fs.existsSync(runDirOf(dir)));
+  if (busy) return `A run exists in ${busy} (.swarm/current); close or abort it before installing`;
+  if (!dest) return null;
+  const destReal = resolveRealPath(dest);
+  if (globalBundleDirs(homeReal).some((dir) => relativeTo(destReal, resolveRealPath(dir)) === "")) return null;
+  const tree = trees.find((dir) => relativeTo(destReal, dir) !== null);
+  return tree ? `Refusing --dest "${dest}": it is in the git repository of the project (${tree}), and \`d3n-swarm start\` needs the bundle outside it.` : null;
+}
+
 /** Two can exist: the bundle's folder depends on whether Antigravity was chosen. */
 export function detectGlobalInstalls(homeDir = os.homedir()) {
-  const home = resolveRealPath(path.resolve(homeDir));
-  return [path.join(home, ".gemini", "config", "plugins", "agent-swarm"), path.join(home, ".agents", "plugins", "agent-swarm")]
+  return globalBundleDirs(resolveRealPath(path.resolve(homeDir)))
     .map((dest) => readInstalledMeta(dest, "global"))
     .filter(Boolean);
 }
@@ -988,7 +1018,7 @@ export function installBundle({
   let bundleTargetLabel;
   if (dest !== null && dest !== undefined) {
     try {
-      const customResolved = resolveInstallDest({ repoRoot: srcReal, projectRoot: projReal, target, dest, homeDir: homeReal });
+      const customResolved = resolveInstallDest({ target, dest, homeDir: homeReal });
       bundleDest = customResolved.dest;
       bundleTargetLabel = customResolved.target;
     } catch (err) {
@@ -1005,6 +1035,10 @@ export function installBundle({
   } else {
     bundleDest = localBundleDir(homeReal, projReal);
     bundleTargetLabel = "local";
+  }
+  const refusal = installRefusal(projReal, homeReal, bundleTargetLabel === "custom" ? bundleDest : null);
+  if (refusal) {
+    return buildResult(false, 2, { harnesses: selectedHarnesses, dest: bundleDest, error: refusal });
   }
   if (target === "local" && relativeTo(resolveRealPath(bundleDest), projReal) !== null) {
     return buildResult(false, 2, {
@@ -1350,6 +1384,13 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
   let usedClackWizard = false;
   let wizardQuickUpdate = false;
   let existingVersion = null;
+  const useWizard = !opts.update && !opts.yes && !opts.json && isInteractiveTty && (!hasExplicitHarness || !hasExplicitScope);
+
+  // Before any install or harness is looked up. The wizard chooses the folder, so installBundle checks that one.
+  if (!useWizard) {
+    const refusal = installRefusal(projReal, homeReal, resolvedDestOpt);
+    if (refusal) return emitFailure(2, refusal);
+  }
 
   if (opts.update) {
     const existing = detectExistingInstall({
@@ -1374,7 +1415,7 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     } else {
       harnesses = existing.harnesses;
     }
-  } else if (!opts.yes && !opts.json && isInteractiveTty && (!hasExplicitHarness || !hasExplicitScope)) {
+  } else if (useWizard) {
     const isHome = sameResolvedPath(projReal, homeReal);
     const initialTarget = opts.explicitGlobal ? "global" : opts.explicitLocal ? "local" : isHome ? "global" : "local";
     const detected = detectInstalledHarnesses({ projectRoot: projReal, homeDir: homeReal, target: initialTarget });
