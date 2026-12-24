@@ -42,9 +42,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - a group with `"merge": "manual"`: stops before the merge, no push;
     - killed after both group commits, before the merge: a new session merges and finishes, no plan runs twice;
     - killed after the last commit: a new session runs the final check, pushes and opens the PR.
-  - **Duplicate plan id:** a committed spec that lists one plan id twice, in groups `g` and `G`, can follow `autonomy` although `G` says `manual`. `spec check`, `start` and `spec worktree open` refuse such a spec, so it must appear after the plans ran. Possible fix: `validateSpecObject` instead of `validate`.
   - **Forks:** not checked which repository `gh pr create` picks when `origin` is a fork.
-  - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
   - **No spending limit:** only the retry caps limit the quota that `auto` uses.
   - **No PR follow-up:** the agent does not watch CI or answer review comments.
   - **GitHub only:** the PR step needs `gh`; on other hosts the PR is opened by hand.
@@ -122,7 +120,19 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 - **Antigravity approves a protected push unseen with `--dangerously-skip-permissions`** *(2026-12-23)*
   - The publish gate and config edits both use `force_ask`, which that flag approves without showing it. The hook payload does not reveal the flag. Accepted for config edits (plan `2026-12-22-repo-config`, D1); not decided for pushes.
 
+## Windows
+
+- **A fresh checkout can look changed to the CLI** *(2026-12-24, seen on a GitHub Windows runner, reproduced on Linux)*
+  - Git for Windows sets `core.autocrlf=true` in the system config, and `scripts/lib/git.mjs` ignores that config (`GIT_CONFIG_NOSYSTEM=1`). Right after a checkout the CLI's git then reports CRLF files as changed, while the user's git reports a clean tree. `verify-merge` said `worktree-dirty`; `start` uses the same check. A later `git status` by the user clears it.
+  - **Workaround:** `git config --global core.autocrlf true`, or a `.gitattributes` with `* text=auto eol=lf`.
+  - **Idea:** read only `core.autocrlf` and `core.eol` from the system config and pass them with `-c`.
+- **The test suite is red on Windows** *(2026-12-24: about 200 of 1460 tests fail and 8 are cancelled, on 0.4.2 too)*: sort the failures into test-only problems and real ones before Windows goes into the CI matrix.
+
 ## Reviewer & Worker Commands
+
+- **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
+  - The hook refuses `cat > .swarm/current/tasks/<id>/exit.md` and allows the `Write` tool. Most workers then use `Write`; some give up, and the record is missing. `close` does not need it.
+  - **Idea:** say "with the `Write` tool" in the brief and the worker roles, then compare with the old text.
 
 - **Give `ui-agent` browser tools on Claude Code** *(2026-12-22, deferred from plan `03-test-audit`)*
   - **Problem:** the exported Claude `ui-agent` gets only `Read, Glob, Grep, Write, Bash, Agent`, and Claude Code has no `browser` subagent. A required `ui` review can therefore end INCONCLUSIVE, which blocks `close`.

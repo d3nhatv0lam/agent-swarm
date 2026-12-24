@@ -69,7 +69,7 @@ const C04 = [
   ["AC-2 final check: last commit, config test, plan tests, npm test", FINAL, [/on the last commit/i, /`verify\.test` from `\.swarm\/config\.json`/, /each different `verify\.test` of the plans/, /`npm test` when no plan has one/]],
   ["AC-2 PR check: open and draft, ready PR stops", PRCHECK, [/before the push/, /--state open/, /isDraft/, /not a draft is a stop/]],
   ["AC-2 push: named branch, never forced", PUSH, [/`git push -u origin <branch>`/, /never force/i]],
-  ["AC-2 PR: update draft with a comment, else create a draft", PR, [/updates an open draft PR/, /comment/, /hands-off/, /gh pr create --draft/, /--base <defaultBranch>` only when the config sets/]],
+  ["AC-2 PR: update draft with a comment, else create a draft", PR, [/updates an open draft PR/, /comment/, /hands-off/, /gh pr create --draft/, /--base <defaultBranch>` only when the config sets/, /started from another protected branch, .*use that one as `--base`/]],
   ["AC-2 PR body says hands-off", PR, [/PR body says .*hands-off \(`autonomy: auto`\)/]],
   ["AC-2 report", /^9\. \*\*Report/, [/commits/, /test result/, /PR link/, /`autonomy: auto`/]],
   ["AC-2 resume: all CLOSED, clean, auto", RESUME, [/plans are all `CLOSED`/, /tree is clean/, /`"auto"`/, /step 4 if .*lessons are missing from `docs\/LESSONS\.md`/, /steps 5 to 9/]],
@@ -283,6 +283,14 @@ test("TC-06 AC-6 README says what auto never does", () => {
 test("TC-06 AC-6 README says when it stops", () => {
   const list = handsOff().split(/\*\*It stops and reports/)[1].split(/\*\*Risks/)[0];
   has(list, [/retry cap/, /INCONCLUSIVE/, /amendment/, /`close`/, /commit fails/, /dirty/, /`verify-merge` refuses/, /tests fail/, /ready for review/, /push is rejected/, /hook asks or denies/, /no remote/, /`gh`/, /draft PRs/]);
+});
+
+test("0.4.3: both prompts name every protected branch, the way out, and what a duplicate plan id does", () => {
+  for (const file of ["agents/orchestrator.md", "skills/agent-swarm/SKILL.md"]) {
+    has(line(read(file), /lean working tree on a branch that is not protected/), [/`main`, `master`, `defaultBranch`/, /`publish\.protectedBranches`/, /create a feature branch from it with `git switch -c <name>`/]);
+    has(line(read(file), /If that spec is missing/), [/lists a plan twice/, /the policy is `manual`/]);
+  }
+  assert.match(read("spec/SWARM_SPEC.md"), /lists a plan id twice/);
 });
 
 test("README: an invalid spec or unused group name gives manual; a plan's group typo cannot be detected", () => {

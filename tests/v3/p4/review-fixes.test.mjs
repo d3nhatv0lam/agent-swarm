@@ -183,6 +183,23 @@ describe("P4 / v3.1 review-fixes: evidence lifetime, snapshot integrity, and tim
     assert.deepEqual(readRun(paths).run.verify, verifyBefore);
   });
 
+  test("a safe amend drops the green result when it takes a new test command from the config", (t) => {
+    const { repoRoot, planDir, planRelDir } = makeTestFirstRepo(t);
+    const paths = resolveRun(repoRoot);
+    const { token } = startRun(repoRoot, planRelDir);
+    seedClosable(repoRoot, token);
+    const test = [process.execPath, "-e", "process.exit(1)"];
+    const config = fs.existsSync(paths.configFile) ? JSON.parse(fs.readFileSync(paths.configFile, "utf8")) : { schema: "d3n-swarm/config@1" };
+    fs.writeFileSync(paths.configFile, JSON.stringify({ ...config, verify: { test } }), "utf8");
+    fs.writeFileSync(path.join(planDir, "plan.md"), "# Demo Plan\n\nSafe prose update.\n", "utf8");
+
+    const res = runCli(repoRoot, ["plan", "amend", "--reason", "prose update", "--token", token, "--json"]);
+    assert.equal(res.json?.human, false, res.stdout);
+    const { run } = readRun(paths);
+    assert.deepEqual(run.verifyCmd, test);
+    assert.equal(run.verify, null, "the old command proves nothing about the new one");
+  });
+
   test("AC-4: resume from PAUSED that rebases base to HEAD clears run.verify to null", async (t) => {
     const { repoRoot, planRelDir, planId } = makeTestFirstRepo(t);
     const paths = resolveRun(repoRoot);

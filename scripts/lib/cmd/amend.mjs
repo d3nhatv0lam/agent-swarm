@@ -370,7 +370,8 @@ export async function amend(args = [], ctx = {}) {
       verifyCmd,
       tasks: mergedTasks,
       reviews: {},
-      verify: isRisky ? null : (run.verify ?? null),
+      // A result of another test command proves nothing about this one.
+      verify: isRisky || canonical(verifyCmd) !== canonical(run.verifyCmd) ? null : (run.verify ?? null),
       amendments: [
         ...run.amendments,
         {

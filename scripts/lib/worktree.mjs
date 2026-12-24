@@ -261,7 +261,7 @@ export function readCommittedJson(repoRoot, ref, relPosixPath, gitOpts = {}) {
 }
 
 export function isPlanClosedOnBranch(repoRoot, branchName, handoverRelPosix, gitOpts = {}) {
-  const res = git(repoRoot, ["show", `${branchName}:${handoverRelPosix}`], gitOpts);
+  const res = git(repoRoot, ["show", `refs/heads/${branchName}:${handoverRelPosix}`], gitOpts);
   if (res.error || res.status !== 0) return false;
   const firstLine = String(res.stdout ?? "").replace(/\r\n/g, "\n").split("\n")[0]?.trim();
   return firstLine === "Outcome: closed";
@@ -283,6 +283,7 @@ function parseMergeTreeConflicts(stdout) {
 
 /**
  * Read-only dry-run merge of all group branches into targetBranch using `git merge-tree --write-tree`.
+ * Reads `entry.ref`, the full ref, because the bare `entry.branch` would mean a tag of the same name.
  * Also computes actual committed changed files per branch and detects any cross-plan file overlap.
  */
 export function dryRunMergeGroup(repoRoot, targetBranch, entries, gitOpts = {}) {
@@ -292,12 +293,12 @@ export function dryRunMergeGroup(repoRoot, targetBranch, entries, gitOpts = {}) 
 
   // 1. Collect committed changed files per branch relative to merge-base with targetBranch
   for (const entry of entries) {
-    const mbRes = git(repoRoot, ["merge-base", targetBranch, entry.branch], gitOpts);
+    const mbRes = git(repoRoot, ["merge-base", targetBranch, entry.ref], gitOpts);
     if (mbRes.error || mbRes.status !== 0) {
       fail("E_BAD_BASE", { branch: entry.branch, targetBranch }, `Cannot find merge-base for ${entry.branch}`);
     }
     const mergeBase = String(mbRes.stdout ?? "").trim();
-    const diffRes = git(repoRoot, ["diff", "--name-only", "--no-renames", "-z", `${mergeBase}..${entry.branch}`], gitOpts);
+    const diffRes = git(repoRoot, ["diff", "--name-only", "--no-renames", "-z", `${mergeBase}..${entry.ref}`], gitOpts);
     if (diffRes.error || diffRes.status !== 0) {
       fail("E_BAD_BASE", { branch: entry.branch }, `git diff failed for ${entry.branch}`);
     }
@@ -331,11 +332,11 @@ export function dryRunMergeGroup(repoRoot, targetBranch, entries, gitOpts = {}) 
     const entry = entries[i];
     const args = ["merge-tree", "--write-tree", "--name-only"];
     if (i > 0) {
-      const mbRes = git(repoRoot, ["merge-base", targetBranch, entry.branch], gitOpts);
+      const mbRes = git(repoRoot, ["merge-base", targetBranch, entry.ref], gitOpts);
       const mergeBase = String(mbRes.stdout ?? "").trim();
       args.push(`--merge-base=${mergeBase}`);
     }
-    args.push(accRef, entry.branch);
+    args.push(accRef, entry.ref);
     const mtRes = git(repoRoot, args, gitOpts);
     if (mtRes.error) {
       fail("E_BAD_BASE", { branch: entry.branch }, `git merge-tree failed: ${mtRes.error.message}`);
