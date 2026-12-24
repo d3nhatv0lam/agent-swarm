@@ -53,7 +53,7 @@ for (const caseId of CASE_IDS) {
   });
 }
 
-test("the two prompts differ only in the sentence that points to the skill", (t) => {
+test("the two prompts differ only in the sentence that points to the skill", { skip: process.platform === "win32" && "the runner needs bwrap, so Linux" }, (t) => {
   const dir = tempDir(t);
   const prompt = (mode) => reviewerPrompt(mode, "/bundle", dir).split("\n");
   const withSkill = prompt("with");

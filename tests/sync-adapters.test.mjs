@@ -25,7 +25,7 @@ const cli = fileURLToPath(new URL("../scripts/sync-adapters.mjs", import.meta.ur
 const bundleRoot = fileURLToPath(new URL("..", import.meta.url));
 
 function tempOut(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-sync-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "swarm-sync-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

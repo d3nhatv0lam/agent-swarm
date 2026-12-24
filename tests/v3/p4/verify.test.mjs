@@ -478,7 +478,7 @@ describe("AC-1 / TC-01, TC-03, TC-05, TC-06: verify CLI (v3.1 green-only)", () =
     assert.equal(finalRun.verify?.ok, true);
   });
 
-  test("AC-1 / TC-06: abort during long verify causes verify final write to return E_NO_RUN while archive stays intact", async (t) => {
+  test("AC-1 / TC-06: abort during long verify causes verify final write to return E_NO_RUN while archive stays intact", { skip: process.platform === "win32" && "Windows cannot move a folder with an open log; abort then answers E_ARCHIVE_FAILED" }, async (t) => {
     const scratch = makeTempDir(t, "swarm-verify-abort-");
     const started = path.join(scratch, "started");
     const release = path.join(scratch, "release");

@@ -443,7 +443,7 @@ describe("AC-4 / TC-03: publish protection matrix, sessions, permission modes, a
     }
   });
 
-  test("AC-4, AC-8 / TC-03: at most one git branch lookup per hook call", (t) => {
+  test("AC-4, AC-8 / TC-03: at most one git branch lookup per hook call", { skip: process.platform === "win32" && "the fake git is a POSIX script" }, (t) => {
     const findRealGit = () => {
       const dirs = String(process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
       for (const dir of dirs) {

@@ -7,7 +7,7 @@ import { loadModels, modelList, pickEntry } from "../../scripts/lib/models.mjs";
 import { readRun, resolveRun } from "../../scripts/lib/run.mjs";
 import { decide } from "../../scripts/lib/run-hook.mjs";
 import { loadSchemas, readConfig, validate } from "../../scripts/lib/schema.mjs";
-import { REPO_ROOT, gitRun, makePlanObject, makeTempDir, makeTestFirstRepo, runSwarmCli } from "./helpers.mjs";
+import { REPO_ROOT, gitRun, makePlanObject, makeTempDir, makeTestFirstRepo, runSwarmCli, toPosix } from "./helpers.mjs";
 
 const HELIUM = "agy:gemini-helium";
 const HYDROGEN = "agy:gemini-4-hydrogen";
@@ -423,8 +423,8 @@ test("a worker may mkdir its own task folder and nothing else in the run state",
   const own = ".swarm/current/tasks/t-a";
   table(r.repoRoot, [
     ["code-agent", `mkdir -p ${own}`, "pass"],
-    ["code-agent", `mkdir -p ${r.repoRoot}/${own}/notes src/a/x`, "pass"],
-    ["code-agent", `cd ${r.repoRoot} && mkdir -p ${own}`, "pass"],
+    ["code-agent", `mkdir -p ${toPosix(r.repoRoot)}/${own}/notes src/a/x`, "pass"],
+    ["code-agent", `cd ${toPosix(r.repoRoot)} && mkdir -p ${own}`, "pass"],
     ["code-agent", `(cd ${own} && ls); mkdir -p .swarm/current/run.lock`, "deny"],
     ["code-agent", `cd ${own}; cd -; mkdir -p .swarm/current/run.lock`, "deny"],
     ["code-agent", `pushd ${own}; popd; mkdir .swarm/archive/x`, "deny"],

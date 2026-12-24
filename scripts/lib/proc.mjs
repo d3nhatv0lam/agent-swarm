@@ -22,6 +22,16 @@ export function resolveArgv(argv, platform = process.platform) {
   return argv;
 }
 
+/** Node starts .cmd and .bat files only through a shell, which takes one line. */
+export function cmdLine([program, ...args]) {
+  const bad = args.find((a) => /[\r\n]|%[^%]+%/.test(a));
+  if (bad !== undefined) fail("E_PLAN_INVALID", { argument: bad }, "On Windows, an argument of a .cmd program cannot hold a line break or %NAME%");
+  const quote = (a) => `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, "$1$1")}"`;
+  // A quoted name that cmd.exe finds on PATH makes `%~dp0` in npm.cmd the current folder, so only a path gets quotes
+  const start = /^[\w.-]+$/.test(program) ? program : quote(program.replaceAll("/", "\\"));
+  return [start, ...args.map((a) => (/^[\w@./:\\-]+$/.test(a) ? a : quote(a)))].join(" ");
+}
+
 function assertAllowedCommand(argv) {
   if (!Array.isArray(argv) || argv.length === 0 || typeof argv[0] !== "string" || argv[0].length === 0) {
     fail("E_PLAN_INVALID", { argv }, "Command argv must be a non-empty string array");
@@ -86,8 +96,9 @@ export async function runArgv(
 
     let child;
     try {
-      child = spawn(resolved[0], resolved.slice(1), {
-        shell: false,
+      const viaShell = !IS_POSIX && /\.(cmd|bat)$/i.test(resolved[0]);
+      child = spawn(viaShell ? cmdLine(resolved) : resolved[0], viaShell ? [] : resolved.slice(1), {
+        shell: viaShell,
         cwd,
         env,
         detached: IS_POSIX,
@@ -109,7 +120,7 @@ export async function runArgv(
             if (IS_POSIX) {
               process.kill(-child.pid, "SIGKILL");
             } else {
-              child.kill();
+              spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
             }
           }
           // Process group may already be gone
@@ -152,7 +163,5 @@ export function runNpm(tool, args, { env, capture = false }) {
     windowsHide: true
   };
   if (process.platform !== "win32") return spawnSync(tool, args, opts);
-  // Node starts .cmd files only through a shell
-  const quoted = args.map((a) => (/^[\w@./:\\-]+$/.test(a) ? a : `"${a}"`));
-  return spawnSync([`${tool}.cmd`, ...quoted].join(" "), { ...opts, shell: true });
+  return spawnSync(cmdLine([`${tool}.cmd`, ...args]), { ...opts, shell: true });
 }

@@ -12,6 +12,7 @@ import {
   hashToken
 } from "./common.mjs";
 import { branch, head, isClean, planFp } from "../git.mjs";
+import { resolveRealPath } from "../glob.mjs";
 import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
@@ -135,7 +136,8 @@ export async function run(args = [], ctx = {}) {
 
     // 4. Plan / specId / config / contracts validation
     const errors = [];
-    const realRepo = fsImpl.realpathSync(paths.repoRoot);
+    // git gives long names on Windows, while the user may pass a short one (RUNNER~1) or another case.
+    const realRepo = resolveRealPath(paths.repoRoot);
 
     if (cfgRes.status === "invalid") {
       for (const e of cfgRes.errors) {
@@ -153,7 +155,7 @@ export async function run(args = [], ctx = {}) {
       if (!st.isDirectory()) {
         errors.push({ path: rawPlanDir, message: "planDir is not a directory" });
       } else {
-        const real = fsImpl.realpathSync(resolvedPlanDir);
+        const real = resolveRealPath(resolvedPlanDir);
         if (real !== realRepo && !real.startsWith(realRepo + path.sep)) {
           errors.push({ path: rawPlanDir, message: "planDir resolves outside repoRoot" });
         } else {
@@ -352,12 +354,7 @@ export async function run(args = [], ctx = {}) {
     }
 
     // 5. Refuse if bundleRoot is equal to or inside repoRoot
-    let realBundle;
-    try {
-      realBundle = fsImpl.realpathSync(bundleRoot);
-    } catch {
-      realBundle = path.resolve(bundleRoot);
-    }
+    const realBundle = resolveRealPath(bundleRoot);
     if (realBundle === realRepo || realBundle.startsWith(realRepo + path.sep)) {
       fail("E_BUNDLE_WRITE", { bundleRoot: realBundle }, "Bundle root must be outside repository root");
     }
