@@ -42,7 +42,8 @@ function withTestTask(planObj) {
     deps: [],
     acs: planObj.acs.map((ac) => ac.id)
   };
-  return { ...planObj, tasks: [...planObj.tasks, testTask] };
+  const builders = planObj.tasks.map((task) => ({ ...task, deps: [...(task.deps ?? []), testTask.id] }));
+  return { ...planObj, tasks: [...builders, testTask] };
 }
 
 describe("P3 AC-1, AC-2, AC-3, AC-4 / TC-01..TC-08: plan check, spec check, spec status, start, and R-004 CLI", () => {

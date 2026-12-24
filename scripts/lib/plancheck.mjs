@@ -455,6 +455,22 @@ function checkPlanInternal(planDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, f
       }
     }
 
+    for (const t of tasks) {
+      if (t?.role !== "code-agent" || !Array.isArray(t.acs) || !adj.has(t.id)) continue;
+      const upstream = new Set(adj.get(t.id));
+      for (const id of upstream) for (const dep of adj.get(id)) upstream.add(dep); // a Set also visits ids added meanwhile
+      const testedFirst = new Set(
+        tasks
+          .filter((x) => x?.role === "test-agent" && upstream.has(x.id) && Array.isArray(x.acs))
+          .flatMap((x) => x.acs)
+      );
+      // An AC without any test task is already in ac-untested
+      const acs = [...new Set(t.acs)].filter((ac) => testedAcs.has(ac) && !testedFirst.has(ac));
+      if (acs.length > 0) {
+        warnings.push({ kind: "code-before-tests", task: t.id, acs });
+      }
+    }
+
     for (const comp of findCyclicSccs(taskIds, adj)) {
       errors.push({ kind: "cycle", ids: witnessCycle(comp, adj) });
     }

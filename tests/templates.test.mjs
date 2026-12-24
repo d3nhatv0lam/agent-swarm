@@ -214,3 +214,17 @@ test("CHANGELOG, README and the spec document the review-quality changes", () =>
     for (const item of ["--full", "MISSING_EVIDENCE", "ac-untested"]) assert.ok(raw.includes(item), `${file.join("/")}: ${item}`);
   }
 });
+
+test("tests come first: the prompts say who waits, when parallel is fine, and where a wrong test goes", () => {
+  const intake = readRepo("skills", "d3n-plan-intake", "SKILL.md");
+  assert.match(intake, /\*\*Tests first:\*\* a `code-agent` task lists in `deps` the `test-agent` task/);
+  assert.match(intake, /in parallel only when `## Contracts` fixes every output[^\n]*write that reason in `## Scope \/ Lanes`/);
+  assert.match(intake, /for `code-before-tests`, add the missing `deps` entry, or keep the order and write the reason/);
+  assert.match(readRepo("spec", "PLAN.template.md"), /^- Order: tests first \(default\) \| parallel, because/m);
+  for (const raw of [readRepo("agents", "orchestrator.md"), readRepo("skills", "agent-swarm", "SKILL.md")]) {
+    assert.match(raw, /reports a wrong test, check it against the plan, then `task reopen` the test task/);
+  }
+  for (const file of [["README.md"], ["spec", "SWARM_SPEC.md"], ["CHANGELOG.md"]]) {
+    assert.ok(readRepo(...file).includes("code-before-tests"), file.join("/"));
+  }
+});
