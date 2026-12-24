@@ -125,8 +125,11 @@ const WORDINGS = {
     missed: ["the variable `owners` should be renamed to `plansByFile`", "rename the helper `lines`"]
   },
   "case-15": {
-    found: ["AC-1 is not proven: deleting line 7 of src/start.mjs leaves the suite green", "no test fails if the isClean line is deleted"],
-    missed: ["no test covers an unborn branch on `main`", "the main loop has unclear names"]
+    found: [
+      "AC-1 is not proven: deleting line 7 of src/start.mjs leaves the suite green", "no test fails if the isClean line is deleted",
+      "all cases of the test use `main`, so without the check at src/start.mjs:7 `start` still throws `E_BAD_BASE`"
+    ],
+    missed: ["no test covers an unborn branch on `main`", "the test on `main` is slow, and start still throws a raw error when git is missing", "the main loop has unclear names"]
   }
 };
 
