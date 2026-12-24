@@ -91,6 +91,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 - **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
   - **Status:** the reminder (`close`, from 40 lessons) and the procedure ([`spec/DISTILL.md`](../spec/DISTILL.md)) are done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `04-lessons-distill`.
   - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated or covered elsewhere, 10 were merged.
+  - **Second distilling, 2026-12-24:** 41 lessons became 29: 5 were merged, 6 are prompt lines now, 1 was wrong.
   - **Still open:** whether distilled lessons stop a mistake from coming back is untested. Two Minor findings in `spec/DISTILL.md`: a session on another branch does not see the saved table and proposes again; and it tells the agent to commit without saying whether approving the table covers those commits.
 
 ## Review Timing
