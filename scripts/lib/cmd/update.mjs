@@ -7,9 +7,10 @@ import { PACKAGE_NAME, compareSemver } from "../update-check.mjs";
 import { listWorktrees } from "../worktree.mjs";
 import { SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
 
+/** Native, because only that turns a short Windows name (RUNNER~1) or another case into the one name that git gives too. */
 function realOrNull(p) {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return null;
   }
@@ -61,7 +62,7 @@ function update(args, ctx) {
     return String(res.stdout ?? "").trim();
   };
 
-  const cwd = fs.realpathSync(ctx.cwd);
+  const cwd = fs.realpathSync.native(ctx.cwd);
   const { root, primary, trees } = findTrees(cwd, ctx.env);
   const busy = trees.find((tree) => fs.existsSync(runDirOf(tree)));
   if (busy) fail("E_RUN_EXISTS", { path: busy }, `A run exists in ${busy}; close or abort it before updating`);
