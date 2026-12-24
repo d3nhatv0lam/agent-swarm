@@ -135,10 +135,11 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Checked on a GitHub Windows runner** (2026-12-24, git 2.56.1.windows.2): on a fresh CRLF checkout the old CLI refused `start` ("dirty working tree") and `verify-merge` (`worktree-dirty`); the new one accepts both and still reports a real edit. The 52 tests that were new then pass there when `TEMP` is a long path.
 - **Another Windows name of the repository folder** *(2026-12-24, found on a GitHub Windows runner)*
   - **Status:** done. In a folder written in its short form (`RUNNER~1`) or in another case, `start` refused every plan ("planDir resolves outside repoRoot") and missed a bundle inside the repository, and `d3n-swarm update` never ended. Git gives the long name and `fs.realpathSync` keeps the typed one, so both commands now use the native form.
-- **The test suite is still red on Windows** *(2026-12-24, one run per side: 203 failed and 8 cancelled before the fix above, 36 failed after it)*: none of the 36 is new. Sort them into test-only problems and real ones before Windows goes into the CI matrix. Look first at these, which may be real:
-  - `createRun` on an existing run ends in `EPERM` from the rename instead of `E_RUN_EXISTS` (`tests/v3/state.test.mjs`).
-  - Shell writes into the bundle pass the hook (`guard.test.mjs`, `p5/corpus.test.mjs`); perhaps only because the tests put `\` paths into a shell command.
-  - The config guard between linked worktrees (`repo-config.test.mjs`), and the lookup of the branch before a push (`p5/publish.test.mjs`).
+- **The test suite was red on Windows** *(2026-12-24)*
+  - **Status:** done. The 36 failures left after the fix above were sorted, and Windows is in the CI matrix now. Real defects, all fixed: the hook let shell writes to the bundle and the run state pass when the path had backslashes or the Git Bash form (`/c/...`), or began with `../` in a subfolder; `verify` and the worktree bootstrap could not start `npm`, `npx`, `pnpm` or `yarn` (`spawn EINVAL`); a timeout killed only the first process; a second `createRun` ended in `EPERM`. The other failures came from the tests, which use POSIX paths, scripts or long names.
+  - **Still open:** `abort` during a running `verify` answers `E_ARCHIVE_FAILED`, because Windows does not move a folder with an open log; repeat it when `verify` has ended. The tests that skip on Windows, mainly `d3n-swarm update` with its fake `npm`, are not proven there.
+  - **To check:** paths longer than 260 characters. Git may leave such files out of its answers, and then the scope check of `task done` does not see them. Setting `core.longpaths` may be enough.
+  - No live session ran on Windows; the hook got its input from tests.
 
 ## Reviewer & Worker Commands
 

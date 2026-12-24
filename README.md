@@ -48,7 +48,7 @@ See [spec/HARNESS_MATRIX.md](spec/HARNESS_MATRIX.md) for wire formats, role bind
 - Node.js `>= 22`
 - Git (in a repository with at least one commit)
 
-> **Windows:** the CLI follows `core.autocrlf` from the Git for Windows system config, unless you set your own value. Up to 0.4.3 it ignored that setting and could report a fresh checkout as changed; there, run `git config --global core.autocrlf true`. The test suite is not yet green on Windows.
+> **Windows:** the CLI follows `core.autocrlf` from the Git for Windows system config, unless you set your own value. Up to 0.4.3 it ignored that setting and could report a fresh checkout as changed; there, run `git config --global core.autocrlf true`. Up to 0.4.3, `verify` could not start `npm` there. The test suite runs on Windows in CI; no live agent session has been tried there yet.
 
 ### Install
 

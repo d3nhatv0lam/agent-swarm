@@ -1150,7 +1150,7 @@ test("TC-12: Smart CLI PATH detection, Windows %APPDATA%\\npm default, Local-fro
       homeDir,
       sourceRoot: srcRepo,
       envPath: fakeBin,
-      platform: "linux",
+      platform: process.platform,
       checkUpdateImpl: async () => ({ current: "0.1.0", latest: "0.2.0" })
     }
   );

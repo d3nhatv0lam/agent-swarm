@@ -21,9 +21,9 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          # Uncomment macos-latest and windows-latest once the repository is public (free Actions quota):
+          - windows-latest
+          # Not tried yet:
           # - macos-latest
-          # - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository

@@ -53,15 +53,15 @@ for (const caseId of CASE_IDS) {
   });
 }
 
-test("the two prompts differ only in the sentence that points to the skill", (t) => {
+test("the two prompts differ only in the sentence that points to the skill", { skip: process.platform === "win32" && "the runner needs bwrap, so Linux" }, (t) => {
   const dir = tempDir(t);
-  const prompt = (mode) => reviewerPrompt(mode, path.resolve("/bundle"), dir).split("\n");
+  const prompt = (mode) => reviewerPrompt(mode, "/bundle", dir).split("\n");
   const withSkill = prompt("with");
   const without = prompt("without");
   const changed = withSkill.filter((line, i) => line !== without[i]);
   assert.equal(withSkill.length, without.length);
   assert.equal(changed.length, 1);
-  assert.match(changed[0], /`[^`]*\/bundle\/skills\/d3n-test-audit\/SKILL\.md`/);
+  assert.match(changed[0], /`\/bundle\/skills\/d3n-test-audit\/SKILL\.md`/);
   assert.doesNotMatch(without.join("\n"), /d3n-test-audit|GAP/);
 });
 
