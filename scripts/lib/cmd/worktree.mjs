@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 import { git, isClean } from "../git.mjs";
 import { relativeTo, toPosix } from "../glob.mjs";
 import { confirmHuman } from "../human.mjs";
-import { checkSpec, loadTestGlobs, specStatus as computeSpecStatus } from "../plancheck.mjs";
+import { checkSpec, loadTestGlobs, specStatus as computeSpecStatus, validateSpecObject } from "../plancheck.mjs";
 import { runArgv } from "../proc.mjs";
 import { readRun, resolveRun } from "../run.mjs";
-import { loadSchemas, readConfig, validate } from "../schema.mjs";
+import { loadSchemas, readConfig } from "../schema.mjs";
 import {
   addWorktree,
   assertMergeVerified,
@@ -52,6 +52,21 @@ function loadSpecAndConfig(rawSpecDir, { cwd, bundleRoot, fsImpl, gitOpts }) {
   return { paths, primaryRoot, schemas, config, testGlobs, absSpecDir, specObj };
 }
 
+/** The spec folder relative to the primary checkout. A linked worktree has its own copy, on its own branch, so it is refused. */
+function specRelInPrimary(absSpecDir, primaryRoot, gitOpts) {
+  const ask = (flag) => {
+    const res = git(absSpecDir, ["rev-parse", flag], gitOpts);
+    if (res.error || res.status !== 0) fail("E_USAGE", { specDir: absSpecDir }, "specDir must be inside a git repository");
+    return res.stdout.trim();
+  };
+  const rel = ask("--show-prefix").replace(/\/$/, "");
+  if (relativeTo(ask("--show-toplevel"), primaryRoot) !== "") {
+    const use = path.join(primaryRoot, rel);
+    fail("E_USAGE", { specDir: absSpecDir, use }, `specDir must be in the primary checkout: use ${use}`);
+  }
+  return rel;
+}
+
 function resolveGroupPlans(specObj, group) {
   const members = (Array.isArray(specObj?.plans) ? specObj.plans : []).filter(
     (p) => p && typeof p.id === "string" && p.group === group
@@ -90,6 +105,8 @@ export async function open(args = [], ctx = {}) {
       fsImpl,
       gitOpts
     });
+
+    const specRelFromPrimary = specRelInPrimary(absSpecDir, primaryRoot, gitOpts);
 
     // 1. Validate spec (including cross-plan overlap check in group)
     const specCheck = checkSpec(absSpecDir, { schemas, testGlobs, fs: fsImpl });
@@ -133,11 +150,6 @@ export async function open(args = [], ctx = {}) {
     const baseCommitish = flags.base ?? `refs/heads/${curBranch}`; // the bare name would mean a tag of the same name
     assertMergeVerified(primaryRoot, baseCommitish, gitOpts);
     const wtRoot = flags.dir ? path.resolve(cwd, flags.dir) : defaultWorktreeRoot(primaryRoot, config?.worktree?.dir);
-    const specRelFromPrimary = relativeTo(absSpecDir, primaryRoot);
-    if (specRelFromPrimary === null) {
-      fail("E_USAGE", { specDir: absSpecDir }, "specDir must be inside the repository");
-    }
-
     // 4. Create worktrees atomically (rollback all created if any fails)
     const created = [];
     try {
@@ -302,6 +314,7 @@ export async function verifyMerge(args = [], ctx = {}) {
       fsImpl,
       gitOpts
     });
+    const specRelFromPrimary = specRelInPrimary(absSpecDir, primaryRoot, gitOpts);
     const specId = specObj.id;
     const members = resolveGroupPlans(specObj, group);
     const targetBranch = flags.into ?? currentBranch(primaryRoot, gitOpts);
@@ -321,18 +334,13 @@ export async function verifyMerge(args = [], ctx = {}) {
       );
     }
 
-    const specRelFromPrimary = relativeTo(absSpecDir, primaryRoot);
-    if (specRelFromPrimary === null) {
-      fail("E_USAGE", { specDir: absSpecDir }, "specDir must be inside the repository");
-    }
-
     // Read mergePolicy strictly from COMMITTED spec.json on targetBranch (anti-spoof)
     const specJsonRel = toPosix(path.posix.join(specRelFromPrimary, "spec.json"));
     const targetRef = `refs/heads/${targetBranch}`; // the bare name would mean a tag of the same name
     const committedSpec = readCommittedJson(primaryRoot, targetRef, specJsonRel, gitOpts);
     // Only a readable, valid spec whose groups keys all name a plan group may fall back to autonomy (C-03).
     const trusted =
-      validate(schemas["spec.schema.json"], committedSpec, { schemas }).ok &&
+      validateSpecObject(committedSpec, { schemas }).errors.length === 0 &&
       Object.keys(committedSpec.groups ?? {}).every((g) => committedSpec.plans.some((p) => p.group === g));
     const rawPolicy = trusted ? (committedSpec.groups?.[group]?.merge ?? config?.autonomy) : "manual";
     const mergePolicy = rawPolicy === "auto" ? "auto" : "manual";
@@ -366,7 +374,7 @@ export async function verifyMerge(args = [], ctx = {}) {
         notReady.push({ planId: m.id, branch: br, reason: "not-closed-on-branch" });
         continue;
       }
-      branchEntries.push({ planId: m.id, branch: br });
+      branchEntries.push({ planId: m.id, branch: br, ref: `refs/heads/${br}` });
     }
 
     if (notReady.length > 0) {
@@ -375,7 +383,7 @@ export async function verifyMerge(args = [], ctx = {}) {
 
     // Read-only dry-run merge + cross-plan diff overlap check
     const dry = dryRunMergeGroup(primaryRoot, targetRef, branchEntries, gitOpts);
-    const mergeCommands = branchEntries.map((e) => `git merge --no-ff ${e.branch}`);
+    const mergeCommands = branchEntries.map((e) => `git merge --no-ff ${e.ref}`);
 
     if (!dry.clean) {
       fail(
@@ -447,7 +455,7 @@ export async function verifyMerge(args = [], ctx = {}) {
     for (const entry of branchEntries) {
       const mRes = git(
         primaryRoot,
-        ["merge", "--no-ff", "-m", `merge(swarm): ${specId}/${entry.planId} (group ${group})`, entry.branch],
+        ["merge", "--no-ff", "-m", `merge(swarm): ${specId}/${entry.planId} (group ${group})`, entry.ref],
         gitOpts
       );
       if (mRes.error || mRes.status !== 0) {

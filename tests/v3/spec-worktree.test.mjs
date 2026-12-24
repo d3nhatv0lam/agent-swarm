@@ -628,6 +628,67 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
     assert.equal(created.json.details.branch, planBranch);
   });
 
+  test("a tag with the name of a plan branch does not replace it: list and the merge use the branch", (t) => {
+    const r = makeClosedGroup(t);
+    r.setAutonomy("auto");
+    const planBranch = worktreeBranchFor("2026-12-21-epic", "01-auth");
+    const wt = path.join(path.dirname(r.repoRoot), "wt-auth");
+    gitExec(r.repoRoot, ["worktree", "add", "-q", wt, planBranch]);
+    const work = gitExec(wt, ["rev-parse", "HEAD"]);
+    fs.writeFileSync(path.join(wt, "src/auth/fix.js"), "");
+    gitExec(wt, ["add", "-A"]);
+    gitExec(wt, ["commit", "-qm", "fix"]);
+
+    gitExec(r.repoRoot, ["tag", planBranch, "main"]); // before the plan's work
+    const listed = runSwarmCli(["spec", "worktree", "list", r.specRel, "--json"], { cwd: r.repoRoot });
+    assert.deepEqual(listed.json.worktrees.map((w) => [w.planId, w.closed]), [["01-auth", true]]);
+    gitExec(r.repoRoot, ["tag", "-f", planBranch, work]); // after the plan was closed, before the fix
+    const dry = r.merge();
+    assert.ok(dry.json.filesByPlan["01-auth"].includes("src/auth/fix.js"), dry.stdout);
+    assert.equal(dry.json.mergeCommands[0], `git merge --no-ff refs/heads/${planBranch}`);
+    const res = r.merge("--apply");
+    assert.equal(res.status, 0, res.stdout || res.stderr);
+    assert.equal(res.json.merged[0], planBranch);
+    assert.ok(fs.existsSync(path.join(r.repoRoot, "src/auth/fix.js")), "the fix must be merged");
+  });
+
+  test("a committed spec that lists a plan twice means manual, so a group cannot take a plan from a manual one", (t) => {
+    const r = makeClosedGroup(t);
+    r.setAutonomy("auto");
+    const { plans } = JSON.parse(fs.readFileSync(path.join(r.repoRoot, r.specRel, "spec.json"), "utf8"));
+    r.writeSpec({ G: { merge: "manual" } }, { plans: [...plans, { ...plans[0], group: "G" }] });
+    r.commit("01-auth is in g and in G");
+    dryPolicy(r, "manual");
+    const before = r.sha();
+    refused(r.merge("--apply"), "E_HUMAN_REQUIRED");
+    assert.equal(r.sha(), before);
+  });
+
+  for (const dir of [undefined, "wts"]) {
+    test(`a spec folder of a linked worktree is refused with the right one named, worktree.dir=${dir}`, (t) => {
+      const r = makeClosedGroup(t);
+      const planBranch = worktreeBranchFor("2026-12-21-epic", "01-auth");
+      r.write(".git/info/exclude", "wts/\n");
+      r.write(".swarm/config.json", JSON.stringify({ schema: "d3n-swarm/config@1", ...(dir && { worktree: { dir } }) }));
+      const wt = path.join(r.repoRoot, dir ?? "..", "wt-auth");
+      gitExec(r.repoRoot, ["worktree", "add", "-q", wt, planBranch]);
+      const primarySpec = path.join(fs.realpathSync(r.repoRoot), r.specRel);
+      for (const command of ["verify-merge", "open"]) {
+        const cli = (cwd, spec) => runSwarmCli(["spec", "worktree", command, spec, "--group", "g", "--json"], { cwd });
+        const res = cli(wt, r.specRel);
+        refused(res, "E_USAGE");
+        assert.equal(res.json.details.use, primarySpec, command);
+        assert.ok(res.json.message.includes(primarySpec), res.json.message);
+        const plain = runSwarmCli(["spec", "worktree", command, r.specRel, "--group", "g"], { cwd: wt });
+        assert.ok((plain.stdout + plain.stderr).includes(`use ${primarySpec}`), plain.stdout + plain.stderr);
+        // The named folder works from the linked worktree too. open stops later, because the plan branches exist.
+        const again = cli(wt, primarySpec);
+        assert.notEqual(again.json.code, "E_USAGE", again.stdout);
+        if (command === "verify-merge") assert.equal(again.status, 0, again.stdout);
+      }
+    });
+  }
+
   test("a tag with the name of the branch does not replace it: open and verify-merge use the branch", (t) => {
     const r = makeClosedGroup(t);
     r.setAutonomy("auto");
@@ -775,6 +836,11 @@ describe("a group merge stays unverified until its tests pass", () => {
     for (const base of ["feat/epic", "HEAD", "refs/heads/feat/epic", r.sha()]) code(r.open("--base", base), "E_MERGE_UNVERIFIED");
     gitExec(r.repoRoot, ["checkout", "-q", "-b", "feat/copy"]);
     code(r.start(), "E_MERGE_UNVERIFIED");
+    // A tag on an older commit must not hide the broken branch.
+    gitExec(r.repoRoot, ["checkout", "-q", "feat/epic"]);
+    gitExec(r.repoRoot, ["tag", "feat/epic", "main"]);
+    code(r.open(), "E_MERGE_UNVERIFIED");
+    gitExec(r.repoRoot, ["tag", "-d", "feat/epic"]);
     // feat/epic is still broken, but this base is not.
     assert.notEqual(r.open("--base", before).json?.code, "E_MERGE_UNVERIFIED");
   });

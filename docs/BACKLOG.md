@@ -16,6 +16,9 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Problem:** `hashFiles` (`scripts/lib/git.mjs`) hashes only path and content. It does not see `chmod`, a file replaced by a symlink whose target equals the file's text, a file name containing `\`, or a nested git repo. `close` accepts a `chmod` made after the reviews, and a delta `scope` does not list it.
   - **To check:** adding the file mode changes every fingerprint, so active runs need `verify` and reviews again after an upgrade.
 
+- **`plan amend` may keep a test result of another command** *(2026-12-24, read in the code, not reproduced)*
+  - When the human changes `verify.test` in the config during a run, a later amend takes the new command into the run but keeps the green result of the old one (`verifyCmd` and `verify` in `scripts/lib/cmd/amend.mjs`), so `close` could accept it. Rare.
+
 - **Medium-task `lite` execution profile & quota routing** *(2026-12-21)*
   - See proposal: [`docs/plans/2026-12-21-lite-profile-proposal.md`](plans/2026-12-21-lite-profile-proposal.md) (covers Option A `lite` profile, Option B role-based effort tuning, and Option C planner vs dispatcher split).
 
@@ -42,9 +45,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - a group with `"merge": "manual"`: stops before the merge, no push;
     - killed after both group commits, before the merge: a new session merges and finishes, no plan runs twice;
     - killed after the last commit: a new session runs the final check, pushes and opens the PR.
-  - **Duplicate plan id:** a committed spec that lists one plan id twice, in groups `g` and `G`, can follow `autonomy` although `G` says `manual`. `spec check`, `start` and `spec worktree open` refuse such a spec, so it must appear after the plans ran. Possible fix: `validateSpecObject` instead of `validate`.
   - **Forks:** not checked which repository `gh pr create` picks when `origin` is a fork.
-  - **Worktrees inside the repo:** when `worktree.dir` points into the repo, `spec worktree open` run from a linked worktree prints a wrong `startCmd`, and `verify-merge` refuses with a false `not-closed-on-branch`. The default location is not affected.
   - **No spending limit:** only the retry caps limit the quota that `auto` uses.
   - **No PR follow-up:** the agent does not watch CI or answer review comments.
   - **GitHub only:** the PR step needs `gh`; on other hosts the PR is opened by hand.

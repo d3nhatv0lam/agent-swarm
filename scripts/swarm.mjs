@@ -377,6 +377,7 @@ function formatErrorEntry(err) {
 function formatHumanFailure(subcmd, rest, result) {
   const lines = [formatRefusal(result)];
   if (subcmd === "update" && result.details?.path) lines.push(`the run is in ${result.details.path}`);
+  if (result.details?.use) lines.push(`use ${result.details.use}`);
   const showErrors =
     subcmd === "start" ||
     (subcmd === "plan" && rest[0] === "check") ||
