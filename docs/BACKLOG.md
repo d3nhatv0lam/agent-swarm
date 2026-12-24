@@ -142,7 +142,9 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Still open:** `abort` during a running `verify` answers `E_ARCHIVE_FAILED`, because Windows does not move a folder with an open log; repeat it when `verify` has ended. The tests that skip on Windows, mainly `d3n-swarm update` with its fake `npm`, are not proven there.
   - **To check:** paths longer than 260 characters. Git may leave such files out of its answers, and then the scope check of `task done` does not see them. Setting `core.longpaths` may be enough.
   - **Not fixed, unlikely:** `GIT_CONFIG_NOSYSTEM=0x10` or `1k` is true for git and false for the CLI, so the CLI can still take the line endings from the system config.
-  - **Spellings that still pass the hook** (found in the review, open before too): `rm -rf SWARM~1/current`, and in PowerShell `.swarm\current,.swarm\archive`, `-Path:.swarm\current` and `(".swarm\current")`.
+  - **Spellings that passed the hook:** done. `rm -rf SWARM~1/current`, and in PowerShell `.swarm\current,.swarm\archive`, `-Path:.swarm\current`, `(".swarm\current")`, `".swarm\current\"` and `-Destination` before `-Path` are refused now.
+    - **Still pass:** aliases such as `ri`, a pipe into `Remove-Item`, a nested command such as `(Join-Path . '.swarm\current')`, double parentheses, `[IO.File]::Delete(...)`, `cmd //c "..."` from Git Bash, a quoted path with a space that ends in `\"`, and `.swarm.\current` (Windows drops the last dot).
+    - **Side effect:** the hook does not know the shell, so in Git Bash `rm src/a,b.txt` also counts as a write to `b.txt`, and a worker with the lane `src/` is refused. With quotes it passes.
   - **PowerShell workers:** the hook reads each command as bash too, so `Set-Content src\a.js x` also counts as a write to `srca.js`, and a worker with the lane `src/` is probably refused. Tell the hook which shell runs the command, if the harness says so.
   - No live session ran on Windows; the hook got its input from tests.
 

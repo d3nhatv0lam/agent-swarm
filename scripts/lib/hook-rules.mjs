@@ -126,9 +126,17 @@ const expandHome = (p) => p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.h
 
 const DRIVE = /^[A-Za-z]:[/\\]/;
 
-/** The command with `C:\a` (PowerShell, or quoted in bash) and `/c/a` (Git Bash) written as `C:/a`. As bash reads them, the first loses its backslashes and the second names no drive. */
+const COMMA = "\0"; // an unquoted comma: PowerShell and cmd split a list there, bash does not
+const LITERALS = /("[^"]*"|'[^']*')\s*,/g;
+
+/**
+ * The command as PowerShell reads it, with `C:\a` and `/c/a` (Git Bash) written as `C:/a`. As bash reads them, the first loses its backslashes and the second names no drive.
+ * `("a","b")` and `@("a")` become `"a" "b"`; any other parentheses run a command, whose arguments are not the outer one's.
+ */
 export const withDrivePaths = (command) =>
-  command.replace(/\\(?=[\p{L}\p{N}_.~*@-]|\$(?!\()|\s+-|$)/gu, "/").replace(/(^|[\s"'=(<>;&|])\/([a-z])(?=\/)/gi, "$1$2:");
+  command.replace(/\\(?=[\p{L}\p{N}_.~*@-]|\$(?!\()|\s+-|$)/gu, "/").replace(/(^|[\s"'=(<>;&|])\/([a-z])(?=\/)/gi, "$1$2:")
+    .replace(/(?<!\\)"([^"\s\\$`]+)\\"(?=[\s,;)]|$)/g, '"$1/"')
+    .replace(/"(?:\\.|[^"\\])*"?|'[^']*'?|(?<![$<>])@?\(\s*((?:"[^"]*"|'[^']*')(?:\s*,\s*(?:"[^"]*"|'[^']*'))*)\s*\)|,/gs, (all, list) => (all === "," ? COMMA : list ? list.replace(LITERALS, "$1 ") : all));
 
 /** "state" | "bundle" | "hookConfig" | null. Absolute and ~ paths count only inside the repo or a protected root, but one with a drive counts anywhere, because the repo may have a second name there; ~ only inside a protected root. */
 function protectedGroup(raw, { repoRoot, protectedRoots, fromCwd = false }) {
@@ -146,6 +154,18 @@ const isHookDir = (p) => /(^|\/)\.(claude|codex)(\/?\*)?\/?$/.test(p);
 const WRITERS = new Set(words("rm mv cp tee touch mkdir rmdir ln chmod chown truncate install dd rename shred unlink rsync del copy move erase ren rd md set-content add-content clear-content out-file remove-item move-item copy-item new-item rename-item"));
 const LAST_ONLY = new Set(words("cp copy copy-item install rsync"));
 const MAKERS = new Set(words("mkdir md touch new-item"));
+// Names that PowerShell or cmd run themselves. The others get a comma as part of the argument, as in `chmod u+x,g+x`.
+const TAKES_LIST = new Set(words("rm rmdir rd del erase mv move cp copy md mkdir ren").concat([...WRITERS].filter((w) => /-(item|content|file)$/.test(w))));
+const PATH_PARAM = /^(-(?:pspath|path?|l\w*|des\w*|filep\w*)):(.*)$/is;
+
+const plain = (a) => (a.includes(COMMA) ? a.replaceAll(COMMA, ",") : a);
+
+/** Splits `-Path:a` and the lists of PowerShell; elsewhere a comma is a comma again. */
+function psArgs(argv) {
+  if (SHELLS.has(argv[0])) return argv; // the command inside decides
+  if (!TAKES_LIST.has(argv[0])) return argv.map(plain);
+  return argv.flatMap((a) => PATH_PARAM.exec(a)?.slice(1) ?? [a]).flatMap((a) => (/^-|\{/.test(a) ? [plain(a)] : a.split(COMMA))).filter(Boolean);
+}
 
 /** Programs whose arguments the rules above and below judge. */
 export const CHECKED = new Set([
@@ -173,7 +193,7 @@ function targetsOf(argv) {
   const plain = prog === "rsync" ? positionals(null, args, (a) => /^(--exclude|--include|--exclude-from|-e)$/.test(a)) : args.filter((a) => !a.startsWith("-"));
   const isCopy = LAST_ONLY.has(prog), isMove = /^(mv|move|move-item)$/.test(prog);
   if (isCopy || isMove) {
-    const t = prog === "rsync" ? -1 : args.findIndex((a) => a === "-t");
+    const t = prog === "rsync" ? -1 : args.findIndex((a) => a === "-t" || /^-des\w*$/i.test(a));
     const dest = t >= 0 ? args[t + 1] : plain.at(-1);
     const sources = t >= 0 ? args.filter((a, i) => i !== t + 1 && !a.startsWith("-")) : plain.slice(0, -1);
     if (!dest) return isMove ? sources : [];
@@ -187,13 +207,19 @@ function targetsOf(argv) {
 }
 
 /** @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[]}} */
-export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null, wrappers = [] } = {}) {
+export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null, wrappers = [], longName = () => null } = {}) {
   protectedRoots = protectedRoots.map((r) => r.replaceAll("\\", "/")); const hits = [], writes = [], writeEntries = [], onDrive = DRIVE.test(cwd ?? repoRoot ?? "");
   const slashed = (p) => (p && onDrive ? p.replaceAll("\\", "/").replace(/\/$/, "") : p); // elsewhere a backslash is part of the name
   const opts = { repoRoot: slashed(repoRoot), protectedRoots };
   const isRooted = (p) => /^[/~$]/.test(p) || (onDrive && DRIVE.test(p));
   const keepBase = (p) => (p && (protectedRoots.some((r) => inRoot(expandHome(p), r)) || (!/^(~|\$HOME)/.test(p) && PROTECTED_DIR.test(p))) ? p : "");
   const normDir = (p) => (p ? path.posix.normalize(p.replace(/\\/g, "/")).replace(/(.)\/$/, "$1") : "");
+  // `.swarm` is also `SWARM~1` on Windows; only the file system knows which name is meant.
+  const long = (word, dir) => (!onDrive || !/~\d/.test(word) ? word : word.split("/").map((part, i, all) => {
+    if (!/^[^~]{1,6}~\d+(\.[^.~]{1,3})?$/.test(part)) return part;
+    const p = expandHome(all.slice(0, i + 1).join("/")).replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".");
+    return longName(path.posix.normalize(isRooted(p) ? p : `${dir}/${p}`)) ?? part;
+  }).join("/"));
   let moved = false;
   const moves = (prog, args) => {
     if (/^(cd|pushd|popd|chdir|set-location)$/.test(prog) || (prog === "gh" && args[0] === "pr" && args[1] === "checkout")) return true;
@@ -202,7 +228,8 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
     return sub === "switch" || (sub === "checkout" && !(rest.includes("--") && rest.at(-1) !== "--"));
   };
   const visit = (segs, depth, base, curDir) => {
-    const write = (target, argv, isMaker = false) => {
+    const write = (word, argv, isMaker = false) => {
+      const target = long(word, curDir);
       let full = base && !isRooted(target) ? `${base}/${target}` : target;
       const fromCwd = Boolean(cwd) && !moved && path.posix.normalize(full).startsWith("../");
       if (fromCwd) full = path.posix.normalize(`${slashed(cwd)}/${full}`);
@@ -213,10 +240,10 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       if (group) hits.push({ group, argv, ...(isMaker && /^(mkdir|md)$/.test(argv[0]) ? { mkdir: [writeEntries.at(-1).target, target] } : {}) });
     };
     for (const seg of segs) {
-      const argv = argvOf(seg.words, wrappers);
-      if (seg.words.slice(0, seg.words.length - argv.length + 1).some((w) => OPT_IN.test(w)) || (/^(export|declare|typeset|setx?)$/.test(argv[0]) && argv.slice(1).some((w) => /^AGENT_SWARM_ALLOW_PUBLISH(=|$)/.test(w)))) hits.push({ group: "optIn", argv: seg.words });
-      for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(r, seg.words, false);
-      const lead = seg.words.slice(0, seg.words.length - argv.length);
+      const own = argvOf(seg.words, wrappers), argv = onDrive ? psArgs(own).map((a) => long(a, curDir)) : psArgs(own);
+      const lead = seg.words.slice(0, seg.words.length - own.length);
+      if (seg.words.slice(0, lead.length + 1).some((w) => OPT_IN.test(w)) || (/^(export|declare|typeset|setx?)$/.test(argv[0]) && argv.slice(1).some((w) => /^AGENT_SWARM_ALLOW_PUBLISH(=|$)/.test(w)))) hits.push({ group: "optIn", argv: seg.words.map(plain) });
+      for (const r of seg.redirects) if (r !== "/dev/null" && !/^(nul|\$null)$/i.test(r)) write(plain(r), seg.words.map(plain), false);
       if (wrappers.length > 0 && depth < 3) {
         // abc "git push" or abc "CI=1 git push": the wrapper may pass the text to a shell
         for (const w of [...lead, seg.words[lead.length] ?? ""]) if (/\s/.test(w)) visit(scan(w), depth + 1, base, curDir);
@@ -236,7 +263,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
         const rest = argv.slice(i + 1);
         if (i >= 0 && rest.length) {
           const script = prog === "eval" || prog === "cmd" ? rest.join(" ") : /\s/.test(rest[0]) ? rest[0] : null;
-          if (script !== null) visit(scan(script), depth + 1, base, curDir);
+          if (script !== null) visit(scan(onDrive && /^(pwsh|powershell|cmd)$/.test(prog) ? withDrivePaths(script) : script), depth + 1, base, curDir);
           else [base, curDir] = visit([{ words: rest, redirects: [] }], depth + 1, base, curDir);
         }
         continue;

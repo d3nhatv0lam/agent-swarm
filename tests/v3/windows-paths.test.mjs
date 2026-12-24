@@ -124,7 +124,8 @@ describe("shell commands with Windows paths, read on any system", () => {
     ['Remove-Item ".swarm\\current\\"', "state"],
     ['powershell -Command "Remove-Item docs\\a,.swarm\\current"', "state"],
     ["pwsh -c \"Remove-Item ('.swarm\\current')\"", "state"],
-    ["pwsh -c Remove-Item docs\\a,.swarm\\current", "state"]
+    ["pwsh -c Remove-Item docs\\a,.swarm\\current", "state"],
+    ['cmd /c "del docs\\a,.swarm\\current"', "state"]
   ]) {
     test(`${command} -> ${group}`, () => assert.ok(read(command).hits.some((h) => h.group === group), JSON.stringify(read(command))));
   }
@@ -162,6 +163,13 @@ describe("shell commands with Windows paths, read on any system", () => {
       assert.deepEqual([res.hits, res.writes], [[], writes]);
     });
   }
+
+  test("a long command with open quotes is read well within the hook timeout", () => {
+    const start = performance.now();
+    read('"\\\\'.repeat(40_000));
+    read('"\\'.repeat(40_000));
+    assert.ok(performance.now() - start < 1000, `${performance.now() - start} ms`);
+  });
 
   test("a command keeps its commas in the refusal text", () => {
     assert.deepEqual(read("git commit -m a,b").hits.map((h) => h.argv), [["git", "commit", "-m", "a,b"]]);
