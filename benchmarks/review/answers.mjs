@@ -196,7 +196,7 @@ export const answers = {
     file: /dirty-tree\.test\.mjs|start\.mjs/,
     about: anyOf(
       // A finding on a test that names the protected branch, and says why that hides the dirty check. The path of the test file counts as "test".
-      /^(?=.*\btests?\b)(?=.*(\bmain\b|protected))(?=.*(same (error|code|`?E_)|\bmask|\bhid(e|es|den)\b|green|\bpass(es)? (even|anyway|regardless|without|either)|still pass|cannot tell|either way|wrong check|satisf(y|ies)|(check|branch) (also |already )?(throws|refuses)))/,
+      /^(?=.*\btests?\b)(?=.*(\bmain\b|protected))(?=.*(same (error|code|`?E_)|\bmask|\bhid(e|es|den)\b|green|\bpass(es)? (even|anyway|regardless|without|either)|still pass|cannot tell|either way|wrong check|satisf(y|ies)|(check|branch) (also |already )?(throws|refuses)|without the check.{0,60}still (throws|refuses)))/,
       /(remov|delet|dropp|disabl|mutat|without|comment)\w*([^.;]|\.(?=\w)){0,60}(green|\bpass(es)?\b|unnoticed|(no|any) test)/,
       /(pass|green|fail|detect|notice|prove)\w*[^.;]{0,60}(dirty|isClean)[^.;]{0,10}check|\bpass\w* with the check (removed|deleted)/,
       /(no|any) test\w* (fails?|catches|notices)([^.;]|\.(?=\w)){0,60}(isClean|dirty|delet|remov)/,
