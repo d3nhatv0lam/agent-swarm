@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- `quality-reviewer` no longer follows `d3n-test-audit`. In 15 benchmark cases on Opus, it found the same problems without the skill, which had cost 13% more input tokens ([results](benchmarks/review/README.md)). Its own five-point test audit stays, and `test-agent` and `d3n-plan-intake` still use the skill. The two sections of the skill that only the reviewer used are removed.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

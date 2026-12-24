@@ -91,7 +91,7 @@ test("TC-15: generic AGENTS.md export references v3 review paths and ui-agent", 
 
 const readRepo = (...parts) => fs.readFileSync(path.join(repoRoot, ...parts), "utf8").replace(/\r\n/g, "\n");
 
-test("d3n-test-audit has the 8 problem types, the strength check, requirement questions and the GAP report", () => {
+test("d3n-test-audit has the 8 problem types, the strength check and the requirement questions", () => {
   const raw = readRepo("skills", "d3n-test-audit", "SKILL.md");
   assert.match(raw, /^description:.*agent-swarm/m, "loose-skill cleanup recognizes our skill by this word");
   const types = [...raw.matchAll(/^\| (?!Type\b|:?-)([^|]+?) \|/gm)].map((m) => m[1]);
@@ -113,14 +113,9 @@ test("d3n-test-audit has the 8 problem types, the strength check, requirement qu
     /missing validation/i,
     /tautological/i,
     /injected exception does not prove/i,
-    /before reading the plan's Test Matrix/i,
-    /spec silence is not permission/i,
     /measurable/i,
     /rollback/i,
-    /risk → test path:line/,
-    /`GAP`/,
-    /\[Important\]/,
-    /\[Minor\]/
+    /`GAP`/
   ]) {
     assert.match(raw, re);
   }

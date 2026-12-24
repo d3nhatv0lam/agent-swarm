@@ -20,7 +20,7 @@ Needs Linux, `bwrap` and a logged-in `claude`. Options: `--mode`, `--model` (def
 
 ## What the reviewer sees
 
-The case and the skill folder, in a sandbox without this repo, the home folder, transcripts or memory. "Without" removes one sentence from the role prompt and the skill file; everything else is equal. The scorer marks a review as invalid when it looked outside the case or read the skill in the wrong mode.
+The case and the skill folder, in a sandbox without this repo, the home folder, transcripts or memory. "Without" is the role as it ships. "With" adds the skill file and the one sentence that pointed to it until 0.5.0; everything else is equal. The results below used the skill as it was then: steps 3 and 5, only for reviewers, are gone since. The scorer marks a review as invalid when it looked outside the case or read the skill in the wrong mode.
 
 The reviewer runs as the main agent, not as a subagent, and without the `agent-swarm` hook.
 
@@ -88,13 +88,13 @@ All 15 cases on Opus: 12/12 seeded found and 0/3 clean flagged in both modes (ca
 - **Minor findings:** nine claims were run, and all nine hold. Four came from one mode only: two with the skill (`branch.<name>.mergeOptions=--no-commit` gives `applied: true` without a merge; no test uses `.GIT`), and two without it (conflict text is on stdout, so the error has no cause; `git clean` in a subfolder leaves files behind). The rest are gaps in the tests or rare git failures, and were checked by reading only.
 - **`case-12` is not perfectly clean:** a link in the repository that leads to `.git` lets `copyFiles` copy `.git/config`, against the contract. Both modes found it and rated it Minor because it needs a hand-made link.
 
-## Recommendation, 2026-12-24
+## Outcome, 2026-12-24
 
-**Remove `d3n-test-audit` from `quality-reviewer`, and keep the skill for `test-agent` and `d3n-plan-intake`.** Not done yet: it waits for approval.
+**`d3n-test-audit` is removed from `quality-reviewer` and stays for `test-agent` and `d3n-plan-intake`.** The user approved it.
 
 - The rule under "Decision" says to keep it only if it finds more seeded problems. It found none more in 15 cases on Opus, nor in the first 10 on Sonnet and Haiku.
-- Revising it has no target: no case was missed without the skill and found with it, or the other way round.
+- Revising it had no target: no case was missed without the skill and found with it, or the other way round.
 - The role prompt keeps its own test audit: the five points in step 4 and the red flags in step 5. The "without" runs had exactly these.
 - The skill stays where it was not measured. These results say nothing about writing tests or plans.
 
-What speaks against it: one run per case, small changes, and both modes at the maximum on Opus, so a small benefit or a benefit on large changes would not show. On Haiku, the only false alarm came without the skill. Removing it is easy to undo; add a case and measure again if a real defect slips past a review.
+What spoke against it: one run per case, small changes, and both modes at the maximum on Opus, so a small benefit or a benefit on large changes would not show. On Haiku, the only false alarm came without the skill. Removing it is easy to undo; add a case and measure again if a real defect slips past a review.

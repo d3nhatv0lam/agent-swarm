@@ -913,11 +913,11 @@ test("export removes our retired fast-executor agent but keeps a user's agent wi
   }
 });
 
-test("d3n-plan-intake, test-agent and quality-reviewer point to an existing d3n-test-audit after export", (t) => {
+test("d3n-plan-intake and test-agent point to an existing d3n-test-audit after export", (t) => {
   for (const [target, files] of [
-    ["claude", [".claude/skills/d3n-plan-intake/SKILL.md", ".claude/agents/test-agent.md", ".claude/agents/quality-reviewer.md"]],
-    ["codex", [".agents/skills/d3n-plan-intake/SKILL.md", ".codex/agents/test_agent.toml", ".codex/agents/quality_reviewer.toml"]],
-    ["generic", [".agent-swarm/d3n-plan-intake.md", ".agent-swarm/roles/test-agent.md", ".agent-swarm/roles/quality-reviewer.md"]]
+    ["claude", [".claude/skills/d3n-plan-intake/SKILL.md", ".claude/agents/test-agent.md"]],
+    ["codex", [".agents/skills/d3n-plan-intake/SKILL.md", ".codex/agents/test_agent.toml"]],
+    ["generic", [".agent-swarm/d3n-plan-intake.md", ".agent-swarm/roles/test-agent.md"]]
   ]) {
     const outDir = tempOut(t);
     exportAdapters({ target, outDir, bundleRoot, preferAbsolute: true });

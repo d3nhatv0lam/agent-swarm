@@ -7,9 +7,8 @@ description: Test-strength audit skill for agent-swarm that picks edge cases by 
 
 Choose edge cases that fit the problem, and find tests that would still pass if the code were wrong.
 
-- **`d3n-plan-intake`:** steps 1 and 4, before freezing the acceptance criteria.
+- **`d3n-plan-intake`:** steps 1 and 3, before freezing the acceptance criteria.
 - **`test-agent`:** steps 1 and 2, while writing tests. Report uncovered risks under `GAPS:`.
-- **`quality-reviewer`:** steps 1, 2, 3 and 5, by reading only. Reviewers cannot run tests.
 
 ## 1. Choose the problem types
 
@@ -47,26 +46,9 @@ If no test would fail, that is a `GAP`. Also flag:
 
 Prefer the strongest property available: roundtrip, comparison with an independent oracle, idempotence, or an invariant. A single example is weaker.
 
-## 3. Review to disprove
-
-1. List the risks you see in the diff before reading the plan's Test Matrix.
-2. Compare the two lists. A risk missing from the matrix still counts.
-3. Spec silence is not permission: when the spec does not mention a harmful behavior, report it.
-
-## 4. Ask of requirements
+## 3. Ask of requirements
 
 - Is each acceptance criterion measurable, so that a test can fail on it?
 - Are the error, recovery and rollback behaviors stated?
 
 Settle a "no" before freezing the plan. Do not leave it for the implementer to guess.
-
-## 5. Report
-
-Give one line per risk: `risk → test path:line`, or `risk → GAP`.
-
-- **Covered:** list it under `Evidence:` in the verdict file.
-- **`GAP` on a likely, harmful failure:** an `[Important]` finding. Name the input or state that reaches it.
-- **No reachable path:** do not report it. Hypothetical risks are noise.
-- **Considered but not judged:** a `[Minor]` finding with the reason, for example "real timeout behavior not judged: no test exercises it".
-
-The verdict file format does not change.
