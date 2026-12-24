@@ -169,7 +169,7 @@ describe("Tier 2: spec.json parallel group worktrees, cross-worktree status, and
     const wtBill = openRes.json.worktrees.find((w) => w.planId === "02-billing");
     assert.ok(wtAuth && wtBill);
     // Default location is strictly OUTSIDE the repo under ../.swarm-worktrees/<repoName>/<specId>/<planId>
-    assert.equal(wtAuth.path, path.join(outer, ".swarm-worktrees", "repo", specId, "01-auth"));
+    assert.equal(wtAuth.path, path.join(fs.realpathSync.native(outer), ".swarm-worktrees", "repo", specId, "01-auth"));
     assert.equal(fs.readFileSync(path.join(wtAuth.path, ".env.local"), "utf8"), "SECRET=demo\n");
     assert.equal(fs.readFileSync(path.join(wtAuth.path, "bootstrap.marker"), "utf8"), "ok");
     assert.equal(wtAuth.bootstrapRan, true);
@@ -696,7 +696,7 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
       r.write(".swarm/config.json", JSON.stringify({ schema: "d3n-swarm/config@1", ...(dir && { worktree: { dir } }) }));
       const wt = path.join(r.repoRoot, dir ?? "..", "wt-auth");
       gitExec(r.repoRoot, ["worktree", "add", "-q", wt, planBranch]);
-      const primarySpec = path.join(fs.realpathSync(r.repoRoot), r.specRel);
+      const primarySpec = path.join(fs.realpathSync.native(r.repoRoot), r.specRel); // native: git gives long names on Windows
       for (const command of ["verify-merge", "open"]) {
         const cli = (cwd, spec) => runSwarmCli(["spec", "worktree", command, spec, "--group", "g", "--json"], { cwd });
         const res = cli(wt, r.specRel);

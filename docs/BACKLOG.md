@@ -120,6 +120,14 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 - **Antigravity approves a protected push unseen with `--dangerously-skip-permissions`** *(2026-12-23)*
   - The publish gate and config edits both use `force_ask`, which that flag approves without showing it. The hook payload does not reveal the flag. Accepted for config edits (plan `2026-12-22-repo-config`, D1); not decided for pushes.
 
+## Windows
+
+- **A fresh checkout can look changed to the CLI** *(2026-12-24, seen on a GitHub Windows runner, reproduced on Linux)*
+  - Git for Windows sets `core.autocrlf=true` in the system config, and `scripts/lib/git.mjs` ignores that config (`GIT_CONFIG_NOSYSTEM=1`). Right after a checkout the CLI's git then reports CRLF files as changed, while the user's git reports a clean tree. `verify-merge` said `worktree-dirty`; `start` uses the same check. A later `git status` by the user clears it.
+  - **Workaround:** `git config --global core.autocrlf true`, or a `.gitattributes` with `* text=auto eol=lf`.
+  - **Idea:** read only `core.autocrlf` and `core.eol` from the system config and pass them with `-c`.
+- **The test suite is red on Windows** *(2026-12-24: about 200 of 1460 tests fail and 8 are cancelled, on 0.4.2 too)*: sort the failures into test-only problems and real ones before Windows goes into the CI matrix.
+
 ## Reviewer & Worker Commands
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
