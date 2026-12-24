@@ -15,13 +15,13 @@ export const MODES = ["with", "without"];
 export const PARALLEL = 10; // each review is its own process and repo
 export const ALLOWED = ["diff", "log", "show", "status", "rev-parse", "ls-files"].flatMap((sub) => [`Bash(git ${sub}:*)`, `Bash(git ${sub})`]);
 
-/** The exported Claude role. "without" drops the one sentence that points to d3n-test-audit, and nothing else. */
+/** The exported Claude role. "with" adds the one sentence that pointed to d3n-test-audit until 0.5.0, and nothing else. */
 export function reviewerPrompt(mode, bundle, exportDir) {
   const { agentsDir } = exportAdapters({ target: "claude", outDir: exportDir, bundleRoot: REPO_ROOT, preferAbsolute: true });
   const role = fs.readFileSync(path.join(agentsDir, "quality-reviewer.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").replaceAll(REPO_ROOT, bundle);
-  const skill = / Follow `[^`]*d3n-test-audit\/SKILL\.md`: list the risks before [^\n]*/g;
-  if (role.match(skill)?.length !== 1) throw new Error("quality-reviewer.md no longer points to d3n-test-audit in one sentence; update run.mjs");
-  return mode === "with" ? role : role.replace(skill, "");
+  const step = "**5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**";
+  if (role.split(step).length !== 2 || role.includes("d3n-test-audit")) throw new Error("step 4 of quality-reviewer.md changed; update run.mjs");
+  return mode === "with" ? role.replace(step, `${step} Follow \`${bundle}/skills/d3n-test-audit/SKILL.md\`: list the risks before reading the plan's Test Matrix, then report each as \`risk → test path:line\` or \`GAP\`.`) : role;
 }
 
 function copySkills(mode, bundle) {
