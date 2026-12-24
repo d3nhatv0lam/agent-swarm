@@ -4,7 +4,7 @@ Enforces run state protection, lane boundaries, role command allowlists, and Law
 
 ## 1. Hook Semantics
 - **Pass-Through:** Hooks never emit `"allow"`. Passing produces empty stdout (`exit 0`). When idle, internal errors fail open; during an active run, guard errors fail closed (`[E_STATE_CORRUPT]`).
-- **One-Pass Plain-Spelling Scanner (`shell-scan.mjs`, `hook-rules.mjs`):** Scans shell commands once for plain dangerous spellings (no arbitrary shell emulation; everyday commands win over rare obfuscations).
+- **One-Pass Plain-Spelling Scanner (`shell-scan.mjs`, `hook-rules.mjs`):** Scans shell commands once for plain dangerous spellings (no arbitrary shell emulation; everyday commands win over rare obfuscations). On Windows each command is also read as PowerShell (backslashes, `a,b` lists, `-Path:a`, `("a")`), and short names such as `SWARM~1` are looked up in the file system.
 - **Always Enforced (Idle & Active):**
   - Bundle (`bundleRoot`) and host hook configs (`.claude/settings*.json`, `.codex/hooks.json`, `.codex/config.toml`, `.agents/hooks.json`) cannot be edited by file tools or shell (`[E_BUNDLE_WRITE]`). The bundle is also matched when written as `~/...` or `$HOME/...`, and a delete of one of its parent folders is denied.
   - `.swarm/current/{run.json,sessions.json,plan.snapshot.json,run.lock}` and `.swarm/archive/**` cannot be edited directly (`[E_STATE_WRITE]`). One exception for shell writes: during an ACTIVE run, a worker may `mkdir` the folder of its own running task.

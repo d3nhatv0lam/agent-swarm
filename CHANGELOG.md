@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - `quality-reviewer` no longer follows `d3n-test-audit`. In 15 benchmark cases on Opus, it found the same problems without the skill, which had cost 13% more input tokens ([results](benchmarks/review/README.md)). Its own five-point test audit stays, and `test-agent` and `d3n-plan-intake` still use the skill. The two sections of the skill that only the reviewer used are removed.
 
+### Fixed
+- On Windows, the hook also refuses shell writes to the run state, the bundle and the hook config when the path uses a short name (`SWARM~1`), or one of these PowerShell forms: a list (`a,.swarm\current`), `-Path:.swarm\current`, a quoted path in parentheses, a quoted path that ends in a backslash, or `-Destination` before `-Path`. Before, such commands passed. A short name of another folder, such as `swarm-documents`, still passes.
+- On Windows, a worker's lane is checked for each path of a PowerShell list. In Git Bash, put quotes around a file name with a comma (`rm "src/a,b.txt"`), or it is read as a list.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

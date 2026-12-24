@@ -174,6 +174,15 @@ function normAbs(p) {
   return IS_WIN ? resolved.toLowerCase() : resolved;
 }
 
+/** The full name of a file or folder that may be written in its short form (`SWARM~1`), or null. A link keeps its name. */
+function longName(p) {
+  try {
+    return fs.lstatSync(p).isSymbolicLink() ? null : path.basename(fs.realpathSync.native(p));
+  } catch {
+    return null; // no such file, as for the `HEAD~1` of git
+  }
+}
+
 function isSameOrInside(target, base) {
   if (!target || !base) return false;
   if (target === base) return true;
@@ -208,7 +217,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const wrappers = declared?.wrappers ?? [];
   const inspected = cmdEntries.map((entry) => {
     const entryCwd = entry.cwd ? normAbs(entry.cwd) : repoReal;
-    const read = (command) => inspect(command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers });
+    const read = (command) => inspect(command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers, longName });
     const { hits, writes, writeEntries } = read(entry.command);
     if (IS_WIN && typeof entry.command === "string") {
       // The hook does not know which shell runs this, so what either reading writes to counts.
