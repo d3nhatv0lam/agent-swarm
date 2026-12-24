@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { branch as gitBranch, git, isClean } from "./git.mjs";
-import { relativeTo, resolveRealPath, toPosix } from "./glob.mjs";
+import { matchesAny, relativeTo, resolveRealPath, toPosix } from "./glob.mjs";
 import { runArgv } from "./proc.mjs";
 import { SwarmError, fail } from "./errors.mjs";
 
@@ -24,6 +24,11 @@ export function protectedBranchSet(config = null) {
     }
   }
   return set;
+}
+
+/** The names are patterns such as `release/*`, as in the publish gate (publish.mjs). */
+export function isProtectedBranch(branchName, config = null) {
+  return matchesAny(branchName, [...protectedBranchSet(config)]);
 }
 
 export function defaultWorktreeRoot(primaryRoot, configWorktreeDir = null) {
@@ -151,7 +156,7 @@ export async function addWorktree(
   if (fsImpl.existsSync(targetAbs)) {
     fail("E_RUN_EXISTS", { targetDir: targetAbs }, `Worktree directory already exists: ${targetAbs}`);
   }
-  if (protectedBranchSet(config).has(branchName)) {
+  if (isProtectedBranch(branchName, config)) {
     fail("E_BAD_BASE", { branch: branchName }, `Cannot create worktree on protected branch "${branchName}"`);
   }
   if (branchExists(primaryRoot, branchName, gitOpts)) {

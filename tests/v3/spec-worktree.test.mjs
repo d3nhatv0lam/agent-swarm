@@ -581,6 +581,124 @@ describe("autonomy as the default merge policy (docs/specs/2026-12-23-autonomy, 
     }
   });
 
+  test("protectedBranches takes patterns, as in the publish gate: --apply and open refuse a matching branch", (t) => {
+    const r = makeClosedGroup(t);
+    gitExec(r.repoRoot, ["branch", "-m", "feat/epic", "release/1.0"]);
+    const protect = (...protectedBranches) =>
+      r.write(".swarm/config.json", JSON.stringify({ schema: "d3n-swarm/config@1", verify: { test: ["node", "-e", "0"] }, autonomy: "auto", publish: { protectedBranches } }));
+    const open = () => runSwarmCli(["spec", "worktree", "open", r.specRel, "--group", "g", "--json"], { cwd: r.repoRoot });
+    const before = r.sha("HEAD");
+
+    for (const pattern of ["release/*", "release/**", "release/1.0"]) {
+      protect("main", pattern);
+      refused(r.merge("--apply"), "E_PUBLISH_BLOCKED");
+      const opened = open();
+      refused(opened, "E_BAD_BASE");
+      assert.deepEqual(opened.json.details, { branch: "release/1.0", protected: ["main", "master", pattern] });
+      assert.equal(r.sha("HEAD"), before, pattern);
+    }
+    // The built-in names stay protected when the list does not repeat them.
+    refused(r.merge("--into", "main", "--apply"), "E_PUBLISH_BLOCKED");
+
+    protect("release", "hotfix/*");
+    const res = r.merge("--apply");
+    assert.equal(res.status, 0, res.stdout || res.stderr);
+    assert.notEqual(r.sha("HEAD"), before);
+
+    // git shortens the branch to `heads/release/1.0` when a tag has the same name.
+    gitExec(r.repoRoot, ["reset", "-q", "--hard", before]);
+    protect("release/*");
+    gitExec(r.repoRoot, ["tag", "release/1.0"]);
+    refused(r.merge("--apply"), "E_PUBLISH_BLOCKED");
+    refused(open(), "E_BAD_BASE");
+    gitExec(r.repoRoot, ["tag", "-d", "release/1.0"]);
+
+    // defaultBranch is protected without being in the list.
+    r.write(".swarm/config.json", JSON.stringify({ schema: "d3n-swarm/config@1", defaultBranch: "release/1.0", autonomy: "auto", publish: { protectedBranches: ["main"] } }));
+    refused(r.merge("--apply"), "E_PUBLISH_BLOCKED");
+    assert.equal(r.sha("HEAD"), before);
+
+    // The branches that open would create count too.
+    gitExec(r.repoRoot, ["reset", "-q", "--hard", before]);
+    const planBranch = worktreeBranchFor("2026-12-21-epic", "01-auth");
+    gitExec(r.repoRoot, ["branch", "-D", planBranch]);
+    protect("swarm/**");
+    const created = open();
+    refused(created, "E_BAD_BASE");
+    assert.equal(created.json.details.branch, planBranch);
+  });
+
+  test("a tag with the name of the branch does not replace it: open and verify-merge use the branch", (t) => {
+    const r = makeClosedGroup(t);
+    r.setAutonomy("auto");
+    const planBranch = worktreeBranchFor("2026-12-21-epic", "01-auth");
+    gitExec(r.repoRoot, ["tag", "feat/epic", "main"]); // an older commit, without the spec
+    for (const flags of [[], ["--into", "feat/epic"]]) {
+      const dry = r.merge(...flags);
+      assert.equal(dry.status, 0, dry.stdout || dry.stderr);
+      assert.equal(dry.json.mergePolicy, "auto", "the policy comes from the branch, not from the tag");
+    }
+
+    gitExec(r.repoRoot, ["branch", "-D", planBranch, worktreeBranchFor("2026-12-21-epic", "02-billing")]);
+    const opened = runSwarmCli(["spec", "worktree", "open", r.specRel, "--group", "g", "--json"], { cwd: r.repoRoot });
+    assert.equal(opened.status, 0, opened.stdout || opened.stderr);
+    assert.equal(opened.json.base, "feat/epic");
+    assert.equal(r.sha(planBranch), r.sha("refs/heads/feat/epic"));
+  });
+
+  test("--apply refuses when another branch is checked out, because git would merge into that one", (t) => {
+    const r = makeClosedGroup(t);
+    r.setAutonomy("auto");
+    gitExec(r.repoRoot, ["checkout", "-q", "-B", "main"]); // main has the spec too
+    const before = [r.sha("main"), r.sha("feat/epic")];
+    const res = r.merge("--into", "feat/epic", "--apply");
+    refused(res, "E_BAD_BASE");
+    assert.deepEqual(res.json.details, { expected: "feat/epic", actual: "main" });
+    assert.deepEqual([r.sha("main"), r.sha("feat/epic")], before);
+  });
+
+  test("a group worktree with unsaved changes or a run is not ready, so the merge cannot leave work behind", (t) => {
+    const r = makeClosedGroup(t);
+    r.setAutonomy("auto");
+    const wt = path.join(path.dirname(r.repoRoot), "wt-auth");
+    gitExec(r.repoRoot, ["worktree", "add", "-q", wt, worktreeBranchFor("2026-12-21-epic", "01-auth")]);
+    const before = r.sha();
+    for (const [rel, reason] of [
+      ["src/auth/a.js", "worktree-dirty"], // changed
+      ["src/auth/new.js", "worktree-dirty"], // untracked
+      [".swarm/current/run.json", "run-active"]
+    ]) {
+      const file = path.join(wt, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "{}\n");
+      const res = r.merge("--apply");
+      refused(res, "E_TASKS_OPEN");
+      assert.deepEqual(res.json.details.notReady.map((n) => [n.planId, n.reason]), [["01-auth", reason]], rel);
+      assert.equal(r.sha(), before, rel);
+      gitExec(wt, ["checkout", "-q", "--", "."]);
+      gitExec(wt, ["clean", "-fdxq"]);
+    }
+    const res = r.merge("--apply");
+    assert.equal(res.status, 0, res.stdout || res.stderr);
+  });
+
+  test("a file that one plan renames and another edits is an overlap, although git merges it without a conflict", (t) => {
+    const text = (last) => `${[1, 2, 3, 4, 5, 6, 7, 8, last].join("\n")}\n`;
+    const r = makeClosedGroup(t, { extra: { "shared.txt": text(9) }, files: { "02-billing": { "shared.txt": text("billing") } } });
+    r.setAutonomy("auto");
+    gitExec(r.repoRoot, ["checkout", "-q", worktreeBranchFor("2026-12-21-epic", "01-auth")]);
+    gitExec(r.repoRoot, ["config", "merge.renames", "true"]); // the default, whatever the developer's own config says
+    gitExec(r.repoRoot, ["mv", "shared.txt", "renamed.txt"]);
+    r.commit("rename");
+    gitExec(r.repoRoot, ["checkout", "-q", "feat/epic"]);
+    const before = r.sha();
+    const res = r.merge("--apply");
+    refused(res, "E_OUT_OF_SCOPE");
+    assert.deepEqual(res.json.details.overlaps, [{ path: "shared.txt", plans: ["01-auth", "02-billing"] }]);
+    assert.deepEqual(res.json.details.conflicts, []);
+    assert.equal(r.sha(), before);
+  });
+
   test("AC-4 (TC-11): an auto merge whose tests fail is not reported as success", (t) => {
     const r = makeClosedGroup(t, { test: ["node", "-e", "process.exit(1)"] });
     r.setAutonomy("auto");

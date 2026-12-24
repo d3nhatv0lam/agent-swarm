@@ -15,7 +15,7 @@ import { branch, head, isClean, planFp } from "../git.mjs";
 import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
-import { assertMergeVerified } from "../worktree.mjs";
+import { assertMergeVerified, isProtectedBranch, protectedBranchSet } from "../worktree.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_HARNESSES = new Set(["claude", "agy", "codex", "generic"]);
@@ -118,20 +118,16 @@ export async function run(args = [], ctx = {}) {
     const schemas = loadSchemas(bundleRoot);
     const cfgRes = readConfig(paths, { schemas, fs: fsImpl });
     const configObj = cfgRes.status === "ok" ? cfgRes.config : null;
-    const defaultBranch =
-      typeof configObj?.defaultBranch === "string" && configObj.defaultBranch.length > 0
-        ? configObj.defaultBranch
-        : "main";
 
-    // 3. Refuse detached HEAD, main, master, or config.defaultBranch
+    // 3. Refuse detached HEAD, main, master, config.defaultBranch, or a branch in publish.protectedBranches
     const curBranch = branch(paths.repoRoot, gitOpts);
     if (!curBranch) {
       fail("E_BAD_BASE", { reason: "detached HEAD" }, "Cannot start a run on detached HEAD");
     }
-    if (curBranch === "main" || curBranch === "master" || curBranch === defaultBranch) {
+    if (isProtectedBranch(curBranch, configObj)) {
       fail(
         "E_BAD_BASE",
-        { reason: "default branch", branch: curBranch },
+        { reason: "protected branch", branch: curBranch, protected: [...protectedBranchSet(configObj)] },
         `Cannot start a run on protected branch "${curBranch}"`
       );
     }

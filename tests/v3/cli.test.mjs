@@ -136,15 +136,17 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.json?.code, "E_RUN_EXISTS");
     }
 
-    // 2. Dirty tree (before branch/plan checks) -> E_BAD_BASE
-    {
-      const { repoRoot } = makeTempRepo(t, { branch: "main" });
+    // 2. Dirty tree (before branch/plan checks) -> E_BAD_BASE. The branch check returns the same code, so check the reason too.
+    for (const branch of ["main", "feat/test"]) {
+      const { repoRoot, planRelDir } = makeTempRepo(t, { branch });
       const paths = resolveRun(repoRoot);
       fs.writeFileSync(path.join(repoRoot, "untracked.txt"), "dirty\n", "utf8");
 
-      const res = runSwarmCli(["start", "nonexistent/plan", "--as", "claude", "--json"], { cwd: repoRoot });
+      const planArg = branch === "main" ? "nonexistent/plan" : planRelDir;
+      const res = runSwarmCli(["start", planArg, "--as", "claude", "--json"], { cwd: repoRoot });
       assert.equal(res.status, 2);
       assert.equal(res.json?.code, "E_BAD_BASE");
+      assert.equal(res.json.details.reason, "dirty working tree", branch);
       assertSwarmOnlyContains(paths.swarmDir, []);
     }
 
@@ -156,6 +158,10 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.status, 2, `branch ${badBranch} should refuse`);
       assert.equal(res.json?.code, "E_BAD_BASE");
       assertSwarmOnlyContains(paths.swarmDir, []);
+
+      gitRun(repoRoot, ["tag", badBranch]);
+      const tagged = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
+      assert.equal(tagged.json?.details?.branch, badBranch, "a tag with the same name must not hide the branch");
     }
 
     {
@@ -179,6 +185,28 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
       assert.equal(res.status, 2);
       assert.equal(res.json?.code, "E_BAD_BASE");
       assertSwarmOnlyContains(paths.swarmDir, ["config.json"]);
+    }
+
+    // publish.protectedBranches: names or patterns, as in the hook and the group merge
+    {
+      const { repoRoot, planRelDir } = makeTempRepo(t, { branch: "release/1.0" });
+      const paths = resolveRun(repoRoot);
+      fs.mkdirSync(paths.swarmDir, { recursive: true });
+      const start = (protectedBranches, ...flags) => {
+        fs.writeFileSync(paths.configFile, JSON.stringify({ schema: "d3n-swarm/config@1", publish: { mode: "allow", protectedBranches } }), "utf8");
+        return runSwarmCli(["start", planRelDir, "--as", "claude", ...flags], { cwd: repoRoot });
+      };
+      for (const pattern of ["release/*", "release/1.0"]) {
+        const res = start(["main", pattern], "--json");
+        assert.equal(res.status, 2, pattern);
+        assert.equal(res.json?.code, "E_BAD_BASE");
+        assert.deepEqual(res.json.details, { reason: "protected branch", branch: "release/1.0", protected: ["main", "master", pattern] });
+        assertSwarmOnlyContains(paths.swarmDir, ["config.json"]);
+      }
+      const plain = start(["release/*"]);
+      assert.match(plain.stdout + plain.stderr, /git switch -c <name>.*publish\.protectedBranches/s, "both ways out are named");
+      const ok = start(["release", "hotfix/*"], "--json");
+      assert.equal(ok.status, 0, ok.stdout || ok.stderr);
     }
 
     // 4. E_PLAN_INVALID cases (with details.errors[])

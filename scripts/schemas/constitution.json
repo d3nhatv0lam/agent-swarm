@@ -247,7 +247,7 @@
         "cli:start"
       ],
       "plan": "P1",
-      "rule": "start requires a clean tree on a non-default branch; base = HEAD."
+      "rule": "start requires a clean tree on a branch that is not protected (`main`, `master`, `defaultBranch`, `publish.protectedBranches`); base = HEAD."
     },
     {
       "id": "R-035",

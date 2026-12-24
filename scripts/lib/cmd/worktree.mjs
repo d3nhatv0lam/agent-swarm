@@ -20,6 +20,7 @@ import {
   defaultWorktreeRoot,
   dryRunMergeGroup,
   isPlanClosedOnBranch,
+  isProtectedBranch,
   listWorktrees,
   markMergeUnverified,
   protectedBranchSet,
@@ -99,11 +100,10 @@ export async function open(args = [], ctx = {}) {
 
     // 2. Verify primary integration worktree is clean & not on a protected branch
     const curBranch = currentBranch(primaryRoot, gitOpts);
-    const protectedSet = protectedBranchSet(config);
-    if (!curBranch || protectedSet.has(curBranch)) {
+    if (!curBranch || isProtectedBranch(curBranch, config)) {
       fail(
         "E_BAD_BASE",
-        { branch: curBranch, protected: [...protectedSet] },
+        { branch: curBranch, protected: [...protectedBranchSet(config)] },
         `Integration worktree must be on a non-protected branch (currently "${curBranch ?? "detached"}")`
       );
     }
@@ -130,7 +130,8 @@ export async function open(args = [], ctx = {}) {
     }
 
     const baseRef = flags.base ?? curBranch;
-    assertMergeVerified(primaryRoot, baseRef, gitOpts);
+    const baseCommitish = flags.base ?? `refs/heads/${curBranch}`; // the bare name would mean a tag of the same name
+    assertMergeVerified(primaryRoot, baseCommitish, gitOpts);
     const wtRoot = flags.dir ? path.resolve(cwd, flags.dir) : defaultWorktreeRoot(primaryRoot, config?.worktree?.dir);
     const specRelFromPrimary = relativeTo(absSpecDir, primaryRoot);
     if (specRelFromPrimary === null) {
@@ -146,7 +147,7 @@ export async function open(args = [], ctx = {}) {
         const res = await addWorktree(primaryRoot, {
           targetDir,
           branchName,
-          baseRef,
+          baseRef: baseCommitish,
           config,
           env,
           gitOpts,
@@ -312,11 +313,10 @@ export async function verifyMerge(args = [], ctx = {}) {
     }
 
     // Law #5 fail-fast: NEVER allow --apply into a protected branch
-    const protectedSet = protectedBranchSet(config);
-    if (flags.apply && protectedSet.has(targetBranch)) {
+    if (flags.apply && isProtectedBranch(targetBranch, config)) {
       fail(
         "E_PUBLISH_BLOCKED",
-        { branch: targetBranch, protected: [...protectedSet] },
+        { branch: targetBranch, protected: [...protectedBranchSet(config)] },
         `Refusing --apply merge into protected branch "${targetBranch}" (Law #5)`
       );
     }
@@ -328,7 +328,8 @@ export async function verifyMerge(args = [], ctx = {}) {
 
     // Read mergePolicy strictly from COMMITTED spec.json on targetBranch (anti-spoof)
     const specJsonRel = toPosix(path.posix.join(specRelFromPrimary, "spec.json"));
-    const committedSpec = readCommittedJson(primaryRoot, targetBranch, specJsonRel, gitOpts);
+    const targetRef = `refs/heads/${targetBranch}`; // the bare name would mean a tag of the same name
+    const committedSpec = readCommittedJson(primaryRoot, targetRef, specJsonRel, gitOpts);
     // Only a readable, valid spec whose groups keys all name a plan group may fall back to autonomy (C-03).
     const trusted =
       validate(schemas["spec.schema.json"], committedSpec, { schemas }).ok &&
@@ -373,7 +374,7 @@ export async function verifyMerge(args = [], ctx = {}) {
     }
 
     // Read-only dry-run merge + cross-plan diff overlap check
-    const dry = dryRunMergeGroup(primaryRoot, targetBranch, branchEntries, gitOpts);
+    const dry = dryRunMergeGroup(primaryRoot, targetRef, branchEntries, gitOpts);
     const mergeCommands = branchEntries.map((e) => `git merge --no-ff ${e.branch}`);
 
     if (!dry.clean) {
