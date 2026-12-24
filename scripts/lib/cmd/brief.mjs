@@ -123,6 +123,7 @@ export function formatBrief(result) {
     "",
     "## exitRecord",
     oneLine(result?.exitRecord),
+    "Create it with your file-writing or file-editing tool, never with a shell command (no `cat >`, `tee`, `touch` or heredoc), because a shell write there can be refused. Without such a tool, put the record in your final reply.",
     "",
     "## rules",
     ...(rules.length ? rules.map((r) => `- ${oneLine(r)}`) : ["(none)"]),

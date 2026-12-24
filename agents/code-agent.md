@@ -42,3 +42,5 @@ Write your concise exit record to the path given in your brief:
 - `GAPS:` known gaps, including uncertainty about callers or related tests, or `NONE`
 - `LESSONS:` `<Symptom -> Root Cause -> Prevention>` or `NONE`
 - `DOWNSTREAM:` notes for next tasks/reviewers or `NONE`
+
+Create it with your file-writing or file-editing tool, never with a shell command (no `cat >`, `tee`, `touch` or heredoc), because a shell write there can be refused. Without such a tool, put the record in your final reply.
