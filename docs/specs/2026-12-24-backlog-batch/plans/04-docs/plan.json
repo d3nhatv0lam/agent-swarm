@@ -1,0 +1,56 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "04-docs",
+  "title": "Document the three changes",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "THE Unreleased section of CHANGELOG.md SHALL describe the line-ending fix, with its symptom and the rule that the user's own setting wins, and the new exit record text."
+    },
+    {
+      "id": "AC-2",
+      "ears": "spec/SWARM_SPEC.md SHALL state which two keys the CLI takes from the system config, for which git commands, that the user's own setting wins, that the other protections stay, and that the brief says how to create the exit record."
+    },
+    {
+      "id": "AC-3",
+      "ears": "README.md SHALL tell Windows users that the CLI follows core.autocrlf of Git for Windows, and that the test suite is not yet green on Windows."
+    },
+    {
+      "id": "AC-4",
+      "ears": "docs/BACKLOG.md SHALL mark the two solved items as done with what is still unproven, keep the item about the red test suite on Windows, and say that the harder review cases are built but not run."
+    },
+    {
+      "id": "AC-5",
+      "ears": "THE docs SHALL not claim a check that has not happened: neither a run on real Windows, nor a comparison with live agents, nor a benchmark result."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md",
+        "CHANGELOG.md",
+        "spec/SWARM_SPEC.md",
+        "docs/BACKLOG.md"
+      ],
+      "weight": "light",
+      "weightReason": "Four files, from code that is already merged.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

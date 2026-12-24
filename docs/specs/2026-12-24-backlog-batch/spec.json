@@ -1,0 +1,27 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-24-backlog-batch",
+  "title": "Line endings on Windows, exit records, and harder review cases",
+  "plans": [
+    {
+      "id": "01-windows-eol",
+      "group": "a"
+    },
+    {
+      "id": "02-exit-record",
+      "group": "a"
+    },
+    {
+      "id": "03-review-cases",
+      "group": "a"
+    },
+    {
+      "id": "04-docs",
+      "deps": [
+        "01-windows-eol",
+        "02-exit-record",
+        "03-review-cases"
+      ]
+    }
+  ]
+}

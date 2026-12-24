@@ -43,59 +43,73 @@ describe("P4 AC-7 / TC-04, TC-08 & NFR: git-spawn caps and Linux scale/latency b
     const realGit = String(whichRes.stdout ?? "").trim();
     assert.ok(realGit, "real git binary must be locatable");
 
-    const models = loadModels(REPO_ROOT);
-    const model = models.weights.normal[0].model;
-    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
-    const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
-    assert.equal(started.status, 0, started.stdout || started.stderr);
-    const tok = started.json.token;
+    // Both kinds of system config, so the count does not depend on the machine.
+    for (const system of ["", "[core]\n\tautocrlf = true\n"]) {
+      const models = loadModels(REPO_ROOT);
+      const model = models.weights.normal[0].model;
+      const { repoRoot, planRelDir } = makeTestFirstRepo(t);
+      const started = runSwarmCli(["start", planRelDir, "--as", "claude", "--json"], { cwd: repoRoot });
+      assert.equal(started.status, 0, started.stdout || started.stderr);
+      const tok = started.json.token;
 
-    const binDir = makeTempDir(t, "swarm-p4-git-count-");
-    const countFile = path.join(binDir, "count.log");
-    const shimPath = path.join(binDir, "git");
-    fs.writeFileSync(
-      shimPath,
-      `#!/bin/sh\necho 1 >> "${countFile}"\nexec "${realGit}" "$@"\n`,
-      "utf8"
-    );
-    fs.chmodSync(shimPath, 0o755);
+      const binDir = makeTempDir(t, "swarm-p4-git-count-");
+      const countFile = path.join(binDir, "count.log");
+      const shimPath = path.join(binDir, "git");
+      fs.writeFileSync(
+        shimPath,
+        `#!/bin/sh\nprintf '%s\\n' "$*" >> "${countFile}"\nexec "${realGit}" "$@"\n`,
+        "utf8"
+      );
+      fs.chmodSync(shimPath, 0o755);
 
-    const shimEnv = { PATH: `${binDir}:${process.env.PATH ?? ""}` };
-    const measure = (args) => {
-      fs.writeFileSync(countFile, "", "utf8");
-      const res = runSwarmCli(args, { cwd: repoRoot, env: shimEnv });
-      const count = fs.readFileSync(countFile, "utf8").split("\n").filter(Boolean).length;
-      return { res, count };
-    };
+      const systemFile = path.join(binDir, "system.cfg");
+      fs.writeFileSync(systemFile, system, "utf8");
+      const shimEnv = {
+        PATH: `${binDir}:${process.env.PATH ?? ""}`,
+        GIT_CONFIG_SYSTEM: systemFile,
+        GIT_CONFIG_NOSYSTEM: undefined
+      };
+      const measure = (args) => {
+        fs.writeFileSync(countFile, "", "utf8");
+        const res = runSwarmCli(args, { cwd: repoRoot, env: shimEnv });
+        const calls = fs.readFileSync(countFile, "utf8").split("\n").filter(Boolean);
+        const count = calls.filter((c) => !/ config /.test(c)).length;
+        return { res, count, lookups: calls.length - count };
+      };
 
-    // Seeding outside measure()
-    seedRed(repoRoot, tok);
+      // Seeding outside measure()
+      seedRed(repoRoot, tok);
 
-    // 1. task brief -> exactly 1 git spawn
-    const br = measure(["task", "brief", "t-1", "--json"]);
-    assert.equal(br.res.status, 0, br.res.stdout || br.res.stderr);
-    assert.equal(br.count, 1, `task brief spawned git ${br.count} times (expected 1)`);
+      // 1. task brief -> exactly 1 git spawn
+      const br = measure(["task", "brief", "t-1", "--json"]);
+      assert.equal(br.res.status, 0, br.res.stdout || br.res.stderr);
+      assert.equal(br.count, 1, `task brief spawned git ${br.count} times (expected 1)`);
+      assert.equal(br.lookups, 0, `task brief looked the config up ${br.lookups} times (expected 0)`);
 
-    // 2. task start (builder) -> <= 3 git spawns
-    const ts = measure(["task", "start", "t-1", "--model", model, "--token", tok, "--json"]);
-    assert.equal(ts.res.status, 0, ts.res.stdout || ts.res.stderr);
-    assert.ok(ts.count <= 3, `builder task start spawned git ${ts.count} times (> 3)`);
+      // 2. task start (builder) -> <= 3 git spawns
+      const ts = measure(["task", "start", "t-1", "--model", model, "--token", tok, "--json"]);
+      assert.equal(ts.res.status, 0, ts.res.stdout || ts.res.stderr);
+      assert.ok(ts.count <= 3, `builder task start spawned git ${ts.count} times (> 3)`);
+      assert.ok(ts.lookups <= 2, `builder task start looked the config up ${ts.lookups} times (> 2)`);
 
-    // Seeding green evidence outside measure()
-    seedGreen(repoRoot, tok);
+      // Seeding green evidence outside measure()
+      seedGreen(repoRoot, tok);
 
-    // 3. task done (builder) -> <= 5 git spawns
-    const td = measure(["task", "done", "t-1", "--token", tok, "--json"]);
-    assert.equal(td.res.status, 0, td.res.stdout || td.res.stderr);
-    assert.ok(td.count <= 5, `builder task done spawned git ${td.count} times (> 5)`);
+      // 3. task done (builder) -> <= 5 git spawns
+      const td = measure(["task", "done", "t-1", "--token", tok, "--json"]);
+      assert.equal(td.res.status, 0, td.res.stdout || td.res.stderr);
+      assert.ok(td.count <= 5, `builder task done spawned git ${td.count} times (> 5)`);
+      assert.ok(td.lookups <= 2, `builder task done looked the config up ${td.lookups} times (> 2)`);
 
-    // Seeding reviews & handover outside measure()
-    seedClosable(repoRoot, tok);
+      // Seeding reviews & handover outside measure()
+      seedClosable(repoRoot, tok);
 
-    // 4. close -> <= 5 git spawns
-    const cl = measure(["close", "--token", tok, "--json"]);
-    assert.equal(cl.res.status, 0, cl.res.stdout || cl.res.stderr);
-    assert.ok(cl.count <= 5, `close spawned git ${cl.count} times (> 5)`);
+      // 4. close -> <= 5 git spawns
+      const cl = measure(["close", "--token", tok, "--json"]);
+      assert.equal(cl.res.status, 0, cl.res.stdout || cl.res.stderr);
+      assert.ok(cl.count <= 5, `close spawned git ${cl.count} times (> 5)`);
+      assert.ok(cl.lookups <= 2, `close looked the config up ${cl.lookups} times (> 2)`);
+    }
   });
 
   test("AC-7 / TC-04 / NFR: 2,000-file repo green verify overhead <= 1.5 s, brief <= 300 ms, task start <= 500 ms (Linux, best of 3)", (t) => {

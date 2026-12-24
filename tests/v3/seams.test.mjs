@@ -123,7 +123,11 @@ describe("AC-4 / TC-11: v3 seams, source scans, git hardening, and schema valida
     git("/tmp/repo", ["log", "-1"], { spawn: fakeSpawn, env: { PATH: "/usr/bin" } });
     git("/tmp/repo", ["show", "HEAD"], { spawn: fakeSpawn, env: { PATH: "/usr/bin" } });
 
-    assert.equal(calls.length, 4);
+    // The lookup of the system's line endings must be hardened as well.
+    const lookups = calls.filter((c) => c.args.includes("config"));
+    const commands = calls.filter((c) => !c.args.includes("config"));
+    assert.equal(lookups.length, 1);
+    assert.equal(commands.length, 4);
     for (const call of calls) {
       assert.equal(call.cmd, "git");
       assert.ok(hasConsecutivePair(call.args, "-c", "core.fsmonitor=false"), `missing fsmonitor flag: ${call.args}`);
@@ -134,15 +138,15 @@ describe("AC-4 / TC-11: v3 seams, source scans, git hardening, and schema valida
       assert.equal(call.opts.env.GIT_CONFIG_NOSYSTEM, "1");
     }
 
-    assert.equal(calls[0].args.includes("--no-textconv"), false);
-    assert.equal(calls[0].args.includes("--no-ext-diff"), false);
+    assert.equal(commands[0].args.includes("--no-textconv"), false);
+    assert.equal(commands[0].args.includes("--no-ext-diff"), false);
 
     for (const [idx, sub] of [
       [1, "diff"],
       [2, "log"],
       [3, "show"]
     ]) {
-      const args = calls[idx].args;
+      const args = commands[idx].args;
       const subIdx = args.indexOf(sub);
       assert.ok(subIdx >= 0, `missing subcommand ${sub}`);
       assert.ok(args.indexOf("--no-textconv") > subIdx, `${sub} must include --no-textconv after subcommand`);
@@ -158,12 +162,17 @@ describe("AC-4 / TC-11: v3 seams, source scans, git hardening, and schema valida
     };
 
     const env = { ...process.env, GIT_DIR: "/evil/git", GIT_WORK_TREE: "/evil/wt" };
-    git("/tmp/repo", ["status"], { spawn: fakeSpawn, env });
+    delete env.GIT_CONFIG_NOSYSTEM; // it would stop the lookup
+    // Not /tmp/repo: the test above has filled the kept lookup for it.
+    git("/tmp/repo-scrub", ["status"], { spawn: fakeSpawn, env });
 
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].opts.env.GIT_CONFIG_NOSYSTEM, "1");
-    assert.equal(calls[0].opts.env.GIT_DIR, undefined);
-    assert.equal(calls[0].opts.env.GIT_WORK_TREE, undefined);
+    assert.equal(calls.filter((c) => c.args.includes("config")).length, 1);
+    assert.equal(calls.filter((c) => !c.args.includes("config")).length, 1);
+    for (const call of calls) {
+      assert.equal(call.opts.env.GIT_CONFIG_NOSYSTEM, "1");
+      assert.equal(call.opts.env.GIT_DIR, undefined);
+      assert.equal(call.opts.env.GIT_WORK_TREE, undefined);
+    }
   });
 
   test("INV-03 / TC-05: real repo with core.fsmonitor marker script never executes fsmonitor under git helpers", (t) => {

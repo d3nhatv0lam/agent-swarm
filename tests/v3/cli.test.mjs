@@ -967,41 +967,55 @@ describe("AC-1, AC-2, AC-5, AC-6, AC-7 / TC-01..TC-08: v3 lifecycle CLI", () => 
     const realGit = String(whichRes.stdout ?? "").trim();
     assert.ok(realGit, "real git binary must be locatable");
 
-    const { repoRoot, planRelDir } = makeTestFirstRepo(t);
-    const binDir = makeTempDir(t, "swarm-git-count-");
-    const countFile = path.join(binDir, "count.log");
-    const shimPath = path.join(binDir, "git");
-    fs.writeFileSync(
-      shimPath,
-      `#!/bin/sh\necho 1 >> "${countFile}"\nexec "${realGit}" "$@"\n`,
-      "utf8"
-    );
-    fs.chmodSync(shimPath, 0o755);
+    // Both kinds of system config, so the count does not depend on the machine.
+    for (const system of ["", "[core]\n\tautocrlf = true\n"]) {
+      const { repoRoot, planRelDir } = makeTestFirstRepo(t);
+      const binDir = makeTempDir(t, "swarm-git-count-");
+      const countFile = path.join(binDir, "count.log");
+      const shimPath = path.join(binDir, "git");
+      fs.writeFileSync(
+        shimPath,
+        `#!/bin/sh\nprintf '%s\\n' "$*" >> "${countFile}"\nexec "${realGit}" "$@"\n`,
+        "utf8"
+      );
+      fs.chmodSync(shimPath, 0o755);
 
-    const env = { PATH: `${binDir}:${process.env.PATH ?? ""}` };
-    const measure = (args) => {
-      fs.writeFileSync(countFile, "", "utf8");
-      const res = runSwarmCli(args, { cwd: repoRoot, env });
-      const count = fs.readFileSync(countFile, "utf8").split("\n").filter(Boolean).length;
-      return { res, count };
-    };
+      const systemFile = path.join(binDir, "system.cfg");
+      fs.writeFileSync(systemFile, system, "utf8");
+      const env = {
+        PATH: `${binDir}:${process.env.PATH ?? ""}`,
+        GIT_CONFIG_SYSTEM: systemFile,
+        GIT_CONFIG_NOSYSTEM: undefined
+      };
+      const measure = (args) => {
+        fs.writeFileSync(countFile, "", "utf8");
+        const res = runSwarmCli(args, { cwd: repoRoot, env });
+        const calls = fs.readFileSync(countFile, "utf8").split("\n").filter(Boolean);
+        const count = calls.filter((c) => !/ config /.test(c)).length;
+        return { res, count, lookups: calls.length - count };
+      };
 
-    const s = measure(["start", planRelDir, "--as", "claude", "--json"]);
-    assert.equal(s.res.status, 0);
-    assert.ok(s.count <= 5, `start spawned git ${s.count} times (> 5)`);
+      const s = measure(["start", planRelDir, "--as", "claude", "--json"]);
+      assert.equal(s.res.status, 0);
+      assert.ok(s.count <= 5, `start spawned git ${s.count} times (> 5)`);
+      assert.ok(s.lookups <= 2, `start looked the config up ${s.lookups} times (> 2)`);
 
-    const st = measure(["status", "--json"]);
-    assert.equal(st.res.status, 0);
-    assert.ok(st.count <= 5, `status spawned git ${st.count} times (> 5)`);
+      const st = measure(["status", "--json"]);
+      assert.equal(st.res.status, 0);
+      assert.ok(st.count <= 5, `status spawned git ${st.count} times (> 5)`);
+      assert.ok(st.lookups <= 2, `status looked the config up ${st.lookups} times (> 2)`);
 
-    const r = measure(["resume", "--as", "claude", "--json"]);
-    assert.equal(r.res.status, 0);
-    assert.ok(r.count <= 5, `resume spawned git ${r.count} times (> 5)`);
+      const r = measure(["resume", "--as", "claude", "--json"]);
+      assert.equal(r.res.status, 0);
+      assert.ok(r.count <= 5, `resume spawned git ${r.count} times (> 5)`);
+      assert.ok(r.lookups <= 2, `resume looked the config up ${r.lookups} times (> 2)`);
 
-    seedClosable(repoRoot, r.res.json.token);
-    const c = measure(["close", "--token", r.res.json.token, "--json"]);
-    assert.equal(c.res.status, 0);
-    assert.ok(c.count <= 5, `close spawned git ${c.count} times (> 5)`);
+      seedClosable(repoRoot, r.res.json.token);
+      const c = measure(["close", "--token", r.res.json.token, "--json"]);
+      assert.equal(c.res.status, 0);
+      assert.ok(c.count <= 5, `close spawned git ${c.count} times (> 5)`);
+      assert.ok(c.lookups <= 2, `close looked the config up ${c.lookups} times (> 2)`);
+    }
   });
 
   test("regression: close refuses dangling symlink at handover.md with E_NO_LESSONS (NO_HANDOVER) and leaves currentDir intact", async (t) => {

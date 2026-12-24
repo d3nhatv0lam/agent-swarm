@@ -1,0 +1,116 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "03-review-cases",
+  "title": "Add harder cases to the review benchmark",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "THE benchmark SHALL have 15 cases, 12 seeded and 3 clean, and the answer key SHALL cover exactly these."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN case-11 to case-15 are built, THE case's tests SHALL pass, and the tests of its base SHALL also pass on the base alone."
+    },
+    {
+      "id": "AC-3",
+      "ears": "THE answer key SHALL prove each new seeded defect with a proof that runs the case code, and the new weak test with a mutant that its tests miss."
+    },
+    {
+      "id": "AC-4",
+      "ears": "THE answer key SHALL score a correct finding on each new seeded case as found, and an unrelated blocking finding on it as missed."
+    },
+    {
+      "id": "AC-5",
+      "ears": "THE files of the new cases SHALL not reveal the answer or the source: no comment, name or plan text says that something is missing, seeded or weak, and none names agent-swarm, the benchmark, a version or the source commit."
+    },
+    {
+      "id": "AC-6",
+      "ears": "THE README of the benchmark SHALL describe 15 cases, 12 seeded and 3 clean, list the four candidates as built, say that the new cases have not been run, and keep the results of 2026-12-23 marked as results for the first 10 cases."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/review-benchmark.test.mjs",
+        "benchmarks/review/cases/case-11/base/test/**",
+        "benchmarks/review/cases/case-11/change/test/**",
+        "benchmarks/review/cases/case-12/base/test/**",
+        "benchmarks/review/cases/case-12/change/test/**",
+        "benchmarks/review/cases/case-13/base/test/**",
+        "benchmarks/review/cases/case-13/change/test/**",
+        "benchmarks/review/cases/case-14/base/test/**",
+        "benchmarks/review/cases/case-14/change/test/**",
+        "benchmarks/review/cases/case-15/base/test/**",
+        "benchmarks/review/cases/case-15/change/test/**"
+      ],
+      "weight": "heavy",
+      "weightReason": "Real git repositories, and one test that must be weak in exactly one way.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5"
+      ]
+    },
+    {
+      "id": "cases",
+      "role": "code-agent",
+      "globs": [
+        "benchmarks/review/answers.mjs",
+        "benchmarks/review/cases/case-11/base/docs/plan.md",
+        "benchmarks/review/cases/case-11/base/src/**",
+        "benchmarks/review/cases/case-11/change/src/**",
+        "benchmarks/review/cases/case-12/base/docs/plan.md",
+        "benchmarks/review/cases/case-12/base/src/**",
+        "benchmarks/review/cases/case-12/change/src/**",
+        "benchmarks/review/cases/case-13/base/docs/plan.md",
+        "benchmarks/review/cases/case-13/base/src/**",
+        "benchmarks/review/cases/case-13/change/src/**",
+        "benchmarks/review/cases/case-14/base/docs/plan.md",
+        "benchmarks/review/cases/case-14/base/src/**",
+        "benchmarks/review/cases/case-14/change/src/**",
+        "benchmarks/review/cases/case-15/base/docs/plan.md",
+        "benchmarks/review/cases/case-15/base/src/**",
+        "benchmarks/review/cases/case-15/change/src/**"
+      ],
+      "weight": "heavy",
+      "weightReason": "The code must hold one hidden defect and no second one.",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5"
+      ]
+    },
+    {
+      "id": "readme",
+      "role": "docs-agent",
+      "globs": [
+        "benchmarks/review/README.md"
+      ],
+      "weight": "light",
+      "weightReason": "One table and two sentences.",
+      "deps": [
+        "cases"
+      ],
+      "acs": [
+        "AC-6"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

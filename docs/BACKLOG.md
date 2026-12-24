@@ -57,7 +57,8 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **Benchmark for prompt changes** *(2026-12-23, agreed with the user)*
   - **Level 1:** run the evaluation in [`2026-12-22-review-quality`](specs/2026-12-22-review-quality/design.md) (section "Evaluation"): 8 diffs with one seeded defect or weak test, plus 2 clean ones, with and without `d3n-test-audit`. Record defects found, false alarms, tokens, model and effort.
-    - **Ran on 2026-12-23** with Opus, Sonnet and Haiku: the skill found no extra defect, but the cases were too easy to tell. Results are in [`benchmarks/review/README.md`](../benchmarks/review/README.md). Still open: harder cases, and the skill in `test-agent` and `d3n-plan-intake`.
+    - **Ran on 2026-12-23** with Opus, Sonnet and Haiku: the skill found no extra defect, but the cases were too easy to tell. Results are in [`benchmarks/review/README.md`](../benchmarks/review/README.md). Still open: the skill in `test-agent` and `d3n-plan-intake`.
+    - **Harder cases:** built in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `03-review-cases`, but not run, so it is unknown whether they are harder. The user starts the run.
   - **Level 2:** designs with seeded defects, to decide whether the design challenge stays.
     - **Ran as a pilot on 2026-12-23:** a one-sentence prompt found every seeded problem on both models (Opus and Sonnet) in all three rounds, so the full set was skipped. Results are in [`benchmarks/design/README.md`](../benchmarks/design/README.md).
   - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
@@ -128,16 +129,20 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 ## Windows
 
 - **A fresh checkout can look changed to the CLI** *(2026-12-24, seen on a GitHub Windows runner, reproduced on Linux)*
-  - Git for Windows sets `core.autocrlf=true` in the system config, and `scripts/lib/git.mjs` ignores that config (`GIT_CONFIG_NOSYSTEM=1`). Right after a checkout the CLI's git then reports CRLF files as changed, while the user's git reports a clean tree. `verify-merge` said `worktree-dirty`; `start` uses the same check. A later `git status` by the user clears it.
-  - **Workaround:** `git config --global core.autocrlf true`, or a `.gitattributes` with `* text=auto eol=lf`.
-  - **Idea:** read only `core.autocrlf` and `core.eol` from the system config and pass them with `-c`.
+  - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `01-windows-eol`. The CLI now takes `core.autocrlf` and `core.eol` from the system config.
+  - Git for Windows sets `core.autocrlf=true` in the system config, and up to 0.4.3 `scripts/lib/git.mjs` ignored that config (`GIT_CONFIG_NOSYSTEM=1`). Right after a checkout the CLI's git then reported CRLF files as changed, while the user's git reported a clean tree. `verify-merge` said `worktree-dirty`; `start` uses the same check. A later `git status` by the user cleared it.
+  - **Workaround for 0.4.3 and older:** `git config --global core.autocrlf true`, or a `.gitattributes` with `* text=auto eol=lf`.
+  - **Checked on a GitHub Windows runner** (2026-12-24, git 2.56.1.windows.2): on a fresh CRLF checkout the old CLI refused `start` ("dirty working tree") and `verify-merge` (`worktree-dirty`); the new one accepts both and still reports a real edit. The 52 tests that were new then pass there when `TEMP` is a long path.
+- **`start` refuses a plan when the repository path has a short Windows name** *(2026-12-24, same runner, old and new CLI)*: when a folder in the path is written in its short form, such as `RUNNER~1`, it fails with `E_PLAN_INVALID`, "planDir resolves outside repoRoot"; with the long form of the same folder it works. It explains part of the red tests below, because `TEMP` on the runner has the short form. Compare both paths in the same form.
 - **The test suite is red on Windows** *(2026-12-24: about 200 of 1460 tests fail and 8 are cancelled, on 0.4.2 too)*: sort the failures into test-only problems and real ones before Windows goes into the CI matrix.
 
 ## Reviewer & Worker Commands
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
-  - The hook refuses `cat > .swarm/current/tasks/<id>/exit.md` and allows the `Write` tool. Most workers then use `Write`; some give up, and the record is missing. `close` does not need it.
-  - **Idea:** say "with the `Write` tool" in the brief and the worker roles, then compare with the old text.
+  - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
+  - The hook refuses `cat > .swarm/current/tasks/<id>/exit.md` and allows the `Write` tool. Most workers then used `Write`; some gave up, and the record was missing. `close` does not need it.
+  - **Compared live** (2026-12-24, Haiku, one small `code-agent` task, 6 runs per side): with the old text 4 of 6 workers first tried the shell and were refused, with the new text 0 of 6. The record was there in all 12 runs, so it is not shown that fewer records go missing.
+  - **Still open:** no prompt tells the orchestrator to keep the `GAPS` and lessons of a record that comes in the final reply. Look first at what it does without such a rule.
 
 - **Give `ui-agent` browser tools on Claude Code** *(2026-12-22, deferred from plan `03-test-audit`)*
   - **Problem:** the exported Claude `ui-agent` gets only `Read, Glob, Grep, Write, Bash, Agent`, and Claude Code has no `browser` subagent. A required `ui` review can therefore end INCONCLUSIVE, which blocks `close`.

@@ -28,3 +28,4 @@ Maintain technical documentation, migration guides, and `CHANGELOG.md` without s
 
 ## Exit Record
 Write your concise exit record to the path given in your brief (`TOUCHED`, `CHANGES` with `doc:line <-> source:line` citations, `PROOF`, `GAPS`, `LESSONS`, `DOWNSTREAM`).
+Create it with your file-writing or file-editing tool, never with a shell command (no `cat >`, `tee`, `touch` or heredoc), because a shell write there can be refused. Without such a tool, put the record in your final reply.

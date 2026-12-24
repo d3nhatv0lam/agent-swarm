@@ -7,6 +7,8 @@ import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 const NULL_DEV = process.platform === "win32" ? "NUL" : "/dev/null";
 const OPTIONS_WITH_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace"]);
 const TEXTCONV_SUBCOMMANDS = new Set(["diff", "log", "show"]);
+const EOL_SUBCOMMANDS = new Set(["status", "diff", "merge"]);
+const eolFlagsCache = new Map();
 
 // Note: repo clean/smudge `filter.*` drivers can still run under `git status`.
 // This limit is documented here and hardened in P5.
@@ -61,6 +63,33 @@ function readCappedPlanFile(filePath, label) {
   }
 }
 
+/** `-c` pairs for the line-ending keys that only the system config sets. A failed lookup gives none. */
+function lookupEolFlags(run) {
+  const query = ["-z", "--get-regexp", "^core\\.(autocrlf|eol)$"];
+  // An entry is `key\nvalue`, or the key alone when it has no value. The last entry of a key wins.
+  const read = (res) =>
+    new Map(String(res.stdout ?? "").split("\0").filter(Boolean).map((e) => [e.split("\n")[0], e.replace("\n", "=")]));
+  const system = run(["config", "--system", "--includes", ...query]);
+  if (system.error || system.status !== 0) return [];
+  const flags = read(system);
+  if (flags.size === 0) return [];
+  const own = run(["config", ...query]);
+  // Exit 1: no other config sets either key.
+  if (own.error || (own.status !== 0 && own.status !== 1)) return [];
+  for (const key of read(own).keys()) flags.delete(key);
+  return [...flags.values()].flatMap((flag) => ["-c", flag]);
+}
+
+/** GIT_CONFIG_NOSYSTEM hides the system's line endings from git's own commands, so put them back. */
+function systemEolFlags(repoRoot, env, run) {
+  const off = env.GIT_CONFIG_NOSYSTEM ?? "";
+  if (/^(true|yes|on)$/i.test(off) || (/^[+-]?\d+$/.test(off) && Number(off) !== 0)) return [];
+  const key = `${repoRoot}\0${env.GIT_CONFIG_SYSTEM ?? ""}`;
+  let flags = eolFlagsCache.get(key);
+  if (!flags) eolFlagsCache.set(key, (flags = lookupEolFlags(run)));
+  return flags;
+}
+
 export function git(repoRoot, args, { spawn = spawnSync, env = process.env, encoding = "utf8" } = {}) {
   const prefix = ["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${NULL_DEV}`];
   let subcmdIndex = -1;
@@ -96,12 +125,19 @@ export function git(repoRoot, args, { spawn = spawnSync, env = process.env, enco
   delete cleanEnv.GIT_ALTERNATE_OBJECT_DIRECTORIES;
   cleanEnv.GIT_CONFIG_NOSYSTEM = "1";
 
-  return spawn("git", [...prefix, ...normalizedArgs], {
-    cwd: repoRoot,
-    env: cleanEnv,
-    encoding,
-    maxBuffer: 64 * 1024 * 1024
-  });
+  const run = (argv, enc = "utf8") =>
+    spawn("git", [...prefix, ...argv], {
+      cwd: repoRoot,
+      env: cleanEnv,
+      encoding: enc,
+      maxBuffer: 64 * 1024 * 1024
+    });
+
+  const [sub, action] = subcmdIndex === -1 ? [] : args.slice(subcmdIndex);
+  const touchesWorkingFiles = EOL_SUBCOMMANDS.has(sub) || (sub === "worktree" && (action === "add" || action === "remove"));
+  const eolFlags = touchesWorkingFiles ? systemEolFlags(repoRoot, env, run) : [];
+
+  return run([...eolFlags, ...normalizedArgs], encoding);
 }
 
 export function head(repoRoot, opts = {}) {
