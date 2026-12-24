@@ -6,6 +6,7 @@ import path from "node:path";
 import { branch as gitBranch, git, isClean } from "./git.mjs";
 import { matchesAny, relativeTo, resolveRealPath, toPosix } from "./glob.mjs";
 import { runArgv } from "./proc.mjs";
+import { resolveRun } from "./run.mjs";
 import { SwarmError, fail } from "./errors.mjs";
 
 export function worktreeBranchFor(specId, planId) {
@@ -82,6 +83,37 @@ export function listWorktrees(repoRoot, gitOpts = {}) {
   }
   flush();
   return entries;
+}
+
+/** Native, because only that turns a short Windows name (RUNNER~1) or another case into the one name that git gives too. */
+export function realOrNull(p) {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The worktree around `cwd`, the primary one, and every worktree folder that exists. All empty outside a repository.
+ * git's list names the git folder, not the checkout, for a submodule or `--separate-git-dir`, so `root` is asked for separately.
+ */
+export function findTrees(cwd, env) {
+  let listed;
+  try {
+    listed = listWorktrees(cwd, { env: { ...env, LC_ALL: "C" } }).map((w) => (w.bare ? null : realOrNull(w.path)));
+  } catch (err) {
+    if (/not a git repository/i.test(err?.message)) return { root: null, primary: null, trees: [] };
+    // Any other git problem may hide a run
+    fail("E_UPDATE_FAILED", {}, `Cannot check for active runs: ${err.message}`);
+  }
+  let root = null;
+  try {
+    root = realOrNull(resolveRun(cwd).repoRoot);
+  } catch (err) {
+    if (err?.code !== "E_NO_REPO") throw err; // the folder of a bare repository has no worktree of its own
+  }
+  return { root, primary: listed[0], trees: [...new Set([root, ...listed])].filter(Boolean) };
 }
 
 export function resolvePrimaryWorktree(repoRoot, gitOpts = {}) {
