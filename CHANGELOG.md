@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Added
 - `plan check`, `spec check` and `start` warn with `code-before-tests` when a `code-agent` task does not depend, directly or through other tasks, on a `test-agent` task for the same acceptance criterion. The plan is still accepted.
 
@@ -21,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, `start` and `d3n-swarm update` work when the current folder is written in its short form (`RUNNER~1`) or in another case. Before, `start` refused every plan ("planDir resolves outside repoRoot") and did not notice a bundle inside the repository, and `update` never ended.
 - On Windows, the hook also refuses shell writes to the run state, the bundle and the hook config when the path has backslashes or the Git Bash form (`/c/...`), or begins with `../` in a subfolder. Before, such commands passed.
 - On Windows, `verify`, `spec worktree verify-merge` and `worktree.bootstrap` can run `npm`, `npx`, `pnpm` and `yarn`. Before, they stopped with `spawn EINVAL`. A timeout now also ends the processes that the command started. An argument with a line break or `%NAME%` is refused there, because `cmd.exe` would change it.
+
+### Upgrade note
+- Restart open agent sessions after upgrading, so they load the new prompts.
+- Plans that you already have still work. If `plan check` warns with `code-before-tests`, add the test task to the `deps` of the code task, or keep the order and write the reason in `plan.md`.
 
 ## [0.4.3] - 2026-12-24
 
