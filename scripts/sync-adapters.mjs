@@ -17,7 +17,7 @@ const CLAUDE_TOOL_MAP = {
   read_file: ["Read", "Glob", "Grep"],
   edit_file: ["Edit"],
   write_file: ["Write"],
-  run_command: ["Bash"],
+  run_command: ["Bash", "PowerShell"],
   search_web: ["WebSearch"],
   invoke_subagent: ["Agent"]
 };
@@ -312,7 +312,7 @@ export function exportAdapters({
     // Absolute: hooks run in the session's current directory, and a hook that is not found lets everything through.
     const claudeHookCmd = hookCommandFor(outDir, "hook-claude.mjs", bundleRoot, { preferAbsolute: true });
     let merged = mergeHookEvent(current, "PreToolUse", "hook-claude.mjs", {
-      matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
+      matcher: "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit",
       hooks: [{ type: "command", command: claudeHookCmd, timeout: 10 }]
     });
     merged = mergeHookEvent(merged, "PostToolUse", "hook-claude.mjs", {
