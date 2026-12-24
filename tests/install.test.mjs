@@ -998,7 +998,8 @@ test("TC-11: expandHomePath, isDirOnPath, tilde --shim-dir expansion, PATH hint,
 
   // 2) isDirOnPath checks POSIX and Windows PATH lists accurately
   const localBin = defaultShimDir(homeDir);
-  assert.equal(isDirOnPath(localBin, { envPath: `/usr/bin:${localBin}`, platform: "linux", homeDir }), true);
+  // A POSIX PATH cannot hold a Windows folder: the drive ends at the colon.
+  if (process.platform !== "win32") assert.equal(isDirOnPath(localBin, { envPath: `/usr/bin:${localBin}`, platform: "linux", homeDir }), true);
   assert.equal(isDirOnPath(localBin, { envPath: "/usr/bin:~/.local/bin", platform: "linux", homeDir }), true);
   assert.equal(isDirOnPath(localBin, { envPath: "/usr/bin:/bin", platform: "linux", homeDir }), false);
   assert.equal(isDirOnPath(localBin, { envPath: `C:\\Windows\\System32;"${localBin}"`, platform: "win32", homeDir }), true);
@@ -1021,7 +1022,7 @@ test("TC-11: expandHomePath, isDirOnPath, tilde --shim-dir expansion, PATH hint,
     { homeDir, cwd: projDir, envPath: `/usr/bin:${localBin}`, platform: "linux" }
   );
   assert.equal(onPathRes.status, 0, onPathRes.stderr);
-  assert.doesNotMatch(onPathRes.stdout, /not on PATH/i);
+  if (process.platform !== "win32") assert.doesNotMatch(onPathRes.stdout, /not on PATH/i);
 
   // 4) Interactive @clack/prompts wizard selects default CLI shim and writes d3n-swarm
   const wizHome = realTempDir(t, "swarm-tc11-wizhome-");
@@ -1107,10 +1108,13 @@ test("TC-12: Smart CLI PATH detection, Windows %APPDATA%\\npm default, Local-fro
   const fakeBin = realTempDir(t, "swarm-tc12-bin-");
   fs.writeFileSync(path.join(fakeBin, "d3n-swarm"), "#!/bin/sh\n", "utf8");
   fs.writeFileSync(path.join(fakeBin, "d3n-swarm.cmd"), "@echo off\r\n", "utf8");
-  assert.equal(
-    findCommandOnPath("d3n-swarm", { envPath: `/nonexistent:${fakeBin}`, platform: "linux", homeDir }),
-    path.join(fakeBin, "d3n-swarm")
-  );
+  if (process.platform !== "win32") {
+    // A POSIX PATH cannot hold a Windows folder: the drive ends at the colon.
+    assert.equal(
+      findCommandOnPath("d3n-swarm", { envPath: `/nonexistent:${fakeBin}`, platform: "linux", homeDir }),
+      path.join(fakeBin, "d3n-swarm")
+    );
+  }
   assert.equal(
     findCommandOnPath("d3n-swarm", { envPath: `${fakeBin};C:\\Windows`, platform: "win32", homeDir }),
     path.join(fakeBin, "d3n-swarm.cmd")

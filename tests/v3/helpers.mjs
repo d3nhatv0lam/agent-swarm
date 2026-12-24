@@ -22,7 +22,7 @@ export function toPosix(p) {
 
 export function makeTempDir(t, prefix = "swarm-v3-") {
   const raw = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const dir = fs.realpathSync(raw);
+  const dir = fs.realpathSync.native(raw); // the name git gives, also when TEMP is a short Windows name
   if (t && typeof t.after === "function") {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   }

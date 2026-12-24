@@ -10,6 +10,8 @@ import { decide } from "../../scripts/lib/run-hook.mjs";
 import { readRun, resolveRun } from "../../scripts/lib/run.mjs";
 import { REPO_ROOT, gitRun, makeTempDir, makeTestFirstRepo, runSwarmCli, seedClosable } from "./helpers.mjs";
 
+const IS_WIN = process.platform === "win32";
+
 const PASS = "Verdict: PASS\nEvidence:\n- src/app.js:1\n";
 const FAIL = "Verdict: FAIL\nReason: bug\nFindings:\n- [Important] src/app.js:1 — wrong value\nEvidence:\n- src/app.js:1\n";
 
@@ -178,7 +180,7 @@ describe("Delta review: scope", () => {
     }
   });
 
-  test("AC-2 / TC-05: too many files for a snapshot means every review stays full", (t) => {
+  test("AC-2 / TC-05: too many files for a snapshot means every review stays full", { skip: IS_WIN && "the names are longer than Windows allows" }, (t) => {
     const r = setup(t);
     r.verdict("spec", FAIL);
     const dir = `src/${"d".repeat(200)}`;
@@ -256,11 +258,12 @@ describe("Delta review: scope", () => {
       assert.equal(res.status, 0, res.stdout || res.stderr);
       return res.stdout;
     };
+    const NAME = IS_WIN ? "src/new line.js" : "src/new\nline.js";
     r.verdict("spec", FAIL);
-    r.file("src/new\nline.js", "export {};\n");
+    r.file(NAME, "export {};\n");
     const { model } = readRun(r.paths).run.reviews.spec;
     const out = text("review", "start", "spec", "--model", model, "--token", r.token);
-    assert.deepEqual(JSON.parse(/^scope: (.*)$/m.exec(out)[1]), delta("spec", ["src/new\nline.js"]));
+    assert.deepEqual(JSON.parse(/^scope: (.*)$/m.exec(out)[1]), delta("spec", [NAME]));
     assert.equal(JSON.parse(/^dispatch: (.*)$/m.exec(out)[1]).harness, model.split(":")[0]);
 
     text("task", "reopen", "t-1", "--token", r.token);
@@ -298,7 +301,7 @@ describe("Delta review: scope", () => {
   });
 });
 
-test("AC-5 / TC-08: contentFp of a fixed tree is the value recorded before the snapshot was added", (t) => {
+test("AC-5 / TC-08: contentFp of a fixed tree is the value recorded before the snapshot was added", { skip: IS_WIN && "Windows stores the link target with a backslash" }, (t) => {
   const dir = makeTempDir(t);
   gitRun(dir, ["init", "-q"]);
   for (const [rel, text] of [

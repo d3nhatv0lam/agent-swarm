@@ -124,13 +124,21 @@ const PROTECTED_DIR = /(^|\/)\.(swarm|claude|codex|agents)(\/|$)/;
 const fold = (p) => (/^[a-z]:/i.test(p) ? p.toLowerCase() : p), inRoot = (p, root) => Boolean(root) && (fold(p) === fold(root) || fold(p).startsWith(fold(root) + "/"));
 const expandHome = (p) => p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir().replaceAll("\\", "/"));
 
+const DRIVE = /^[A-Za-z]:[/\\]/;
+/** From the root, a drive or the home folder: not below the current folder. */
+const isRooted = (p) => /^[/~$]/.test(p) || DRIVE.test(p);
+
+/** The command with `C:\a` (PowerShell, or quoted in bash) and `/c/a` (Git Bash) written as `C:/a`. As bash reads them, the first loses its backslashes and the second names no drive. */
+export const withDrivePaths = (command) =>
+  command.replace(/\\(?=[\w.~$*-])/g, "/").replace(/(^|[\s"'=(<>;&|])\/([a-z])(?=\/)/gi, "$1$2:");
+
 /** "state" | "bundle" | "hookConfig" | null. Absolute and ~ paths count only inside the repo or a protected root; ~ only inside a protected root. */
-function protectedGroup(raw, { repoRoot, protectedRoots }) {
+function protectedGroup(raw, { repoRoot, protectedRoots, fromCwd = false }) {
   let p = path.posix.normalize(expandHome(raw ?? "").replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".")).replace(/(.)\/$/, "$1");
   if (protectedRoots.some((r) => inRoot(p, r))) return "bundle";
   if (/\/\.swarm\/config\.json$/i.test(p)) return "state"; // any checkout's
   if (/^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
-  if (p.startsWith("/")) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
+  if (p.startsWith("/") || (fromCwd && DRIVE.test(p))) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
   if (/(^|\/)\.agents\/plugins\/agent-swarm($|\/)/.test(p)) return "bundle";
   if (STATE.test(p)) return "state";
   return HOOK_FILE.test(p) || /(^|\/)\.(claude|codex)(\/?\*)?$/.test(p) ? "hookConfig" : null;
@@ -182,7 +190,7 @@ function targetsOf(argv) {
 
 /** @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[]}} */
 export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null, wrappers = [] } = {}) {
-  protectedRoots = protectedRoots.map((r) => r.replaceAll("\\", "/")); const hits = [], writes = [], writeEntries = [], opts = { repoRoot, protectedRoots };
+  protectedRoots = protectedRoots.map((r) => r.replaceAll("\\", "/")); const hits = [], writes = [], writeEntries = [], opts = { repoRoot: DRIVE.test(repoRoot ?? "") ? repoRoot.replaceAll("\\", "/") : repoRoot, protectedRoots };
   const keepBase = (p) => (p && (protectedRoots.some((r) => inRoot(expandHome(p), r)) || (!/^(~|\$HOME)/.test(p) && PROTECTED_DIR.test(p))) ? p : "");
   const normDir = (p) => (p ? path.posix.normalize(p.replace(/\\/g, "/")).replace(/(.)\/$/, "$1") : "");
   let moved = false;
@@ -194,11 +202,12 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
   };
   const visit = (segs, depth, base, curDir) => {
     const write = (target, argv, isMaker = false) => {
-      let full = base && !/^[/~$]/.test(target) ? `${base}/${target}` : target;
-      if (cwd && !moved && path.posix.normalize(full).startsWith("../")) full = path.posix.resolve(cwd, full);
+      let full = base && !isRooted(target) ? `${base}/${target}` : target;
+      const fromCwd = Boolean(cwd) && !moved && path.posix.normalize(full).startsWith("../");
+      if (fromCwd) full = path.posix.normalize(`${initCwd}/${full}`);
       writes.push(full);
-      writeEntries.push({ target: curDir && !/^[/~$]/.test(target) && !/^[A-Za-z]:[/\\]/.test(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
-      const group = protectedGroup(full, opts) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, expandHome(full).replace(/(\/\*?)+$/, ""))) ? "bundle" : null);
+      writeEntries.push({ target: curDir && !isRooted(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
+      const group = protectedGroup(full, { ...opts, fromCwd }) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, expandHome(full).replace(/(\/\*?)+$/, ""))) ? "bundle" : null);
       // The guard lets a worker create its own task folder. It checks the target from here and from the start folder, since a `cd` may fail or end with its subshell.
       if (group) hits.push({ group, argv, ...(isMaker && /^(mkdir|md)$/.test(argv[0]) ? { mkdir: [writeEntries.at(-1).target, target] } : {}) });
     };
@@ -217,8 +226,8 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       if (/^(cd|pushd|chdir|set-location)$/.test(prog)) {
         if (!lead.every((w) => KEYWORDS.has(w) || /^(command|builtin|-p|\w+\+?=.*)$/s.test(w))) continue; // `sudo cd x` does not move this shell
         const to = args.find((a) => !a.startsWith("-")) ?? "~";
-        base = keepBase(path.posix.normalize(base && !/^[/~$]/.test(to) ? `${base}/${to}` : to).replace(/(.)\/$/, "$1"));
-        curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(/^[/]|^[A-Za-z]:[/\\]/.test(to) || !curDir ? to : `${curDir}/${to}`);
+        base = keepBase(path.posix.normalize(base && !isRooted(to) ? `${base}/${to}` : to).replace(/(.)\/$/, "$1"));
+        curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(to.startsWith("/") || DRIVE.test(to) || !curDir ? to : `${curDir}/${to}`);
         continue;
       }
       if (depth < 3 && (SHELLS.has(prog) || prog === "eval")) {

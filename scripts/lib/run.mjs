@@ -210,7 +210,8 @@ export function createRun(paths, run, snapshot, opts = {}) {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {}
-    if (err?.code === "EEXIST" || err?.code === "ENOTEMPTY") {
+    // Windows answers EPERM when the folder exists
+    if (err?.code === "EEXIST" || err?.code === "ENOTEMPTY" || (err?.code === "EPERM" && fs.existsSync(paths.currentDir))) {
       fail("E_RUN_EXISTS", { currentDir: paths.currentDir }, "A run already exists in this worktree");
     }
     throw err;

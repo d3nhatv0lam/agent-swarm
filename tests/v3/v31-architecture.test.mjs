@@ -577,7 +577,7 @@ describe("task fail always records the failure", () => {
     return { runFile: resolveRun(repoRoot).runFile, repoRoot, id, task, begin, failed, token: started.json.token };
   };
 
-  test("task done leaves room in run.json for verify, reviews and reopen", (t) => {
+  test("task done leaves room in run.json for verify, reviews and reopen", { skip: process.platform === "win32" && "the names are longer than Windows allows" }, (t) => {
     const { repoRoot, id, task, begin, token } = setup(t);
     const { runFile } = resolveRun(repoRoot);
     const dir = path.join(repoRoot, "src", "g".repeat(200), "h".repeat(200));
@@ -627,7 +627,7 @@ describe("task fail always records the failure", () => {
     failed();
   });
 
-  test("when too many files changed; task done then refuses and works after cleanup", (t) => {
+  test("when too many files changed; task done then refuses and works after cleanup", { skip: process.platform === "win32" && "the names are longer than Windows allows" }, (t) => {
     const { repoRoot, id, task, begin, failed } = setup(t);
     const dir = path.join(repoRoot, "src", "g".repeat(200), "h".repeat(200));
     fs.mkdirSync(dir, { recursive: true });

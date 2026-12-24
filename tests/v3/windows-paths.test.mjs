@@ -5,7 +5,10 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { run } from "../../scripts/lib/cmd/start.mjs";
-import { REPO_ROOT, makeCmdCtx, makeTempDir, makeTestFirstRepo, runSwarmCli } from "./helpers.mjs";
+import { inspect, withDrivePaths } from "../../scripts/lib/hook-rules.mjs";
+import { decide } from "../../scripts/lib/run-hook.mjs";
+import { runArgv } from "../../scripts/lib/proc.mjs";
+import { REPO_ROOT, makeCmdCtx, makeTempDir, makeTestFirstRepo, runSwarmCli, toPosix } from "./helpers.mjs";
 
 const shortName = (dir) => {
   const res = spawnSync("cmd.exe", ["/d", "/s", "/c", `"for %I in ("${dir}") do @echo %~sI"`], { encoding: "utf8", windowsVerbatimArguments: true });
@@ -52,4 +55,54 @@ describe("another Windows name of the same folder", { skip: process.platform !==
       assert.match(JSON.parse(res.stdout).message, /No agent-swarm installation found/);
     });
   }
+});
+
+describe("shell commands with Windows paths, read on any system", () => {
+  // As the guard passes them on Windows: lower case, with backslashes.
+  const opts = { repoRoot: "c:\\w\\repo", protectedRoots: ["D:\\tools\\bundle"], cwd: "c:\\w\\repo\\src" };
+  const groups = (command, cwd = opts.cwd) => inspect(withDrivePaths(command), { ...opts, cwd }).hits.map((h) => h.group);
+
+  for (const [command, group] of [
+    ["rm -rf ../.swarm", "state"],
+    ["rm -rf ..\\.swarm\\current", "state"],
+    ['echo x > "C:\\w\\repo\\.swarm\\current\\run.json"', "state"],
+    ["echo x > /c/w/repo/.swarm/current/run.json", "state"],
+    ["Set-Content C:\\w\\repo\\.claude\\settings.json x", "hookConfig"],
+    ["echo x > ../.claude/settings.json", "hookConfig"],
+    ["echo x > D:\\tools\\bundle\\scripts\\swarm.mjs", "bundle"],
+    ['echo x > "D:\\tools\\bundle\\scripts\\swarm.mjs"', "bundle"],
+    ["echo x > /d/tools/bundle/scripts/swarm.mjs", "bundle"],
+    ["cd ../.claude && echo x > d:/tools/bundle/a", "bundle"],
+    ["rm -rf ../../../../d/tools", null],
+    ["rm -rf ../../x/.swarm", null],
+    ["echo x > ../README.md", null],
+    ["grep -r '\\.swarm\\/current' . > out.txt", null],
+    ["sed -i 's/\\.swarm\\/current/x/' README.md", null]
+  ]) {
+    test(`${command} -> ${group}`, () => assert.deepEqual(groups(command), group ? [group] : []));
+  }
+});
+
+describe("on Windows", { skip: process.platform !== "win32" && "needs Windows" }, () => {
+  test("the hook refuses writes to the run state and the bundle in every spelling", (t) => {
+    const { repoRoot } = makeTestFirstRepo(t);
+    fs.mkdirSync(path.join(repoRoot, ".swarm"), { recursive: true });
+    const verdict = (command, cwd = repoRoot) =>
+      decide("claude", JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", cwd, tool_name: "Bash", tool_input: { command } }), { env: { CLAUDE_PROJECT_DIR: repoRoot }, bundleRoot: REPO_ROOT }).verdict;
+    const gitBash = (p) => toPosix(p).replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+    for (const file of [path.join(repoRoot, ".swarm", "current", "run.json"), path.join(REPO_ROOT, "scripts", "swarm.mjs")]) {
+      for (const spelling of [file, `"${file}"`, `'${file}'`, toPosix(file), gitBash(file)]) assert.equal(verdict(`echo x > ${spelling}`), "deny", spelling);
+    }
+    assert.equal(verdict("rm -rf ../.swarm", path.join(repoRoot, "src")), "deny");
+    for (const command of [`echo x > "${path.join(repoRoot, "src", "a.js")}"`, "echo x > ../README.md", "npm test"]) assert.equal(verdict(command, path.join(repoRoot, "src")), "pass", command);
+  });
+
+  test("npm runs, with its exit code and arguments", async (t) => {
+    const cwd = makeTempDir(t);
+    const out = path.join(cwd, "args.json");
+    fs.writeFileSync(path.join(cwd, "x.cjs"), "require('fs').writeFileSync('args.json', JSON.stringify(process.argv.slice(2))); process.exit(3);");
+    fs.writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ scripts: { x: "node x.cjs" } }));
+    assert.deepEqual(await runArgv(["npm", "run", "x", "--", "a b", "c&d"], { cwd, timeoutMs: 60_000 }), { exit: 3, timedOut: false });
+    assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")), ["a b", "c&d"]);
+  });
 });

@@ -10,7 +10,7 @@ import { loadRoleDefaults } from "./agents.mjs";
 import { configEditDecision } from "./config-edit.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
-import { inspect } from "./hook-rules.mjs";
+import { inspect, withDrivePaths } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { publishDecision } from "./publish.mjs";
 import { readOnlyCommandWrites } from "./readonly-rules.mjs";
@@ -208,8 +208,16 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const wrappers = declared?.wrappers ?? [];
   const inspected = cmdEntries.map((entry) => {
     const entryCwd = entry.cwd ? normAbs(entry.cwd) : repoReal;
-    const res = inspect(entry.command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers });
-    return { cwd: entryCwd, hits: res.hits, writes: res.writes, writeEntries: res.writeEntries ?? [] };
+    const read = (command) => inspect(command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers });
+    const { hits, writes, writeEntries } = read(entry.command);
+    if (IS_WIN && typeof entry.command === "string") {
+      // The hook does not know which shell runs this, so what either reading writes to counts.
+      const other = read(withDrivePaths(entry.command));
+      hits.push(...other.hits.filter((h) => ["bundle", "hookConfig", "state"].includes(h.group)));
+      writes.push(...other.writes);
+      writeEntries.push(...other.writeEntries);
+    }
+    return { cwd: entryCwd, hits, writes, writeEntries };
   });
   const findHit = (...groups) => {
     for (const item of inspected) {

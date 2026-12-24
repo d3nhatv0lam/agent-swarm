@@ -91,10 +91,6 @@ describe("AC-1, AC-2 / TC-03, TC-05, TC-06: proc.mjs, withRunLockAsync, and chil
   });
 
   test("AC-1 / TC-06: runArgv returns exit 124 and kills the grandchild process group on timeout", async (t) => {
-    if (process.platform === "win32") {
-      t.skip("POSIX process-group kill only");
-      return;
-    }
     const { runArgv } = await import(PROC_MOD);
     const dir = makeTempDir(t, "swarm-proc-to-");
     const logFile = path.join(dir, "timeout.log");
