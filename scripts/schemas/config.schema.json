@@ -75,7 +75,7 @@
           }
         }
       },
-      "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only. Idle enforcement needs an existing .swarm/ folder; protectedBranches default [\"main\",\"master\"] plus defaultBranch. Read by the hook only; humans are unaffected."
+      "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only. Idle enforcement needs an existing .swarm/ folder; protectedBranches default [\"main\",\"master\"] plus defaultBranch, and take patterns such as release/*. mode is read by the hook only; protectedBranches also by spec worktree open and verify-merge --apply."
     },
     "retries": {
       "type": "object",

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- `spec worktree verify-merge --apply` and `spec worktree open` read `publish.protectedBranches` as patterns, as the hook does. Before, they compared exact names, so with `release/*` and `autonomy: "auto"` a group was merged into `release/1.0` without asking.
+- A tag with the same name as the branch no longer hides it: with a tag `main`, `start` ran on `main`, and `spec worktree open` had the same gap. `verify-merge` and `open` also use the branch and not the tag, so an older tag cannot supply the merge policy or the base commit.
+
 ## [0.4.2] - 2026-12-23
 
 ### Changed

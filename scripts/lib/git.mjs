@@ -117,9 +117,10 @@ export function head(repoRoot, opts = {}) {
 }
 
 export function branch(repoRoot, opts = {}) {
-  const res = git(repoRoot, ["symbolic-ref", "--quiet", "--short", "HEAD"], opts);
+  // Not --short: with a tag of the same name it prints `heads/main`, which no branch check recognizes.
+  const res = git(repoRoot, ["symbolic-ref", "--quiet", "HEAD"], opts);
   if (res.error || res.status !== 0) return null;
-  const name = String(res.stdout ?? "").trim();
+  const name = String(res.stdout ?? "").trim().replace(/^refs\/heads\//, "");
   return name || null;
 }
 

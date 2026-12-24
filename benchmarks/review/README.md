@@ -48,3 +48,14 @@ One run per case and mode, effort `high`. Every finding on a missed, invalid or 
 - Haiku missed `case-04` in both modes. Its one false alarm asked for a test with 50 meetings; with the skill it called the same gap Minor. One run does not show that the skill caused this.
 - `case-05` holds a second, unplanned defect: ties between unequal weights break on float remainders (`allocate(2, [4, 1, 1])`). It counts under "Other blocking".
 - Not measured: the skill in `test-agent` and `d3n-plan-intake`.
+
+## Candidates for harder cases
+
+Not built yet. Found on 2026-12-24 by breaking 40 safety conditions in a copy of 0.4.2 (`41ab790`) and running the tests. The full suite stayed green for each one below, so a reviewer could not rely on the tests. The defect is fixed and the tests are added since then, so build the cases from `41ab790`.
+
+| Source | Type | Why it is hard |
+|---|---|---|
+| `protectedBranchSet` (`scripts/lib/worktree.mjs`) and `publishDecision` (`scripts/lib/publish.mjs`) | Real defect | The hook read `protectedBranches` as patterns, `verify-merge --apply` compared exact names. With `release/*`, `--apply` merged into `release/1.0`. Each file looks right alone. |
+| `verify-merge --into X --apply` without the check of the checked-out branch | Defect | The protected-branch check looks at `X`, but `git merge` changes the branch that is checked out, which can be `main`. |
+| `git diff --no-renames` in `dryRunMergeGroup` replaced by `-M` | Defect | When one plan renames a file and another edits it, the old path disappears from the list, so the overlap is missed. |
+| `start` on a dirty tree (`tests/v3/cli.test.mjs`, "2. Dirty tree") | Weak test | The test ran on `main`, so without the dirty check the branch check returned the same `E_BAD_BASE`. |
