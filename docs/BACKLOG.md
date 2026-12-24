@@ -139,6 +139,8 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Status:** done. The 36 failures left after the fix above were sorted, and Windows is in the CI matrix now. Real defects, all fixed: the hook let shell writes to the bundle and the run state pass when the path had backslashes or the Git Bash form (`/c/...`), or began with `../` in a subfolder; `verify` and the worktree bootstrap could not start `npm`, `npx`, `pnpm` or `yarn` (`spawn EINVAL`); a timeout killed only the first process; a second `createRun` ended in `EPERM`. The other failures came from the tests, which use POSIX paths, scripts or long names.
   - **Still open:** `abort` during a running `verify` answers `E_ARCHIVE_FAILED`, because Windows does not move a folder with an open log; repeat it when `verify` has ended. The tests that skip on Windows, mainly `d3n-swarm update` with its fake `npm`, are not proven there.
   - **To check:** paths longer than 260 characters. Git may leave such files out of its answers, and then the scope check of `task done` does not see them. Setting `core.longpaths` may be enough.
+  - **Spellings that still pass the hook** (found in the review, open before too): `rm -rf SWARM~1/current`, and in PowerShell `.swarm\current,.swarm\archive`, `-Path:.swarm\current` and `(".swarm\current")`.
+  - **PowerShell workers:** the hook reads each command as bash too, so `Set-Content src\a.js x` also counts as a write to `srca.js`, and a worker with the lane `src/` is probably refused. Tell the hook which shell runs the command, if the harness says so.
   - No live session ran on Windows; the hook got its input from tests.
 
 ## Reviewer & Worker Commands

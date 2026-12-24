@@ -7,7 +7,7 @@ import path from "node:path";
 import { run } from "../../scripts/lib/cmd/start.mjs";
 import { inspect, withDrivePaths } from "../../scripts/lib/hook-rules.mjs";
 import { decide } from "../../scripts/lib/run-hook.mjs";
-import { runArgv } from "../../scripts/lib/proc.mjs";
+import { cmdLine, runArgv } from "../../scripts/lib/proc.mjs";
 import { REPO_ROOT, makeCmdCtx, makeTempDir, makeTestFirstRepo, runSwarmCli, toPosix } from "./helpers.mjs";
 
 const shortName = (dir) => {
@@ -73,6 +73,12 @@ describe("shell commands with Windows paths, read on any system", () => {
     ['echo x > "D:\\tools\\bundle\\scripts\\swarm.mjs"', "bundle"],
     ["echo x > /d/tools/bundle/scripts/swarm.mjs", "bundle"],
     ["cd ../.claude && echo x > d:/tools/bundle/a", "bundle"],
+    ["Set-Content 'D:\\tools\\bundle\\Đức\\a' x", "bundle"],
+    ["Set-Content D:\\tools\\bundle\\@x\\a x", "bundle"],
+    ["Remove-Item C:\\w\\repo\\.swarm\\ -Recurse -Force", "state"],
+    ["Remove-Item ..\\.swarm\\current\\", "state"],
+    ["cd ../.SWARM; rm -rf current", "state"],
+    ['git commit -m "docs: \\$(rm -rf .swarm/current) is blocked"', "history"],
     ["rm -rf ../../../../d/tools", null],
     ["rm -rf ../../x/.swarm", null],
     ["echo x > ../README.md", null],
@@ -81,6 +87,29 @@ describe("shell commands with Windows paths, read on any system", () => {
   ]) {
     test(`${command} -> ${group}`, () => assert.deepEqual(groups(command), group ? [group] : []));
   }
+
+  test("a bundle below a folder with a non-ASCII name", () => {
+    const { hits } = inspect(withDrivePaths("echo x > 'C:\\Users\\Đức\\b\\a.mjs'"), { repoRoot: "c:\\w", protectedRoots: ["C:\\Users\\Đức\\b"], cwd: "c:\\w" });
+    assert.deepEqual(hits.map((h) => h.group), ["bundle"]);
+  });
+
+  test("a repository at the root of a drive", () => {
+    assert.deepEqual(inspect("rm -rf ../.swarm", { repoRoot: "d:\\", cwd: "d:\\src" }).hits.map((h) => h.group), ["state"]);
+  });
+
+  test("elsewhere, a backslash and a drive are ordinary names", () => {
+    const state = (command, repoRoot, cwd) => assert.deepEqual(inspect(command, { repoRoot, cwd }).hits.map((h) => h.group), ["state"], command);
+    state("rm -rf ../.swarm", "/w/re\\po", "/w/re\\po/src");
+    state("cd .swarm && rm -rf x:/../current", "/w/repo", "/w/repo");
+  });
+
+  test("a command line for cmd.exe keeps every argument whole, or is refused", () => {
+    assert.equal(cmdLine(["npm.cmd", "run", "x"]), '"npm.cmd" run x');
+    assert.equal(cmdLine(["./node_modules/.bin/x.cmd", "a b"]), '".\\node_modules\\.bin\\x.cmd" "a b"');
+    assert.equal(cmdLine(["x.cmd", "C:\\my dir\\", "n"]), '"x.cmd" "C:\\my dir\\\\" n');
+    assert.equal(cmdLine(["x.cmd", 'x\\"y z']), '"x.cmd" "x\\\\""y z"');
+    for (const bad of ["a\nb", "%PATH%"]) assert.throws(() => cmdLine(["x.cmd", bad]), { code: "E_PLAN_INVALID" });
+  });
 });
 
 describe("on Windows", { skip: process.platform !== "win32" && "needs Windows" }, () => {
@@ -100,9 +129,10 @@ describe("on Windows", { skip: process.platform !== "win32" && "needs Windows" }
   test("npm runs, with its exit code and arguments", async (t) => {
     const cwd = makeTempDir(t);
     const out = path.join(cwd, "args.json");
+    const args = ["a b", "c&d", "C:\\my dir\\", "n"];
     fs.writeFileSync(path.join(cwd, "x.cjs"), "require('fs').writeFileSync('args.json', JSON.stringify(process.argv.slice(2))); process.exit(3);");
     fs.writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ scripts: { x: "node x.cjs" } }));
-    assert.deepEqual(await runArgv(["npm", "run", "x", "--", "a b", "c&d"], { cwd, timeoutMs: 60_000 }), { exit: 3, timedOut: false });
-    assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")), ["a b", "c&d"]);
+    assert.deepEqual(await runArgv(["npm", "run", "x", "--", ...args], { cwd, timeoutMs: 60_000 }), { exit: 3, timedOut: false });
+    assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")), args);
   });
 });
