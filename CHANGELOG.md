@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When a code worker reports that a test contradicts the plan, the orchestrator compares the test with the criterion, the contracts, the Test Matrix and the design. It reopens the test task only when these agree; if the plan is contradictory, silent or looks wrong, it stops and asks you.
 - `d3n-plan-intake` asks for acceptance criteria that name every output a test will check, and any test failure that exists before the plan.
 - `d3n-test-audit` also flags tests that stay green because another check refuses with the same error code, and says how to test the order of writes.
+- The task brief and the worker prompts (`code-agent`, `test-agent`, `docs-agent`) say to create the exit record with a file-writing or file-editing tool, never with a shell command, because a shell write there can be refused. A worker without such a tool puts the record in its final reply.
+
+### Fixed
+- The CLI follows `core.autocrlf` and `core.eol` from the system git config, where Git for Windows sets `core.autocrlf=true`. Before, it ignored them, so right after a checkout it could report CRLF files as changed while your git reported a clean tree, and `start` or `spec worktree verify-merge` (`worktree-dirty`) refused. Your own setting still wins. Merges and worktrees that the CLI makes now get the same line endings as with your git.
 
 ## [0.4.3] - 2026-12-24
 
