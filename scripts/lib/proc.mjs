@@ -27,7 +27,9 @@ export function cmdLine([program, ...args]) {
   const bad = args.find((a) => /[\r\n]|%[^%]+%/.test(a));
   if (bad !== undefined) fail("E_PLAN_INVALID", { argument: bad }, "On Windows, an argument of a .cmd program cannot hold a line break or %NAME%");
   const quote = (a) => `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, "$1$1")}"`;
-  return [quote(program.replaceAll("/", "\\")), ...args.map((a) => (/^[\w@./:\\-]+$/.test(a) ? a : quote(a)))].join(" ");
+  // A quoted name that cmd.exe finds on PATH makes `%~dp0` in npm.cmd the current folder, so only a path gets quotes
+  const start = /^[\w.-]+$/.test(program) ? program : quote(program.replaceAll("/", "\\"));
+  return [start, ...args.map((a) => (/^[\w@./:\\-]+$/.test(a) ? a : quote(a)))].join(" ");
 }
 
 function assertAllowedCommand(argv) {

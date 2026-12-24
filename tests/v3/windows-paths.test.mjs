@@ -104,10 +104,10 @@ describe("shell commands with Windows paths, read on any system", () => {
   });
 
   test("a command line for cmd.exe keeps every argument whole, or is refused", () => {
-    assert.equal(cmdLine(["npm.cmd", "run", "x"]), '"npm.cmd" run x');
+    assert.equal(cmdLine(["npm.cmd", "run", "x"]), 'npm.cmd run x');
     assert.equal(cmdLine(["./node_modules/.bin/x.cmd", "a b"]), '".\\node_modules\\.bin\\x.cmd" "a b"');
-    assert.equal(cmdLine(["x.cmd", "C:\\my dir\\", "n"]), '"x.cmd" "C:\\my dir\\\\" n');
-    assert.equal(cmdLine(["x.cmd", 'x\\"y z']), '"x.cmd" "x\\\\""y z"');
+    assert.equal(cmdLine(["x.cmd", "C:\\my dir\\", "n"]), 'x.cmd "C:\\my dir\\\\" n');
+    assert.equal(cmdLine(["x.cmd", 'x\\"y z']), 'x.cmd "x\\\\""y z"');
     for (const bad of ["a\nb", "%PATH%"]) assert.throws(() => cmdLine(["x.cmd", bad]), { code: "E_PLAN_INVALID" });
   });
 });
@@ -133,6 +133,9 @@ describe("on Windows", { skip: process.platform !== "win32" && "needs Windows" }
     fs.writeFileSync(path.join(cwd, "x.cjs"), "require('fs').writeFileSync('args.json', JSON.stringify(process.argv.slice(2))); process.exit(3);");
     fs.writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ scripts: { x: "node x.cjs" } }));
     assert.deepEqual(await runArgv(["npm", "run", "x", "--", ...args], { cwd, timeoutMs: 60_000 }), { exit: 3, timedOut: false });
+    fs.mkdirSync(path.join(cwd, "my bin"));
+    fs.writeFileSync(path.join(cwd, "my bin", "x.cmd"), "@exit /b 4\r\n");
+    assert.equal((await runArgv(["./my bin/x.cmd"], { cwd, timeoutMs: 60_000 })).exit, 4);
     assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")), args);
   });
 });
