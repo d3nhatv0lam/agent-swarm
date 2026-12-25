@@ -22,6 +22,10 @@ Docs: `CHANGELOG.md`, `docs/BACKLOG.md`
 | `code-agent`, all 32 runs | Every hidden test passed, no package was added. |
 | `quality-reviewer`, Opus, a rewritten helper | Without C-07 blocked 4 of 4. With the first C-07 (severity sentence) 0 of 4. With the final C-07 4 of 4. |
 | `d3n-brainstorm`, Opus, one question | Offered a library that it had looked up and tried, next to own code and entering dates by hand. |
+| Live session 1, Sonnet as orchestrator, from the request to `close` | The plan named the helper and the installed CSV library with its options, the workers used both, both reviews passed, and a `Minor` cost no extra round. All 20 tests passed, 5 of them hidden from the session. |
+| Live session 2, a real defect behind green tests, from the reviews to `close` | `spec` failed with all four lines and `Proof: read`. The orchestrator reproduced the defect, reopened the tests first and then the code with scenario and cause, and the next review passed. A `Minor` went into Known Gaps. |
+
+All of it cost about $6.
 
 So C-07 shows no gain on this case, only that it does no harm.
 
