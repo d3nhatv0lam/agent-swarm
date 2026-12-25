@@ -102,7 +102,14 @@ test("CI can be called by the release workflow and cannot pass without running t
   assert.match(ci, /^  workflow_call:$/m);
   assert.match(ci, /^  pull_request:$/m);
   assert.match(ci, /^permissions:\n  contents: read\n\n/m);
-  assert.match(ci, /^        run: npm test$/m);
+  const { test: npmTest } = JSON.parse(read("package.json")).scripts;
+  assert.ok(ci.includes(`\n        run: ${npmTest.replace("node --test ", "node --test --test-shard=${{ matrix.shard }} ")}\n`), "CI must run the same files as npm test");
+  const shards = {};
+  for (const [, os, shard] of ci.matchAll(/^ +- \{ os: (\S+), shard: (\S+) \}$/gm)) (shards[os] ??= []).push(shard);
+  assert.deepEqual(Object.keys(shards), ["ubuntu-latest", "windows-latest"]);
+  for (const [os, list] of Object.entries(shards)) {
+    assert.deepEqual(list, list.map((_, i) => `${i + 1}/${list.length}`), `${os} must run every shard once`);
+  }
   assert.doesNotMatch(ci, /continue-on-error|\bif:|: "?'?write/);
   // When called, this group becomes "Release-<ref>"; matching the release group would cancel or block the release.
   assert.match(ci, /^  group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}$/m);
