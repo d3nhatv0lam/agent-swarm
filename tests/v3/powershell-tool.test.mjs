@@ -617,7 +617,7 @@ describe("AC-9 / TC-10: command lists and read-only roles", () => {
     ["git diff $(Remove-Item x)", LANE],
     ["git diff (Remove-Item x)", LANE],
     ['git diff "$(Remove-Item x)"', LANE],
-    ["git status; Get-ChildItem src", LANE],
+    ["git status; Get-ChildItem src", "pass"],
     ['git diff ("src/a.js")', "pass"],
     // A method can write, also when all its arguments are plain values.
     ['git status ([IO.File]::WriteAllText("src/a.js","x"))', LANE],

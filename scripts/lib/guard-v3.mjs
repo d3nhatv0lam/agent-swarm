@@ -13,7 +13,7 @@ import { relativeTo, resolveRealPath } from "./glob.mjs";
 import { inspect, withDrivePaths } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { publishDecision } from "./publish.mjs";
-import { readOnlyCommandWrites } from "./readonly-rules.mjs";
+import { readingPaths, readOnlyCommandWrites } from "./readonly-rules.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
 import { primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
 import { plain, scan, scanPowerShell } from "./shell-scan.mjs";
@@ -65,7 +65,39 @@ export function inspectEntry(command, { shell, windows, ...options }) {
   };
 }
 
-function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, wrappers) {
+/** `~`, `$HOME` and `$PWD` at the start of a path, as the shell reads them. */
+const resolveFrom = (dir, to) => path.resolve(dir, to.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()).replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, "."));
+
+/** True when the hook cannot tell which file the shell will open. */
+function unresolvable(p, isPs) {
+  if (p.length > 4096 || /[$`]/.test(p.replace(/^(\$(HOME|PWD)|\$\{(HOME|PWD)\})(?=\/|$)/, "")) || /^~[^/]/.test(p)) return true;
+  if (isPs && /^([^/]{2,}:|@)|::/.test(p)) return true; // a drive such as `Env:`, or a splatted variable
+  return p.includes("{") && /[{,][/~]|(^|[{,/}])\.\.($|[{,/}])/.test(p);
+}
+
+/** Where a role may read through a reading command: the repo and the bundle, but of the reviews only its own earlier verdict. */
+function readScope(owns, repoReal, stateReal, bundleReal) {
+  const reviews = normAbs(path.join(stateReal, "current", "reviews"));
+  const earlier = (owns ?? []).map((o) => normAbs(path.join(reviews, `${path.basename(o, ".md")}.prev.md`)));
+  const inRepo = (abs) => isSameOrInside(normAbs(abs), repoReal);
+  return {
+    inRepo,
+    /** The folder that `cd` or `git -C` leads to, and whether reading may go on there. A `cd` that fails leaves the shell elsewhere. */
+    enter(to, from, isPs) {
+      const abs = resolveFrom(from, to);
+      const ok = to !== "-" && !unresolvable(to, isPs) && inRepo(abs) && Boolean(fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory());
+      return { abs, ok };
+    },
+    mayRead(p, from, isPs) {
+      if (unresolvable(p, isPs)) return false;
+      const real = normAbs(resolveFrom(from, p));
+      if (isSameOrInside(real, reviews)) return real === reviews || earlier.includes(real);
+      return isSameOrInside(real, repoReal) || isSameOrInside(real, bundleReal);
+    }
+  };
+}
+
+function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, wrappers, bundleReal) {
   if (!roleEntry || entries.length === 0) return null;
   const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;
   if (list && list.length === 0) {
@@ -84,6 +116,7 @@ function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, w
     : null;
   const declared = (roleEntry.declared ?? []).map((e) => e.split(" ")); // commands.readOnly in the repo config
   if (!allow && !roleEntry.readOnly) return null;
+  const scope = readScope(roleEntry.owns, repoReal, stateReal, bundleReal);
 
   for (let idx = 0; idx < entries.length; idx++) {
     const cmd = entries[idx].command;
@@ -91,8 +124,13 @@ function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, w
     const segs = isPowerShell ? scanPowerShell(cmd).map((s) => ({ words: s.words.map(plain), redirects: s.redirects })) : scan(cmd);
     let dir = inspected[idx]?.cwd ?? repoReal ?? "";
     let left = false; // a later `cd` back may fail or run in a subshell, so once outside counts for the whole command
-    const resolveDir = (to) => path.resolve(dir, to.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()).replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, "."));
-    for (const seg of segs) {
+    // Reading commands follow their own folder: they may read the run state, so `left` does not fit them.
+    // On Windows their paths come from the text with `C:\a` and `/c/a` written as `C:/a`.
+    const winSegs = IS_WIN && !isPowerShell ? scan(withDrivePaths(cmd, false)) : null;
+    let readDir = dir, readLeft = false;
+    for (const [n, seg] of segs.entries()) {
+      const view = !winSegs ? seg : winSegs.length === segs.length ? winSegs[n] : null;
+      const seen = view ? view.words.slice(commandStart(view.words, wrappers)) : [];
       const start = commandStart(seg.words, wrappers);
       const argv = seg.words.slice(start);
       const wrapped = start > commandStart(seg.words); // rtk alone does not count: it never starts a shell
@@ -102,22 +140,43 @@ function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, w
       const isGit = (isPowerShell ? argv[0]?.toLowerCase() : argv[0]) === "git";
       const isCd = argv[0] === "cd" && seg.words.slice(0, start).every((w) => w.includes("=")); // a wrapped cd does not move this shell
       let gitDir = dir;
-      if (isGit && argv[1] === "-C") gitDir = resolveDir(argv.splice(1, 2)[1] ?? "");
+      let seenTo = null;
+      if (isGit && argv[1] === "-C") {
+        gitDir = resolveFrom(dir, argv.splice(1, 2)[1] ?? "");
+        seenTo = seen.splice(1, 2)[1] ?? "";
+      }
       const segText = argv.join(" ");
       if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
         return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
       }
       const builtIn = !allow || allow.some((re) => re.test(segText));
-      if (!builtIn && segText && !isCd && !declared.some((d) => d.every((w, k) => argv[k] === w))) {
+      const permitted = builtIn || declared.some((d) => d.every((w, k) => argv[k] === w));
+      const viaRtk = seg.words[start - 1] === "rtk";
+      const reading = !permitted && roleEntry.readOnly && !isCd ? readingPaths(argv, isPowerShell, viaRtk) : null;
+      if (!permitted && !reading && segText && !isCd) {
         return `[Law #2] Command "${segText}" is not in commandAllowlist for role "${roleEntry.role}".`;
       }
       // A declared command may name a relative script, and the role can write its own files under the state folder.
-      if (roleEntry.readOnly && segText && !isCd && (wrapped || !builtIn) && (left || gitDirEscapes(dir, repoReal, stateReal))) {
+      if (roleEntry.readOnly && segText && !isCd && (wrapped || (!builtIn && !reading)) && (left || gitDirEscapes(dir, repoReal, stateReal))) {
         return `[Law #2] Read-only role "${roleEntry.role}" can run commands from the repo config only inside the repo and outside the run state folder (${segText}).`;
       }
+      const cdTarget = (words) => words.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~";
       if (isCd) {
-        dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
+        dir = resolveFrom(dir, cdTarget(argv));
         left ||= gitDirEscapes(dir, repoReal, stateReal);
+        const moved = scope.enter(cdTarget(seen), readDir, isPowerShell);
+        readDir = moved.abs;
+        readLeft ||= !view || !moved.ok;
+      }
+      if (reading) {
+        const found = view && readingPaths(seen, isPowerShell, viaRtk);
+        const named = found ? [...found, ...(view.inputs ?? [])] : [];
+        const folder = seenTo === null ? { abs: readDir, ok: scope.inRepo(readDir) } : scope.enter(seenTo, readDir, isPowerShell);
+        const isPs = isPowerShell || argv[0].includes("-");
+        const bad = !found || readLeft || !folder.ok ? named[0] ?? segText : named.find((p) => !scope.mayRead(p, folder.abs, isPs));
+        if (bad !== undefined) {
+          return `[Law #2] Read-only role "${roleEntry.role}" may read files only inside the repo and the installed bundle, and no verdict of another review (${bad}).`;
+        }
       }
       if (roleEntry.readOnly && isGit && (left || gitDirEscapes(gitDir, repoReal, stateReal))) {
         return `[Law #2] Read-only role "${roleEntry.role}" can run git only inside the repo and outside the run state folder (${seg.words.join(" ")}).`;
@@ -444,7 +503,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
         }
       } else {
         const roleDef = roleDefaults[role] ?? {};
-        const roleCmdErr = checkRoleCommands(cmdEntries, { role, ...roleDef, declared: declared?.readOnly?.[role] }, inspected, repoReal, normAbs(paths.swarmDir), wrappers);
+        const roleCmdErr = checkRoleCommands(cmdEntries, { role, ...roleDef, declared: declared?.readOnly?.[role] }, inspected, repoReal, normAbs(paths.swarmDir), wrappers, bundleReal);
         if (roleCmdErr !== null) {
           return deny(`[E_OUT_OF_SCOPE] ${roleCmdErr}`);
         }

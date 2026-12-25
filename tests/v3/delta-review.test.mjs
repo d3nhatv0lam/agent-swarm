@@ -332,15 +332,19 @@ test("AC-6, AC-8 / TC-10, TC-16: reviewers read only their own earlier verdict a
     ["spec-reviewer", "spec", "quality"],
     ["quality-reviewer", "quality", "spec"]
   ]) {
-    for (const command of [`cat ${dir}/${own}.prev.md`, `cat ./${dir}/${own}.prev.md`, `rtk read ${dir}/${own}.prev.md`]) {
+    for (const command of [
+      `cat ${dir}/${own}.prev.md`,
+      `cat ./${dir}/${own}.prev.md`,
+      `rtk read ${dir}/${own}.prev.md`,
+      `cat ${dir}/${own}.prev.md .swarm/current/run.json`,
+      "cat .swarm/current/run.json"
+    ]) {
       assert.equal(verdict(role, "Bash", { command }), "pass", `${role}: ${command}`);
     }
     for (const command of [
       `cat ${dir}/${other}.prev.md`,
       `cat ${dir}/${own}.files.json`,
-      `cat ${dir}/${own}.prev.md .swarm/current/run.json`,
       `cat ${dir}/${own}xprev.md`,
-      "cat .swarm/current/run.json",
       `rtk read ${dir}/${own}.files.json`
     ]) {
       assert.equal(verdict(role, "Bash", { command }), "deny", `${role}: ${command}`);

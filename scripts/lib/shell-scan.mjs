@@ -2,7 +2,7 @@ import path from "node:path";
 
 const MAX_NEST = 20, PS_MAX_NEST = 50;
 
-/** Segments {words, redirects}; text of $(…) and `…` is scanned as commands, heredoc bodies are dropped. */
+/** Segments {words, redirects, inputs?}; text of $(…) and `…` is scanned as commands, heredoc bodies are dropped. */
 export function scan(src) {
   const segs = [];
   const run = (start, close, depth) => {
@@ -14,6 +14,7 @@ export function scan(src) {
       if (word === null) return;
       if (redirect === "heredoc") heredocs.push(word);
       else if (redirect === "file") seg.redirects.push(word);
+      else if (redirect === "in") (seg.inputs ??= []).push(word);
       else if (!redirect) seg.words.push(word);
       word = redirect = null;
     };
