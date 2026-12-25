@@ -119,7 +119,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated or covered elsewhere, 10 were merged.
   - **Second distilling, 2026-12-24:** 41 lessons became 29: 5 were merged, 6 are prompt lines now, 1 was wrong.
   - **Third distilling, 2026-12-25:** 50 lessons became 34: 15 were merged, 1 was already covered by a test.
-  - **Tried as prompt lines and dropped, 2026-12-25:** four sentences for `d3n-test-audit` and `d3n-plan-intake`: fake only what is outside the repo, break the rule of each new refusal, malformed settings and two readers of one setting, and what else a loosened check protects. With the old and the new text Haiku did equally well (5 small cases and a neighbouring one, 3 runs each). The cases were easy, so this does not prove that the sentences are useless in a large task.
+  - **Tried as prompt lines and dropped, 2026-12-25:** four sentences for `d3n-test-audit` and `d3n-plan-intake`: fake only what is outside the repo (A), break the rule of each new refusal (B), malformed settings and two readers of one setting (C), and keep what else a loosened check protects (D).
+    - **First round,** cases by the author of the sentences: no difference on Haiku. On Gemini Hydrogen and Helium at effort `low`, C and D helped clearly: with the old prompt Hydrogen dropped the block for suspended users 3 of 3 times, with a reworded D never.
+    - **Final round,** 4 new cases and 2 neighbours by a blind author, blind scoring, rule fixed first, Hydrogen `high`, Helium `medium` and Haiku, 108 runs: C passed 6 of 6 on every model with and without the sentence; D passed 6 of 6 on both Gemini models either way, and went from 4 to 5 of 6 on Haiku, below the agreed gain of 2.
+    - **Not known:** A and B on Gemini, and whether the effort or the other cases made the difference go away. Look at D again if someone runs planning at a low effort.
   - **Still open:** whether distilled lessons stop a mistake from coming back is untested. Two Minor findings in `spec/DISTILL.md`: a session on another branch does not see the saved table and proposes again; and it tells the agent to commit without saying whether approving the table covers those commits.
 
 ## Review Timing
