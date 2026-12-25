@@ -397,25 +397,21 @@ test("TC-06: self-update.mjs exits 2 without mutating dest on ACTIVE swarm, dest
   assertSentinelUntouched(td, tp);
 });
 
-test("TC-07: resolveInstallDest and self-update CLI resolve --target global / local and exit 1 on unknown flags or invalid --target", (t) => {
+test("TC-07: resolveInstallDest and self-update CLI resolve --target global and --dest, and exit 1 on unknown flags or invalid --target", (t) => {
   const src = makeBundleRepo(t, { withGit: true });
   const fakeHome = realTempDir(t, "swarm-selfupd-home-");
   const customDir = path.join(fakeHome, "custom-dest");
 
-  assert.deepEqual(resolveInstallDest({ repoRoot: src, target: "global", homeDir: fakeHome }), {
+  assert.deepEqual(resolveInstallDest({ target: "global", homeDir: fakeHome }), {
     target: "global",
     dest: path.join(fakeHome, ".gemini", "config", "plugins", "agent-swarm")
   });
-  assert.deepEqual(resolveInstallDest({ repoRoot: src, target: "local", homeDir: fakeHome }), {
-    target: "local",
-    dest: path.join(path.resolve(src), ".agents", "plugins", "agent-swarm")
-  });
-  assert.deepEqual(resolveInstallDest({ repoRoot: src, target: "global", dest: customDir, homeDir: fakeHome }), {
+  assert.deepEqual(resolveInstallDest({ target: "global", dest: customDir, homeDir: fakeHome }), {
     target: "custom",
     dest: path.resolve(customDir)
   });
-  assert.throws(() => resolveInstallDest({ repoRoot: src, target: "bogus" }), /Invalid --target/);
-  assert.throws(() => resolveInstallDest({ repoRoot: src, dest: "   " }), /Invalid empty --dest/);
+  assert.throws(() => resolveInstallDest({ target: "bogus" }), /Invalid --target/);
+  assert.throws(() => resolveInstallDest({ dest: "   " }), /Invalid empty --dest/);
 
   const globalRes = captureSelfUpdateCli(["--repo", src, "--target", "global", "--json"], {
     homeDir: fakeHome,
@@ -427,12 +423,13 @@ test("TC-07: resolveInstallDest and self-update CLI resolve --target global / lo
   assert.equal(globalJson.dest, path.join(fakeHome, ".gemini", "config", "plugins", "agent-swarm"));
   assert.equal(JSON.parse(fs.readFileSync(path.join(globalJson.dest, ".installed-meta.json"), "utf8")).target, "global");
 
-  const localSub = runSubprocess(["--repo", src, "--target", "local", "--skip-tests", "--json"]);
-  assert.equal(localSub.status, 0, localSub.stderr);
-  const localJson = JSON.parse(localSub.stdout);
-  assert.equal(localJson.target, "local");
-  assert.equal(localJson.dest, path.join(src, ".agents", "plugins", "agent-swarm"));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(localJson.dest, ".installed-meta.json"), "utf8")).target, "local");
+  const inRepoDest = path.join(src, ".agents", "plugins", "agent-swarm");
+  const inRepoSub = runSubprocess(["--repo", src, "--dest", inRepoDest, "--skip-tests", "--json"]);
+  assert.equal(inRepoSub.status, 0, inRepoSub.stderr);
+  const inRepoJson = JSON.parse(inRepoSub.stdout);
+  assert.equal(inRepoJson.target, "custom");
+  assert.equal(inRepoJson.dest, inRepoDest);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(inRepoDest, ".installed-meta.json"), "utf8")).target, "custom");
 
   for (const invalidArgs of [
     ["--repo", src, "--bogus", "--skip-tests"],
@@ -452,6 +449,36 @@ test("TC-07: resolveInstallDest and self-update CLI resolve --target global / lo
     assert.equal(sub.status, 1, `subprocess ${invalidArgs.join(" ")}`);
     assert.ok(sub.stderr.length > 0, `subprocess stderr ${invalidArgs.join(" ")}`);
   }
+});
+
+test("AC-5 / TC-07 (installer runs): --target local without --dest exits 1, writes nothing and names agent-swarm --local", (t) => {
+  const src = makeBundleRepo(t);
+  const home = realTempDir(t, "swarm-selfupd-nolocal-");
+  const before = fs.readdirSync(src).sort();
+  for (const extra of [[], ["--json"], ["--dry-run"], ["--dry-run", "--json"]]) {
+    const args = ["--repo", src, "--target", "local", "--skip-tests", ...extra];
+    const sub = runSubprocess(args);
+    for (const res of [captureSelfUpdateCli(args, { homeDir: home }), sub]) {
+      assert.equal(res.status, 1, `${args.join(" ")}: ${res.stdout}${res.stderr}`);
+      assert.match(`${res.stdout}${res.stderr}`, /agent-swarm --local/);
+    }
+  }
+  assert.throws(() => resolveInstallDest({ target: "local", homeDir: home }), /agent-swarm --local/);
+  assert.deepEqual(fs.readdirSync(src).sort(), before);
+  assert.equal(fs.existsSync(path.join(src, ".agents")), false);
+  assert.deepEqual(fs.readdirSync(home), []);
+
+  // The nearest accepted call: the same target with a --dest.
+  const dest = path.join(home, "bundle");
+  assert.deepEqual(resolveInstallDest({ target: "local", dest, homeDir: home }), { target: "custom", dest });
+  const custom = captureSelfUpdateCli(["--repo", src, "--target", "local", "--dest", dest, "--skip-tests", "--json"], { homeDir: home });
+  assert.equal(custom.status, 0, custom.stderr);
+  assert.deepEqual([JSON.parse(custom.stdout).target, JSON.parse(custom.stdout).dest], ["custom", dest]);
+  assert.equal(fs.existsSync(path.join(dest, "scripts", "swarm.mjs")), true);
+
+  const usage = captureSelfUpdateCli(["--bogus"], { homeDir: home });
+  assert.match(usage.stderr, /^Usage: self-update .*--target /);
+  assert.doesNotMatch(usage.stderr, /\blocal\b/, "the usage text must not offer local");
 });
 
 test("Windows live-watched destination fallback: promoteBundle succeeds when open fs.watch handles block directory rename", (t) => {

@@ -10,6 +10,7 @@ import path from "node:path";
 
 const AGY_FILE_TOOLS = new Set(["edit_file", "write_file"]);
 const CLAUDE_FILE_KEYS = { Edit: "file_path", Write: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
+const CLAUDE_SHELLS = { Bash: "bash", PowerShell: "powershell" };
 const CODEX_SHELL_TOOLS = new Set(["Bash", "shell", "local_shell", "exec_command", "container.exec"]);
 const PATCH_PATH = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
 const SUBAGENT_TRANSCRIPT_RE = /(?:^|[\\/])subagents[\\/](agent-[A-Za-z0-9_-]+)\.jsonl$/i;
@@ -250,7 +251,8 @@ function fromClaude(p, env) {
       fileChanges.push({ path: abs, full: false, content: ok ? input.new_source : null, hunks: [] });
     }
   }
-  const commands = name === "Bash" && str(input.command) ? [input.command] : [];
+  const shell = CLAUDE_SHELLS[name];
+  const commands = shell && str(input.command) ? [input.command] : [];
   const rootSessionId = str(p?.session_id);
   const agentId = str(p?.agent_id) ?? str(p?.subagent_id) ?? matchSubagentTranscript(p?.transcript_path);
   const agentType = normalizeRoleName(p?.agent_type ?? p?.subagent_type);
@@ -266,7 +268,7 @@ function fromClaude(p, env) {
     isSubagent,
     toolName: name,
     commands,
-    commandEntries: commands.map((command) => ({ command, cwd })),
+    commandEntries: commands.map((command) => ({ command, cwd, shell })),
     editPaths,
     fileChanges,
     cwd,

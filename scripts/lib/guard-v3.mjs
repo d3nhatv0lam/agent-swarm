@@ -16,7 +16,7 @@ import { publishDecision } from "./publish.mjs";
 import { readOnlyCommandWrites } from "./readonly-rules.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
 import { primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
-import { scan } from "./shell-scan.mjs";
+import { plain, scan, scanPowerShell } from "./shell-scan.mjs";
 import { commandStart } from "./wrappers.mjs";
 
 export const PASS = Object.freeze({ verdict: "pass" });
@@ -50,8 +50,23 @@ function gitDirEscapes(dir, repoReal, stateReal) {
   return !isSameOrInside(real, repoReal) || isSameOrInside(real, stateReal);
 }
 
-function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, wrappers) {
-  if (!roleEntry || commands.length === 0) return null;
+/** The hits and writes of one command, in the readings that its shell needs (contract C-02). */
+export function inspectEntry(command, { shell, windows, ...options }) {
+  const res = inspect(command, { ...options, shell });
+  if (!windows || shell === "powershell" || typeof command !== "string") return res;
+  // Paths have more spellings here, and without a shell PowerShell may run this, so what either reading writes to counts.
+  const other = inspect(withDrivePaths(command, shell !== "bash"), { ...options, shell });
+  if (other.tooLarge) return { ...res, tooLarge: true };
+  return {
+    hits: [...res.hits, ...other.hits.filter((h) => ["bundle", "hookConfig", "state"].includes(h.group))],
+    writes: [...res.writes, ...other.writes],
+    writeEntries: [...res.writeEntries, ...other.writeEntries],
+    tooLarge: res.tooLarge
+  };
+}
+
+function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, wrappers) {
+  if (!roleEntry || entries.length === 0) return null;
   const list = Array.isArray(roleEntry.commandAllowlist) ? roleEntry.commandAllowlist : null;
   if (list && list.length === 0) {
     return `[Law #2] Role "${roleEntry.role}" is not permitted to run shell commands.`;
@@ -70,9 +85,10 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, 
   const declared = (roleEntry.declared ?? []).map((e) => e.split(" ")); // commands.readOnly in the repo config
   if (!allow && !roleEntry.readOnly) return null;
 
-  for (let idx = 0; idx < commands.length; idx++) {
-    const cmd = commands[idx];
-    const segs = scan(cmd);
+  for (let idx = 0; idx < entries.length; idx++) {
+    const cmd = entries[idx].command;
+    const isPowerShell = entries[idx].shell === "powershell";
+    const segs = isPowerShell ? scanPowerShell(cmd).map((s) => ({ words: s.words.map(plain), redirects: s.redirects })) : scan(cmd);
     let dir = inspected[idx]?.cwd ?? repoReal ?? "";
     let left = false; // a later `cd` back may fail or run in a subshell, so once outside counts for the whole command
     const resolveDir = (to) => path.resolve(dir, to.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()).replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, "."));
@@ -83,9 +99,10 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, 
       if (wrapped && allow && (argv.length === 0 || argv.some((w) => /[;&|<>$`\n]/.test(w)) || /\s/.test(argv[0]))) {
         return `[Law #2] Role "${roleEntry.role}" may use a wrapper only with one plain command (${seg.words.join(" ")}).`;
       }
+      const isGit = (isPowerShell ? argv[0]?.toLowerCase() : argv[0]) === "git";
       const isCd = argv[0] === "cd" && seg.words.slice(0, start).every((w) => w.includes("=")); // a wrapped cd does not move this shell
       let gitDir = dir;
-      if (argv[0] === "git" && argv[1] === "-C") gitDir = resolveDir(argv.splice(1, 2)[1] ?? "");
+      if (isGit && argv[1] === "-C") gitDir = resolveDir(argv.splice(1, 2)[1] ?? "");
       const segText = argv.join(" ");
       if (seg.words.some((w) => w.includes("$()")) || seg.redirects.some((r) => r.includes("$()"))) {
         return `[Law #2] Command substitution is blocked for restricted role "${roleEntry.role}" (${segText || cmd}).`;
@@ -102,7 +119,7 @@ function checkRoleCommands(commands, roleEntry, inspected, repoReal, stateReal, 
         dir = resolveDir(argv.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? "~");
         left ||= gitDirEscapes(dir, repoReal, stateReal);
       }
-      if (roleEntry.readOnly && argv[0] === "git" && (left || gitDirEscapes(gitDir, repoReal, stateReal))) {
+      if (roleEntry.readOnly && isGit && (left || gitDirEscapes(gitDir, repoReal, stateReal))) {
         return `[Law #2] Read-only role "${roleEntry.role}" can run git only inside the repo and outside the run state folder (${seg.words.join(" ")}).`;
       }
       if (roleEntry.readOnly && (readOnlyCommandWrites(seg.words, wrappers) || (wrapped && readOnlyCommandWrites(segText.split(/\s+/))))) {
@@ -217,16 +234,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const wrappers = declared?.wrappers ?? [];
   const inspected = cmdEntries.map((entry) => {
     const entryCwd = entry.cwd ? normAbs(entry.cwd) : repoReal;
-    const read = (command) => inspect(command, { repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers, longName });
-    const { hits, writes, writeEntries } = read(entry.command);
-    if (IS_WIN && typeof entry.command === "string") {
-      // The hook does not know which shell runs this, so what either reading writes to counts.
-      const other = read(withDrivePaths(entry.command));
-      hits.push(...other.hits.filter((h) => ["bundle", "hookConfig", "state"].includes(h.group)));
-      writes.push(...other.writes);
-      writeEntries.push(...other.writeEntries);
-    }
-    return { cwd: entryCwd, hits, writes, writeEntries };
+    return { cwd: entryCwd, ...inspectEntry(entry.command, { shell: entry.shell, windows: IS_WIN, repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers, longName }) };
   });
   const findHit = (...groups) => {
     for (const item of inspected) {
@@ -307,6 +315,10 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     return deny(`[E_STATE_WRITE] Writing to run state is forbidden (use \`d3n-swarm\` commands to change run state): ${said(h)}`);
   }
 
+  if (inspected.some((item) => item.tooLarge)) {
+    return deny("[E_STATE_WRITE] This command is too large to check: too many or too long paths, or too deeply nested. Split it into smaller commands.");
+  }
+
   // 4. Publish, deploy, and self opt-in checks (per command cwd).
   const running = Boolean(paths && fs.existsSync(paths.currentDir));
   const branches = new Map();
@@ -329,8 +341,6 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
 
   // 5. Active-run checks run only while currentDir exists.
   if (running) {
-    const commands = cmdEntries.map((e) => e.command);
-
     if ((h = findHit("history", "lose"))) {
       return deny(`[E_HEAD_MOVED] Git history or worktree mutation is blocked during a run (commit or reset after the run is closed): ${said(h)}`);
     }
@@ -376,7 +386,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     }
 
     // Role resolution, file-tool write permissions, and role command allowlists.
-    if (editPaths.length === 0 && commands.length === 0) {
+    if (editPaths.length === 0 && cmdEntries.length === 0) {
       return allowed();
     }
     if (!run) {
@@ -427,14 +437,14 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
       }
     }
 
-    if (run.status === "ACTIVE" && commands.length > 0) {
+    if (run.status === "ACTIVE" && cmdEntries.length > 0) {
       if (!role) {
         if (inspected.some((item) => item.writes.length > 0)) {
           return deny("[E_ROLE_UNKNOWN] Unmapped session cannot run shell write commands during an active run.");
         }
       } else {
         const roleDef = roleDefaults[role] ?? {};
-        const roleCmdErr = checkRoleCommands(commands, { role, ...roleDef, declared: declared?.readOnly?.[role] }, inspected, repoReal, normAbs(paths.swarmDir), wrappers);
+        const roleCmdErr = checkRoleCommands(cmdEntries, { role, ...roleDef, declared: declared?.readOnly?.[role] }, inspected, repoReal, normAbs(paths.swarmDir), wrappers);
         if (roleCmdErr !== null) {
           return deny(`[E_OUT_OF_SCOPE] ${roleCmdErr}`);
         }

@@ -81,6 +81,30 @@ test("codex: argv command and apply_patch paths (UNVERIFIED shape)", () => {
   assert.deepEqual(ap.commands, []);
 });
 
+test("AC-2 / TC-02: a Claude command names its shell, a command of Antigravity or Codex does not", () => {
+  const cwd = path.resolve("/proj");
+  const claude = (tool_name, tool_input) => normalize("claude", { session_id: "s1", hook_event_name: "PreToolUse", cwd, tool_name, tool_input }, {});
+  for (const [tool, shell] of [["Bash", "bash"], ["PowerShell", "powershell"]]) {
+    const ctx = claude(tool, { command: "git status" });
+    assert.deepEqual(ctx.commands, ["git status"], tool);
+    assert.deepEqual(ctx.commandEntries, [{ command: "git status", cwd, shell }], tool);
+    for (const input of [{ command: "" }, {}, undefined, { command: 42 }, { command: null }, { command: ["git", "status"] }]) {
+      const none = claude(tool, input);
+      assert.deepEqual([none.commands, none.commandEntries], [[], []], `${tool} ${JSON.stringify(input)}`);
+    }
+  }
+  assert.deepEqual(claude("Read", { command: "git status" }).commands, []);
+
+  const agyChecks = { cwd, toolCall: { name: "mcp_agy-fast_fast_run_checks", args: { commands: [{ command: "npm test" }] } } };
+  const agyEdits = { cwd, toolCall: { name: "mcp_agy-fast_fast_apply_edits", args: { verify: "npm test" } } };
+  const codex = { session_id: "s1", cwd, tool_name: "Bash", tool_input: { command: "git status" } };
+  for (const [harness, payload] of [["agy", agy("run_command")], ["agy", agyChecks], ["agy", agyEdits], ["codex", codex], ["codex", { ...codex, tool_name: "shell", tool_input: { command: ["git", "status"] } }]]) {
+    const { commandEntries } = normalize(harness, payload);
+    assert.equal(commandEntries.length, 1, harness);
+    assert.equal("shell" in commandEntries[0], false, harness);
+  }
+});
+
 test("patchPaths handles move and non-strings", () => {
   assert.deepEqual(patchPaths("*** Delete File: x\n*** Move to: y"), ["x", "y"]);
   assert.deepEqual(patchPaths(undefined), []);

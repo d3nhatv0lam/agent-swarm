@@ -1,0 +1,10 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-24-powershell-and-installer",
+  "title": "Judge the PowerShell tool, and keep the installer away from active runs",
+  "plans": [
+    { "id": "01-powershell-tool", "group": "a" },
+    { "id": "02-installer-runs", "group": "a" },
+    { "id": "03-docs", "deps": ["01-powershell-tool", "02-installer-runs"] }
+  ]
+}

@@ -143,12 +143,27 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **To check:** paths longer than 260 characters. Git may leave such files out of its answers, and then the scope check of `task done` does not see them. Setting `core.longpaths` may be enough.
   - **Not fixed, unlikely:** `GIT_CONFIG_NOSYSTEM=0x10` or `1k` is true for git and false for the CLI, so the CLI can still take the line endings from the system config.
   - **Spellings that passed the hook:** done. `rm -rf SWARM~1/current`, and in PowerShell `.swarm\current,.swarm\archive`, `-Path:.swarm\current`, `(".swarm\current")`, `".swarm\current\"` and `-Destination` before `-Path` are refused now.
-    - **Still pass:** aliases such as `ri`, a pipe into `Remove-Item`, a nested command such as `(Join-Path . '.swarm\current')`, double parentheses, `[IO.File]::Delete(...)`, `cmd //c "..."` from Git Bash, a quoted path with a space that ends in `\"`, and `.swarm.\current` (Windows drops the last dot).
-    - **Side effect:** the hook does not know the shell, so in Git Bash `rm src/a,b.txt` also counts as a write to `b.txt`, and a worker with the lane `src/` is refused. With quotes it passes.
-  - **PowerShell workers:** the hook reads each command as bash too, so `Set-Content src\a.js x` also counts as a write to `srca.js`, and a worker with the lane `src/` is probably refused. Tell the hook which shell runs the command, if the harness says so.
+    - **Still pass:** a pipe into `Remove-Item`, a nested command such as `(Join-Path . '.swarm\current')`, `[IO.File]::Delete(...)`, `cmd //c "..."` from Git Bash, and `.swarm.\current` (Windows drops the last dot). Without the `PowerShell` tool (`Bash`, Antigravity, Codex CLI) also aliases such as `ri`, double parentheses (`Remove-Item ((".swarm\current"))`), and a quoted path with a space that ends in `\"` (`Set-Location "C:\my dir\"; Remove-Item .swarm\current`).
+    - **Side effect:** done for Claude Code (next item). On Antigravity and Codex CLI the hook does not know the shell, so in Git Bash `rm src/a,b.txt` also counts as a write to `b.txt`, and a worker with the lane `src/` is refused. With quotes it passes. There on Windows `Set-Content src\a.js x` also counts as a write to `srca.js`, so that worker is refused too.
+  - **PowerShell workers:** done for Claude Code in [`2026-12-24-powershell-and-installer`](specs/2026-12-24-powershell-and-installer/contracts.md): the hook checks the `PowerShell` tool and knows the shell. Antigravity and Codex CLI do not name it, and which shell they use on Windows is not checked.
   - No live session ran on Windows; the hook got its input from tests.
+- **Left open after the PowerShell tool** *(2026-12-24, plan `01-powershell-tool`)*
+  - **Not seen live:** no real PowerShell ran. The `tool_name` value `PowerShell` comes from the documented matcher. Not checked: that Claude Code ignores `PowerShell` in an agent's tools where the tool is off, and how it starts the hook on Windows without Git Bash.
+  - **Deep folders:** a worker command with hundreds of writes thousands of levels deep outlasts the 10 s hook timeout (`resolveRealPath` in `glob.mjs` walks level by level), and a timed-out command is not blocked. The task-folder check does the same walk before the publish rules. Only a deliberate command does this, but the act in front of it is then not blocked. 0.5.1 is as slow in the lane check.
+  - **Many files on Windows:** the lane check looks up each file on disk. In the Windows CI job, checking two worker commands with 9,000 files each did not finish in 10 s (under 1 s on Linux). A hook that times out does not block, so such a command would run without the lane check. The test uses 1,000 files on Windows. Hard to reach in real use.
+  - **Hidden commands, not blocked:** text after `$(Get-Location)\C#;` or `$a.b# don't` (a comment with no space before it). Also not judged: a literal piped into `iex`, `powershell "text"` without `-Command`, `\\?\` and `FileSystem::` paths, `` `u{…} ``, `Set-Alias`, `-EncodedCommand`, `Start-Process`, `iex $x`, and paths computed by `-f`, `-replace` or another operator.
+  - **False refusals in a lane:** `Get-Item a | Rename-Item -NewName b`, and splatting (`Set-Content @x`).
+  - **Size limit:** up to about 1,024 characters that a `cd` adds to each path are not counted, so a command can be somewhat larger than the limit says.
+  - **Tests:** three branches of the `+` rule have no test (`(@('a') + 'x')`, `('a', 'b' + 'c')`, a sum continued on the next line). The 2 s child timeout and the `pipes after --%` budget may fail on a loaded machine without `CI`.
+  - **Readability:** `isUpdate` is in the scanner only because `hook-rules.mjs` may have 300 lines; the comment of `workLimit` says "before the path is built", but `join` builds it first.
 
 ## Reviewer & Worker Commands
+
+- **Let reviewers run plain reading commands** *(2026-12-25, counted in local Claude Code transcripts of 2026-12-23 and 24)*
+  - **Problem:** 112 of 147 hook refusals in real work (76%) were a reviewer running a command that only reads: `cat` 52, `git grep` 38, then `ls`, `grep`, `tail`. Nearly all of the data comes from this repository, and only from Claude Code.
+  - The command lists in `agents/*.md` are shared by all harnesses. Claude Code reviewers can use `Read` and `Grep` instead. Codex CLI probably reads files mainly through the shell, so its reviewers may not be able to read the code at all (not tried).
+  - **Idea:** allow `cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail` and `wc`, and the matching cmdlets such as `Get-Content` and `Select-String`, only inside the repo. Keep refusing redirects and options that run a program (`rg --pre`, `git grep -O`). Leave out `sed` and `find`, which can write or delete.
+  - **Try first without code:** list them under `commands.readOnly` in `.swarm/config.json`, do a few runs and count the refusals again.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
@@ -168,15 +183,23 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - Not run on Windows, where it starts `npm.cmd` and `npx.cmd` through a shell and replaces the bundle it runs from.
   - Copies installed globally with pnpm, yarn or bun are not updated; the command only warns. An install made with `--dest` is not found.
   - The hook does not see an installer behind `npx -c`, `yarn`, `bun`, `xargs`, `$(…)`, a variable or a `node` option with a value. Most of these gaps also exist for `agent-swarm`. The command's own check for a run still applies.
-  - Rare cases: with `git init --separate-git-dir`, a linked worktree does not see a run in the main checkout. A repository with a damaged `.git` counts as no repository. When both global bundles list the same harness, its hooks end up on the second one.
+  - Rare cases: with `git init --separate-git-dir`, a linked worktree does not see a run in the main checkout. A repository whose damage git reports as "not a git repository" counts as no repository (older git also says this for a `.git` file with a missing target). When both global bundles list the same harness, its hooks end up on the second one.
   - `npm` has no time limit there, so a hanging registry hangs the command.
 
 - **Leftovers from the PR #18 review** *(2026-12-22, low severity)*
-  - `self-update --target local` still writes to `<repo>/.agents/plugins/agent-swarm`, which `start` refuses.
-  - `--dest` inside the same git repo but outside `--project` installs, then `start` refuses it.
-  - `agent-swarm --update` does not notice an active run. `d3n-swarm update` does, also in a linked worktree.
+  - `self-update --target local` writing into the repository: done (removed) in [`2026-12-24-powershell-and-installer`](specs/2026-12-24-powershell-and-installer/contracts.md), plan `02-installer-runs`.
+  - `--dest` inside the same git repo but outside `--project`: done, same plan.
+  - `agent-swarm` and active runs: done, same plan. It was not true that `agent-swarm --update` never noticed a run: it missed it with `--global` and in a linked worktree. Every install and update now checks all worktrees. Runs in other projects that use the same global bundle are still not seen.
   - Consider writing Claude hooks to `.claude/settings.local.json`, so a team never commits a path from one machine.
   - `cd ~ && rm -rf .agent-swarm/...` is not recognized as a bundle write.
+
+- **Left open after the installer checks** *(2026-12-24, plan `02-installer-runs`)*
+  - From a linked worktree of a submodule, git lists `.git/modules/<name>` instead of the checkout, so a run there is missed and `--dest` into it is accepted. `d3n-swarm update` has the same gap (`findTrees`).
+  - A repository trusted only through `safe.directory` in the system git config is refused, because `lib/git.mjs` sets `GIT_CONFIG_NOSYSTEM`. Way around: set it in the global config.
+  - A `git` that starts but only prints an error blocks installs outside a repository too. The macOS stub without the command line tools may do this (not checked).
+  - A project folder without access gives "spawnSync git EACCES" without the path.
+  - The test for a missing root accepts exit 0 or 2, so it does not prove that git is skipped there.
+  - Not run on Windows or macOS; the missing-drive case is simulated on Linux.
 
 ## Demo & Docs
 

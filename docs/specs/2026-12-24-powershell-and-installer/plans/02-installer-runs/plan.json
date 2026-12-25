@@ -1,0 +1,35 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "02-installer-runs",
+  "title": "Keep the installer away from active runs and out of the repository",
+  "acs": [
+    { "id": "AC-1", "ears": "WHEN .swarm/current exists in any worktree of the repository that contains the project folder, THE installer SHALL refuse every install and update, local or global, with or without --dry-run and also from a subfolder, exit with 2, name that worktree, and write nothing." },
+    { "id": "AC-2", "ears": "IF git is there but cannot list the worktrees for another reason than that the folder is in no repository, THEN THE installer SHALL refuse with exit code 2, give the message of git, and write nothing." },
+    { "id": "AC-3", "ears": "WHERE the project folder is in no git repository, or git is not installed, THE installer SHALL work as before, and SHALL still refuse a run in the project folder itself." },
+    { "id": "AC-4", "ears": "WHEN --dest resolves to a worktree root of the repository that contains the project folder, or to a folder inside it, THE installer SHALL refuse local and global installs with exit code 2 and write nothing; a --dest equal to a default global bundle folder SHALL be accepted, also when the home folder is a git repository." },
+    { "id": "AC-5", "ears": "WHEN self-update runs with --target local and no --dest, THE SYSTEM SHALL exit with 1, write nothing, and name agent-swarm --local as the way to a local install; --target global and --dest SHALL work as before." },
+    { "id": "AC-6", "ears": "WHEN d3n-swarm update runs, THE SYSTEM SHALL give the same results, codes and messages as before findTrees moved." }
+  ],
+  "contracts": ["contracts.md"],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": ["tests/v3/installer-runs.test.mjs", "tests/install.test.mjs", "tests/self-update.test.mjs", "tests/v3/update.test.mjs"],
+      "weight": "heavy",
+      "weightReason": "Needs real repositories with worktrees and a separate home folder.",
+      "deps": [],
+      "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6"]
+    },
+    {
+      "id": "installer",
+      "role": "code-agent",
+      "globs": ["scripts/install.mjs", "scripts/self-update.mjs", "scripts/lib/cmd/update.mjs", "scripts/lib/worktree.mjs"],
+      "weight": "normal",
+      "weightReason": "Reuses the check of d3n-swarm update.",
+      "deps": ["tests"],
+      "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6"]
+    }
+  ],
+  "reviews": ["spec", "quality"]
+}

@@ -2,41 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { detectExistingInstall, detectGlobalInstalls } from "../../install.mjs";
 import { runNpm } from "../proc.mjs";
-import { resolveRun, runDirOf } from "../run.mjs";
+import { runDirOf } from "../run.mjs";
 import { PACKAGE_NAME, compareSemver } from "../update-check.mjs";
-import { listWorktrees } from "../worktree.mjs";
+import { findTrees, realOrNull } from "../worktree.mjs";
 import { SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
-
-/** Native, because only that turns a short Windows name (RUNNER~1) or another case into the one name that git gives too. */
-function realOrNull(p) {
-  try {
-    return fs.realpathSync.native(p);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The worktree around `cwd`, the primary one, and every worktree folder that exists. All empty outside a repository.
- * git's list names the git folder, not the checkout, for a submodule or `--separate-git-dir`, so `root` is asked for separately.
- */
-function findTrees(cwd, env) {
-  let listed;
-  try {
-    listed = listWorktrees(cwd, { env: { ...env, LC_ALL: "C" } }).map((w) => (w.bare ? null : realOrNull(w.path)));
-  } catch (err) {
-    if (/not a git repository/i.test(err?.message)) return { root: null, primary: null, trees: [] };
-    // Any other git problem may hide a run
-    fail("E_UPDATE_FAILED", {}, `Cannot check for active runs: ${err.message}`);
-  }
-  let root = null;
-  try {
-    root = realOrNull(resolveRun(cwd).repoRoot);
-  } catch (err) {
-    if (err?.code !== "E_NO_REPO") throw err; // the folder of a bare repository has no worktree of its own
-  }
-  return { root, primary: listed[0], trees: [...new Set([root, ...listed])].filter(Boolean) };
-}
 
 /** `cwd` and its parents up to the root of its worktree. */
 function foldersUpTo(root, cwd) {

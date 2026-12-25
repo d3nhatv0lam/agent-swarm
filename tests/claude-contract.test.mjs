@@ -74,6 +74,7 @@ test("normalize() maps live payloads to root vs subagent sessions and repo-relat
 
   const bash = normalize("claude", reroot(tool("PreToolUse", "Bash")[0].payload), env);
   assert.deepEqual(bash.commands, ["git status --short"]);
+  assert.deepEqual(bash.commandEntries.map((e) => [e.command, e.shell]), [["git status --short", "bash"]]);
 
   const sub = normalize("claude", reroot(subRecords[0].payload), env);
   assert.equal(sub.isSubagent, true);
