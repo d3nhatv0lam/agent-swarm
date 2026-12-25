@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - A fix for a wrong behavior that no test fails on goes back to review only with a test that fails without it: the orchestrator reopens the task that owns the tests (or adds one) before the code task, and collects all findings of a review round into one reopen per task.
 - `d3n-ui-audit` has 10 checks. New: focus hidden by a fixed or sticky bar, forms and dialogs at 360x330, and a visible state while saving or blocked. Extended: repeated clicks, taps or Enter presses, error messages inside the viewport, and text at 200%. `code-agent` now reads these checks before it changes a screen.
+- `Critical` and `Important` review findings now give a scenario, proof, cause and risk. A wrong behavior that is unlikely and cheap is `Minor` (for untrusted input, the reviewer judges what an attacker can do), but an unmet criterion or contract and a weak test are not lowered. A `Minor` alone does not reopen a task, and `test-agent` stops at the Test Matrix and the cases of its rule 5. Verdicts in the old form stay valid.
 
 ## [0.7.0] - 2026-12-25
 
