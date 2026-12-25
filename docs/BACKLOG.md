@@ -216,7 +216,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Limits:** a worker can change a skill that another worker reads, if its globs allow it. A skill in an ignored folder is not checked for changes, nor is a link in the middle of a chain of links; such a skill is still named in `workers`. On Windows, a skill behind a junction that is swapped for one of the same size in the same second is not seen as changed.
 
 - **Let a worker add dependencies that the plan gives it** *(2026-12-25, seen in a live Claude Code run on a new web app; not built)*
-  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plans 02 and 03, for the packages that the plan lists; not released. A real `npm install` in a throwaway repo passed the new hook. Not tried in a live agent session, on Windows, or with pnpm, yarn and bun.
+  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plans 02 and 03, for the packages that the plan lists; not released. Tried for real in throwaway repos: npm, pnpm, yarn and bun, and a live Claude session in which a worker installed its package. Not tried in Codex CLI, Antigravity or on Windows.
   - **Problem:** during a run the hook refuses every dependency change, whatever the task owns (`DEPS` in `scripts/lib/hook-rules.mjs`, the check in `scripts/lib/guard-v3.mjs`). A plan for a new project gave `package.json` and `package-lock.json` to its first task and listed the packages in the contract. The run stopped there until the human ran `npm install`. Neither `plan check` nor the plan audit had seen it coming. Every new project meets this.
   - **Idea:** allow the change when the running task owns both the manifest and the lockfile. The human approved that plan, so do not ask again. Start with npm, pnpm, yarn and bun; the other tools stay refused.
   - **Still refused:** tasks without both files, reviewers, global installs (`-g`), and packages from a URL, git or a local path.
@@ -226,14 +226,14 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Until it is released:** install the packages before `start`, and commit them.
 
 - **A fix goes back to review without a test** *(2026-12-25, seen in a live Claude Code run on a new web app; do first)*
-  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plan 01; not released, not tried live.
+  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plan 01; not released; in a live Claude session the orchestrator had the failing test written before the fix, and the worker read the UI checks before it wrote the page.
   - **Problem:** the orchestrator had four review findings fixed, noted that the fixes had no test of their own, and started the reviews anyway. `quality` failed for the missing tests, the reopen cap was reached, and the human had to run `plan amend`. One whole round was avoidable.
   - **Cause:** the `On FAIL` step says to break the fix once and see a test fail, but not what to do when no test does.
   - **Idea:** in `agents/orchestrator.md` and `skills/agent-swarm/SKILL.md`: when a finding is a wrong behavior, reopen the task that owns the tests together with the code task, and start the reviews only when a test fails without the fix. The file `orchestrator.md` is at its limit of 90 lines, so this goes into the existing bullet.
   - **To check:** the reopen cap counts per task, so the test task is used up as fast as the code task.
 
 - **UI reviews find the defects one round at a time** *(2026-12-25, same run)*
-  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plan 01; not released, not tried live.
+  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plan 01; not released; in a live Claude session the orchestrator had the failing test written before the fix, and the worker read the UI checks before it wrote the page.
   - **Seen:** four rounds of reviews. The `ui` reviews failed for a double press that acted on the next item, then for focus hidden behind a sticky bar, then for an error message outside the viewport on a long list. The last one was probably there from the start. All were real.
   - **Idea:** add to `d3n-ui-audit`, and have `code-agent` read the same list when its task touches screens, so that the defects do not arise:
     1. After a failed action the message is inside the viewport, next to the control that was pressed; try the last item of a long list on 360x640.
@@ -255,6 +255,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The pattern `INSTALL_TEXT` gets slow on joined redirects such as `>11>11>11…`: 0.5 s for 24, and about twice as long for each further one (measured). A limit on their number cures it.
   - `package.json` is read without a size limit, and a `Cwd` argument of Antigravity's `run_command` is ignored (read, not tried).
   - The refusal of an unquoted range such as `a@>=1` does not say that it needs quotes.
+
+- **Reviewers keep reaching for other verdicts** *(2026-12-25, seen in two live sessions)*
+  - In 5 of 6 reviews the reviewer put a verdict file or `spec.files.json` into a long `cat`, and the hook refused the whole command. Each time it cost one retry. One sentence in the reviewer prompts could avoid it.
+  - With the `Read` tool the same file is not refused, because the Claude hook does not see `Read`: one `spec-reviewer` read `quality.md` that way. Decide whether the ban is worth a rule there.
 
 - **Review findings with a scenario, proof, cause and likelihood** *(2026-12-25, asked by the user)*
   - **Problem:** a finding needs only `file:line` and one fact. Reviewers cannot run tests, so many findings are read from the code, and nothing says so. The cause is only looked for by the worker who fixes it, and nobody rates how likely a problem is, so rare ones cost as many rounds as common ones.

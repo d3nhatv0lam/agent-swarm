@@ -26,7 +26,7 @@ Base: 2998e5971cfe5a154e7cbb806076d57c571da923
 ## Known Gaps & Deferred
 
 - Codex CLI may send a command as an array (`["bash","-lc",…]`). Then a planned install is refused with condition 6. Which form it sends is not known; check it in a live run.
-- Not tried on Windows, in a real PowerShell, or with pnpm, yarn and bun.
+- Not tried on Windows or in a real PowerShell. After the close, npm, pnpm, yarn and bun and two live Claude sessions were tried in throwaway repos and worked.
 - For the backlog, all unlikely for a normal agent: a slow pattern on dozens of joined redirects, no size limit when reading `package.json`, a `Cwd` argument of Antigravity, `npm install <name> --frozen-lockfile`.
 - The refusal of an unquoted range such as `a@>=1` does not mention quotes.
 
