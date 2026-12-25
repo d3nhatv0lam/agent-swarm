@@ -118,6 +118,8 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Status:** the reminder (`close`, from 40 lessons) and the procedure ([`spec/DISTILL.md`](../spec/DISTILL.md)) are done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `04-lessons-distill`.
   - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated or covered elsewhere, 10 were merged.
   - **Second distilling, 2026-12-24:** 41 lessons became 29: 5 were merged, 6 are prompt lines now, 1 was wrong.
+  - **Third distilling, 2026-12-25:** 50 lessons became 34: 15 were merged, 1 was already covered by a test.
+  - **Tried as prompt lines and dropped, 2026-12-25:** four sentences for `d3n-test-audit` and `d3n-plan-intake`: fake only what is outside the repo, break the rule of each new refusal, malformed settings and two readers of one setting, and what else a loosened check protects. With the old and the new text Haiku did equally well (5 small cases and a neighbouring one, 3 runs each). The cases were easy, so this does not prove that the sentences are useless in a large task.
   - **Still open:** whether distilled lessons stop a mistake from coming back is untested. Two Minor findings in `spec/DISTILL.md`: a session on another branch does not see the saved table and proposes again; and it tells the agent to commit without saying whether approving the table covers those commits.
 
 ## Review Timing
