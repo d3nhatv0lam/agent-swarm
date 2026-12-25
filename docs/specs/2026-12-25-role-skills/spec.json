@@ -1,6 +1,0 @@
-{
-  "schema": "d3n-swarm/spec@1",
-  "id": "2026-12-25-role-skills",
-  "title": "Skills per role",
-  "plans": [{ "id": "01-role-skills", "deps": [] }]
-}

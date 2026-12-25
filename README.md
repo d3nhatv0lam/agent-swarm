@@ -3,7 +3,7 @@
 Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories. Only Antigravity and Claude Code have been tried in real sessions; Codex CLI and generic are [experimental](#supported-harnesses).
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -75,7 +75,7 @@ npx @d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/
 npx @d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
 ```
 
-To pin a version, use `npx @d3nhatv0lam/agent-swarm@0.6.0`. `npm install -g @d3nhatv0lam/agent-swarm` followed by `agent-swarm` also works, but it needs npm's global `bin` folder on `PATH` and can leave you with two copies of `d3n-swarm`.
+To pin a version, use `npx @d3nhatv0lam/agent-swarm@0.7.0`. `npm install -g @d3nhatv0lam/agent-swarm` followed by `agent-swarm` also works, but it needs npm's global `bin` folder on `PATH` and can leave you with two copies of `d3n-swarm`.
 
 > **Installing directly from GitHub (pre-publish / bleeding edge):** Pass `--allow-git=all` on newer npm versions (`npm install -g --allow-git=all github:d3nhatv0lam/agent-swarm` or `npx --allow-git=all github:d3nhatv0lam/agent-swarm`), or clone locally and run `npm install && npm install -g .`.
 
@@ -341,9 +341,9 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 
 ### Skills per role (`skills`)
 
-`skills` lists relative folder paths in the repository for each worker or reviewer role. `task brief` includes them for workers, and `review start` returns them for reviewers.
+`skills` lists relative folder paths in the repository for each worker or reviewer role. `task brief` includes them for workers, and `review start` hands them to reviewers in a file under `.swarm/current/`.
 
-A skill that cannot be found does not stop the run: `start` warns, and the brief or `review start` lists it as missing. A reviewer also does not get a skill whose files changed during the run. Next to the list, agents are told that their role, the brief and the plan win over a skill.
+A skill that cannot be found does not stop the run: `start` warns, and the brief or `review start` lists it as missing. A reviewer also does not get a skill whose files changed during the run. `review start` also names the unchanged skills of the workers (`workers`), so that a reviewer does not report what such a skill asks for as unrequested. Next to the list, agents are told that their role, the brief and the plan win over a skill.
 
 To copy a skill from [`obra/superpowers`](https://github.com/obra/superpowers):
 
@@ -360,7 +360,7 @@ Limits to keep in mind:
 
 - References to other skills (such as `superpowers:<name>`) are not resolved automatically.
 - `.agents/skills/` and `.claude/skills/` are loaded by harnesses for every role, so keep role-specific skills in a separate folder like `agent-skills/`.
-- An ignored folder is not checked for changes by `review start`.
+- An ignored folder is not checked for changes by `review start`, so a worker that can write there could edit its own skill unseen. Commit the skills.
 - Scripts inside a skill folder get no extra permission from `skills`.
 - Versions up to 0.6.0 refuse a config with `skills`, so update every install first.
 

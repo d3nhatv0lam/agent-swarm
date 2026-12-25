@@ -58,15 +58,15 @@ What the code does today:
 ### One helper
 
 `scripts/lib/skills.mjs` exports the function that both commands and `start` use. For a role, it reads the config with `readConfig` and sorts the entries, in config order, into:
-- **found:** `<entry>/SKILL.md` is a regular file whose real path is inside the real repo root. Returned as a path relative to the repo root.
+- **found:** `<entry>/SKILL.md` is a regular file whose real path is inside the real repo root. Returned as an absolute path (a relative one until the live test, see the backlog).
 - **missing:** everything else, such as no folder, no `SKILL.md`, unreadable, or a symlink that leaves the repo. The reason is `not-found`.
 
 For `review start` there is a second reason, `changed`: git reports a change against `HEAD` (the base of the run) or an untracked file in the real skill folder, or git cannot answer. Otherwise a worker could rewrite the instructions of its own reviewer.
 
-Both commands return the same shape, and only when the config lists at least one skill for the role:
+Both commands return this shape, and only when the config lists at least one skill for the role. `review start` adds `workers`, the unchanged skills of each worker role with a task in the run, also for a reviewer without skills of its own (added after the live test):
 
 ```json
-{ "skills": { "note": "...", "read": ["agent-skills/x/SKILL.md"], "missing": [{ "path": "agent-skills/y", "reason": "not-found" }] } }
+{ "skills": { "note": "...", "read": ["/repo/agent-skills/x/SKILL.md"], "missing": [{ "path": "agent-skills/y", "reason": "not-found" }] } }
 ```
 
 `note` is left out when `read` is empty. Empty lists stay in the JSON.
@@ -83,7 +83,7 @@ Paths are resolved from the root of the worktree in which the command runs. The 
 
 The note is one constant: read each listed `SKILL.md` before you start, and the files it refers to when needed; paths in it are relative to its folder; your role, the brief and the plan win over a skill, so skip steps that tell you to commit, push, start subagents, or write outside your scope.
 
-`agents/orchestrator.md` and `skills/agent-swarm/SKILL.md` get one sentence each: pass `skills` to the reviewer unchanged, like `scope`, and tell the human about each missing skill. The prompts of workers and reviewers do not change.
+`agents/orchestrator.md` and `skills/agent-swarm/SKILL.md` get two rules each: leave `skills` to the reviewer, who reads them from `.swarm/current/orchestrator/skills-<kind>.json`, and name each missing skill in the final report; do not reopen a task only to remove what a worker's skill asks for. The prompts of workers do not change; reviewers read that file first.
 
 The question a human sees when an agent proposes a config change (`CONTROLS` in `scripts/lib/config-edit.mjs`) says what `skills` controls: which instructions each role follows.
 

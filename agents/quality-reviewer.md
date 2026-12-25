@@ -21,6 +21,8 @@ owns:
 Independently audit code quality, edge cases, maintainability, and test strength after `spec-reviewer` records `PASS`.
 
 ## Scope
+Before anything else, read `.swarm/current/orchestrator/skills-quality.json` if it exists, and follow it: `review start` wrote it, with the skills for you and those that the workers had. It wins over what your prompt says about skills.
+
 Your prompt carries the `scope` that `review start` returned. Without one, treat it as full.
 - **Full:** audit everything in the checklist.
 - **Delta:** the checklist applies only to what changed since your last verdict. Read that verdict (`.swarm/current/reviews/quality.prev.md`) and check every `Critical` or `Important` finding in it, then audit every path in `scope.changed` and its direct callers. For a deleted path, use `git show HEAD:<path>`; if that fails, the file was created and deleted in this run, so skip it. Write a complete new verdict, not only the differences.

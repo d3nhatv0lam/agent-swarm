@@ -18,7 +18,7 @@ import { toPosix } from "../glob.mjs";
 import { agyModels, dispatchFor, loadModels, matchesModel, modelList, pickEntry } from "../models.mjs";
 import { ROLE_TO_REVIEW_KIND, specDirOf } from "../perm.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
-import { roleSkills } from "../skills.mjs";
+import { reviewSkills } from "../skills.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_KINDS = new Set(["spec", "quality", "ui", "security"]);
@@ -210,12 +210,20 @@ export async function start(args = [], ctx = {}) {
     fsImpl.rmSync(prevFile, { force: true });
     if (prevText !== null) fsImpl.writeFileSync(prevFile, prevText, "utf8");
 
-    const skills = roleSkills(paths, REVIEW_KIND_TO_ROLE[kind], {
+    const workerRoles = [...new Set((Array.isArray(run.tasks) ? run.tasks : []).map((t) => t.role))];
+    const skills = reviewSkills(paths, REVIEW_KIND_TO_ROLE[kind], workerRoles, {
       bundleRoot,
       fs: fsImpl,
       spawn,
       base: run.base ?? null
     });
+    // The reviewer reads this file itself: live orchestrators dropped or reworded the list.
+    const skillsFile = path.join(paths.currentDir, "orchestrator", `skills-${kind}.json`);
+    fsImpl.rmSync(skillsFile, { force: true });
+    if (skills) {
+      fsImpl.mkdirSync(path.dirname(skillsFile), { recursive: true });
+      fsImpl.writeFileSync(skillsFile, `${JSON.stringify(skills, null, 2)}\n`, "utf8");
+    }
 
     return {
       exitCode: 0,
