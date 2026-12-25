@@ -226,14 +226,14 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Until then:** install the packages before `start`, and commit them.
 
 - **A fix goes back to review without a test** *(2026-12-25, seen in a live Claude Code run on a new web app; do first)*
-  - **Status:** planned for 0.7.1 in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), not started.
+  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plan 01; not released, not tried live.
   - **Problem:** the orchestrator had four review findings fixed, noted that the fixes had no test of their own, and started the reviews anyway. `quality` failed for the missing tests, the reopen cap was reached, and the human had to run `plan amend`. One whole round was avoidable.
   - **Cause:** the `On FAIL` step says to break the fix once and see a test fail, but not what to do when no test does.
   - **Idea:** in `agents/orchestrator.md` and `skills/agent-swarm/SKILL.md`: when a finding is a wrong behavior, reopen the task that owns the tests together with the code task, and start the reviews only when a test fails without the fix. The file `orchestrator.md` is at its limit of 90 lines, so this goes into the existing bullet.
   - **To check:** the reopen cap counts per task, so the test task is used up as fast as the code task.
 
 - **UI reviews find the defects one round at a time** *(2026-12-25, same run)*
-  - **Status:** planned for 0.7.1 in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), not started.
+  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plan 01; not released, not tried live.
   - **Seen:** four rounds of reviews. The `ui` reviews failed for a double press that acted on the next item, then for focus hidden behind a sticky bar, then for an error message outside the viewport on a long list. The last one was probably there from the start. All were real.
   - **Idea:** add to `d3n-ui-audit`, and have `code-agent` read the same list when its task touches screens, so that the defects do not arise:
     1. After a failed action the message is inside the viewport, next to the control that was pressed; try the last item of a long list on 360x640.
@@ -244,6 +244,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     6. The first full review lists each check with its result under `Evidence:`.
   - **Sources read:** [`nextlevelbuilder/ui-ux-pro-max-skill`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT, commit 7ecc21c) has the best list of rules (`references/quick-reference.md`, 28 KB; it names focus hidden by sticky bars and errors near the problem). Not the whole skill: it wants to generate a design system and searches with Python, which the hook refuses for `ui-agent`. [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable) (Apache-2.0, commit dfc1d23) is about visual design and needs its own program, so it fits a separate polishing step. The UI skills of `addyosmani/agent-skills` do not name the hidden focus or the message outside the viewport.
   - **Being tried:** a small skill `ui-checks` (the five checks plus that list) for `code-agent` and `ui-agent` in the same project, from its second plan on. Compare the number of `ui` rounds and findings; the plans differ, so it is a signal only.
+
+- **`plan amend` can pass a retry cap without a human** *(2026-12-25, found by a quality review, read in the code, not reproduced)*
+  - **Problem:** `detectRisk` in `scripts/lib/cmd/amend.mjs` does not compare tasks, so an amendment that only adds a task needs the token but no human, and every amendment empties `reviews`, which also resets the count for `maxReviewStarts`. README and `spec/SWARM_SPEC.md` say that a cap holds until a human acts.
+  - **Idea:** keep the review counts in an amendment that no human confirmed. To decide: whether a new task alone should need a human.
 
 - **Use skills without copying them by hand (`d3n-swarm skill add`)** *(2026-12-25, asked by the user; start after the live run on the new web app is finished, planned for 0.8.0)*
   - **Problem:** for each project someone has to clone a repo, copy the folder, edit `.swarm/config.json` and commit.

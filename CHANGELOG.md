@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- A fix for a wrong behavior that no test fails on goes back to review only with a test that fails without it: the orchestrator reopens the task that owns the tests (or adds one) before the code task, and collects all findings of a review round into one reopen per task.
+- `d3n-ui-audit` has 10 checks. New: focus hidden by a fixed or sticky bar, forms and dialogs at 360x330, and a visible state while saving or blocked. Extended: repeated clicks, taps or Enter presses, error messages inside the viewport, and text at 200%. `code-agent` now reads these checks before it changes a screen.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

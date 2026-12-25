@@ -33,6 +33,7 @@ Implement features and fixes strictly per the task brief, contracts, and reposit
 5. Do not run mutating dependency installs (`npm install`, `cargo add`, etc.) during a run unless frozen (`npm ci`, `--frozen-lockfile`, `--immutable`).
 6. **4-Step Root-Cause Repair (Cap `N = 2`):** Before each fix (including after `task reopen`): (1) reproduce the minimal failure, (2) trace data back to the first boundary where state diverges, (3) apply one root-cause fix (never patch symptoms at the caller), (4) if 2 hypotheses fail, treat as a contract/design mismatch — stop and escalate to the orchestrator.
 7. Never run `git commit`, `git reset --hard`, `git push`, `self-update`, `install`, `d3n-swarm update`, or deploy commands.
+8. **Screens:** When your task changes what the user sees, read section 4 of `<bundle>/skills/d3n-ui-audit/SKILL.md` before you write, and meet its checks. Name under GAPS the ones you could not try.
 
 ## Exit Record
 Write your concise exit record to the path given in your brief:

@@ -39,7 +39,7 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
 ## Checklist
 1. Store temporary screenshots and logs under `.swarm/current/scratch/ui/` (never in the repo root). Save them with the browser or file tools: shell commands that write files, such as `curl -o`, are denied. Inspect images in your own session and return text-only findings with `file:line`.
 2. Activate `<bundle>/skills/d3n-ui-audit/SKILL.md` whenever changed files match `config.uiGlobs`.
-3. Verify large-list UX, long text, duplicate submit protection, modal focus/Esc/Enter, form preservation on error, desktop/tablet/mobile layouts, empty/loading/error/success states, and **0 console errors**.
+3. Verify large-list UX, long text, duplicate submit protection, modal focus/Esc/Enter, form preservation on error, desktop/tablet/mobile layouts, empty/loading/error/success states, focus hidden by fixed bars, messages outside the viewport, little room, text at 200%, and **0 console errors**.
 4. Run live DOM/browser checks with whatever browser tool or subagent your harness provides (for example, the `browser` subagent on Antigravity), and verify interaction latency against the plan's budget (default `≤ 1000 ms`).
 5. If you have no browser, write `Verdict: INCONCLUSIVE` with the reason and list the checks you could not run; never `PASS`.
 

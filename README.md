@@ -163,6 +163,7 @@ d3n-swarm verify --token <token>
 # 5. Start independent reviews once all tasks are done
 d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --token <token>
 # If a review fails, check the finding first. If it holds, reopen the task, fix it, re-verify, and re-review.
+# A wrong behavior that no test catches gets its failing test first (reopen the test task before the code task).
 # If it does not hold, start the review again without reopening a task. Do the same for INCONCLUSIVE
 # if the reviewer can finish now; otherwise a human decides.
 # After a fix, the repeated review covers only what changed; add --full to review everything again:

@@ -13,7 +13,7 @@ Source: three items of `docs/BACKLOG.md` from a live run on a new web app: a fix
 
 In `agents/orchestrator.md` and `skills/agent-swarm/SKILL.md`, in the `On FAIL` bullet, directly before `After the fix, run the same check again`:
 
-> Collect all findings of a round into one reopen per task. If a finding is a wrong behavior and no test fails on it, reopen the task that owns the tests first and finish it with a failing test, and only then reopen the code task; if no task owns the tests, or that task is at its reopen cap, add a test task with `plan amend`. Do not start a review again until a test fails without the fix and passes with it. If no automated test can show the finding, say so in the handover and give the reviewer your evidence.
+> Collect all findings of a round into one reopen per task. If a finding is a wrong behavior and no test fails on it, reopen the task that owns the tests first and finish it with a failing test, and only then reopen the code task; if no task owns the tests, add a test task with `plan amend`. Do not start a review again until a test fails without the fix and passes with it. If no automated test can show the finding, say so in the handover and give the reviewer your evidence.
 
 `agents/orchestrator.md` stays at 90 lines or fewer. All other sentences of the bullet stay.
 
@@ -28,7 +28,7 @@ In `agents/orchestrator.md` and `skills/agent-swarm/SKILL.md`, in the `On FAIL` 
 - **9. Little room (new):** `Forms and dialogs stay usable at 360x330, the space left above an on-screen keyboard.`
 - **10. While saving (new):** `A control that is saving shows it, and a blocked control shows why.`
 
-The intro says `all 10 checks`. After the list: `In the first full review, list every check with its result under Evidence, so that nothing is left for a later round.` A failure of the added parts of 2 is a `BLOCKER`; of 4, 5, 8 and 9 a `MAJOR`; of 10 a `MINOR`.
+The intro says `all 10 checks`. After the list: `In the first full review, list every check with its result under Evidence, so that nothing is left for a later round.` A failure of the added part of 2 is a `BLOCKER` when it creates, changes or deletes data; of 4, 5, 8 and 9 a `MAJOR`; of 10 a `MINOR`.
 
 `agents/code-agent.md` gets a rule: `**Screens:** When your task changes what the user sees, read section 4 of <bundle>/skills/d3n-ui-audit/SKILL.md before you write, and meet its checks. Name under GAPS the ones you could not try.` (with the path in backticks). `agents/ui-agent.md`, checklist item 3, names focus hidden by fixed bars, messages outside the viewport, little room and text at 200%.
 
