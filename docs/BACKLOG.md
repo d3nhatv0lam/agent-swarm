@@ -185,10 +185,9 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - None of the 122 refused commands needed it, so wait for a real case.
   - **Ways around today:** the `Read` tool where the harness has one, or a copy of the text in the plan. Codex CLI reviewers may need it first (not tried).
 
-- **Skills per role (`skills` in `.swarm/config.json`)** *(2026-12-25, idea, not built)*
-  - Such as `{ "code-agent": ["~/.claude/skills/x"] }`, which `d3n-swarm task brief` would name in the brief.
-  - Today a skill for one role must be named in `AGENTS.md` or in the `## Contracts` of each plan.
-  - **Open:** reviewers get no brief.
+- **Skills per role (`skills` in `.swarm/config.json`)** *(2026-12-25)*
+  - **Status:** done in [`2026-12-25-role-skills`](specs/2026-12-25-role-skills/design.md). `commands.readPaths` is separate and unchanged.
+  - **Open:** no live run has shown yet that agents follow a skill.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.

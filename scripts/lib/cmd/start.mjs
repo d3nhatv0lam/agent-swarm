@@ -16,6 +16,7 @@ import { resolveRealPath } from "../glob.mjs";
 import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
+import { SKILL_ROLES, roleSkills } from "../skills.mjs";
 import { assertMergeVerified, isProtectedBranch, protectedBranchSet } from "../worktree.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -417,9 +418,22 @@ export async function run(args = [], ctx = {}) {
     }
 
     createRun(paths, runObj, snapshot, { bundleRoot });
+    const warnings = [...checkRes.warnings];
+    for (const role of SKILL_ROLES) {
+      const res = roleSkills(paths, role, { bundleRoot, fs: fsImpl });
+      if (!res) continue;
+      for (const m of res.missing) {
+        warnings.push({
+          kind: "skill-missing",
+          role,
+          path: m.path,
+          message: `${role}: ${m.path} not found`
+        });
+      }
+    }
     return {
       exitCode: 0,
-      result: envelope({ runId: runObj.runId, token, warnings: checkRes.warnings })
+      result: envelope({ runId: runObj.runId, token, warnings })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

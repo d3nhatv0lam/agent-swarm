@@ -252,12 +252,12 @@ flowchart LR
 | `d3n-swarm start <plan-dir> --as <harness> [--json]` | Create `.swarm/current/run.json` and return a one-time `--token` |
 | `d3n-swarm status [--json]` | Show active run state, `headMoved`, and `planChanged` |
 | `d3n-swarm task start <id> --model <model> [--effort <level>] --token <token>` | Mark a task `running` and check its dependency and retry gates |
-| `d3n-swarm task brief <id>` | Print the task brief with `contractNotes` and completed `testFiles` |
+| `d3n-swarm task brief <id>` | Print the task brief with `contractNotes`, completed `testFiles`, and any configured `skills` |
 | `d3n-swarm task done <id> --token <token>` | Lock `task.files` and unlock dependent tasks |
 | `d3n-swarm task fail <id> --exit <quota\|model-unavailable\|error> --token <token>` | Record a task failure (quota/model-unavailable and error exits use separate caps) |
 | `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`) |
 | `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
-| `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort) and `scope`: a repeated review lists only the files changed since the last one, unless `--full` is given |
+| `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort), `scope` (a repeated review lists only the files changed since the last one, unless `--full` is given), and any configured `skills` |
 | `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy` and `lessons` (the number of lessons), plus from 40 up `distill`, the path of `spec/DISTILL.md`, which never blocks. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
 | `d3n-swarm update` | [Update](#updating) the CLI, hooks and skills to the latest npm version. Refused while a run exists |
 | `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
@@ -323,6 +323,9 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
     "dir": "../.swarm-worktrees",
     "bootstrap": ["npm", "ci"],
     "copyFiles": [".env.local"]
+  },
+  "skills": {
+    "code-agent": ["agent-skills/systematic-debugging"]
   }
 }
 ```
@@ -334,6 +337,32 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 - `models`: your own lists for `light`, `normal`, `heavy` and `reviewer`. Each list you give replaces that list in the bundle's [`models.json`](models.json); `models` in a `plan.json` wins over both. See [Model lists](#model-lists).
 - `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped, and it must be followed by one plain command. Characters such as `|`, `;`, `>` and `$` are refused there even in quotes (`abc rg "a|b"`), because some wrappers pass the text to a shell. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
 - `commands.readOnly`: extra commands for `spec-reviewer`, `quality-reviewer`, `security-agent` or `ui-agent`, matched by whole words. **The hook cannot tell whether a program it does not know writes files:** adding `node` or `npm test` lets that reviewer change the repo. Reviewers can run these commands only inside the repo and outside `.swarm/`. The four read-only roles can already run plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc` and [a few more](spec/TOOL_POLICY.md)) inside the repo and the installed bundle, so add only other commands. An entry such as `cat` here lifts that path limit for the role.
+- `skills`: optional map from role (`code-agent`, `test-agent`, `docs-agent`, `spec-reviewer`, `quality-reviewer`, `security-agent`, `ui-agent`) to relative folder paths in the repo. See [Skills per role](#skills-per-role-skills).
+
+### Skills per role (`skills`)
+
+`skills` lists relative folder paths in the repository for each worker or reviewer role. `task brief` includes them for workers, and `review start` returns them for reviewers.
+
+A skill that cannot be found does not stop the run: `start` warns, and the brief or `review start` lists it as missing. A reviewer also does not get a skill whose files changed during the run. Next to the list, agents are told that their role, the brief and the plan win over a skill.
+
+To copy a skill from [`obra/superpowers`](https://github.com/obra/superpowers):
+
+1. Clone `https://github.com/obra/superpowers` outside your repository.
+2. Copy the skill folder into `agent-skills/` with symlinks dereferenced:
+   ```bash
+   mkdir -p agent-skills
+   cp -RL ../superpowers/skills/systematic-debugging agent-skills/systematic-debugging
+   ```
+3. Read the copied `SKILL.md` and any files it references, then commit `agent-skills/systematic-debugging`.
+4. List `"agent-skills/systematic-debugging"` under the desired role in `.swarm/config.json`.
+
+Limits to keep in mind:
+
+- References to other skills (such as `superpowers:<name>`) are not resolved automatically.
+- `.agents/skills/` and `.claude/skills/` are loaded by harnesses for every role, so keep role-specific skills in a separate folder like `agent-skills/`.
+- An ignored folder is not checked for changes by `review start`.
+- Scripts inside a skill folder get no extra permission from `skills`.
+- Versions up to 0.6.0 refuse a config with `skills`, so update every install first.
 
 ### Hands-off runs (`autonomy`)
 

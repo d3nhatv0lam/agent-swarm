@@ -183,9 +183,45 @@
         }
       },
       "description": "Linked git worktree settings for parallel spec groups."
+    },
+    "skills": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code-agent": {
+          "$ref": "#/$defs/skillList"
+        },
+        "test-agent": {
+          "$ref": "#/$defs/skillList"
+        },
+        "docs-agent": {
+          "$ref": "#/$defs/skillList"
+        },
+        "spec-reviewer": {
+          "$ref": "#/$defs/skillList"
+        },
+        "quality-reviewer": {
+          "$ref": "#/$defs/skillList"
+        },
+        "security-agent": {
+          "$ref": "#/$defs/skillList"
+        },
+        "ui-agent": {
+          "$ref": "#/$defs/skillList"
+        }
+      },
+      "description": "Skill folders per role, relative to repo root."
     }
   },
   "$defs": {
+    "skillList": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!(.*/)?\\.\\.?(/|$))[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$"
+      },
+      "description": "Repo-relative POSIX paths to skill folders containing SKILL.md."
+    },
     "commandList": {
       "type": "array",
       "items": {

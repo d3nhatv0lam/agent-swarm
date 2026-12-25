@@ -16,11 +16,15 @@ import { readReviewVerdict } from "../evidence.mjs";
 import { fpOfFiles, hashFiles } from "../git.mjs";
 import { toPosix } from "../glob.mjs";
 import { agyModels, dispatchFor, loadModels, matchesModel, modelList, pickEntry } from "../models.mjs";
-import { specDirOf } from "../perm.mjs";
+import { ROLE_TO_REVIEW_KIND, specDirOf } from "../perm.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
+import { roleSkills } from "../skills.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_KINDS = new Set(["spec", "quality", "ui", "security"]);
+const REVIEW_KIND_TO_ROLE = Object.fromEntries(
+  Object.entries(ROLE_TO_REVIEW_KIND).map(([role, kind]) => [kind, role])
+);
 
 function parseStartArgs(args) {
   const { flags, positionals } = parseFlags(args, {
@@ -206,9 +210,25 @@ export async function start(args = [], ctx = {}) {
     fsImpl.rmSync(prevFile, { force: true });
     if (prevText !== null) fsImpl.writeFileSync(prevFile, prevText, "utf8");
 
+    const skills = roleSkills(paths, REVIEW_KIND_TO_ROLE[kind], {
+      bundleRoot,
+      fs: fsImpl,
+      spawn,
+      base: run.base ?? null
+    });
+
     return {
       exitCode: 0,
-      result: envelope({ kind, scope, effort: nextEffort, dispatch, contentFp: fp, attempts: nextAttempts, warnings })
+      result: envelope({
+        kind,
+        scope,
+        ...(skills ? { skills } : {}),
+        effort: nextEffort,
+        dispatch,
+        contentFp: fp,
+        attempts: nextAttempts,
+        warnings
+      })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

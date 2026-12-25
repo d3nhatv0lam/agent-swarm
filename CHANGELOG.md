@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `skills` in `.swarm/config.json` to assign repository-local skill folders per worker or reviewer role (`task brief` and `review start` surface them, `start` warns on missing skills, and `review start` marks skills modified during the run as `changed`).
+
+### Upgrade note
+- Versions up to 0.6.0 refuse a `.swarm/config.json` with `skills`, so update every install (`d3n-swarm update`) before adding `skills`.
+
 ## [0.6.0] - 2026-12-25
 
 ### Changed
