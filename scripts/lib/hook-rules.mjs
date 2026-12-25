@@ -70,7 +70,7 @@ const DEPLOY = {
   kubectl: "apply|delete", helm: "install|upgrade", terraform: "apply|destroy", vercel: "deploy", netlify: "deploy", firebase: "deploy", fly: "deploy", gcloud: "run deploy|app deploy|functions deploy"
 };
 const DEPS = {
-  npm: "install|i|add|uninstall|remove|rm|un|update|up|upgrade|dedupe|audit fix", pnpm: "install|i|add|remove|rm|update|up|upgrade|dedupe", yarn: "install|add|remove|up|upgrade|dedupe", bun: "install|i|add|remove|rm|update",
+  npm: "install|i|add|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|it|install-test|link|ln|uninstall|remove|rm|un|update|up|upgrade|dedupe|audit fix", pnpm: "install|i|add|remove|rm|update|up|upgrade|dedupe", yarn: "install|add|remove|up|upgrade|dedupe", bun: "install|i|add|remove|rm|update",
   pip: "install|uninstall", uv: "add|remove|lock|sync|pip install|pip uninstall", poetry: "add|remove|update|lock|install", cargo: "add|remove|rm|update", go: "get|install|mod tidy|mod edit|mod init|mod vendor", dotnet: "add package|remove package"
 };
 for (const t of [PUBLISH, DEPLOY, DEPS]) for (const k in t) t[k] = t[k].split("|").map(words);

@@ -163,6 +163,7 @@ d3n-swarm verify --token <token>
 # 5. Start independent reviews once all tasks are done
 d3n-swarm review start <spec|quality|security|ui> --model <reviewer-model> --token <token>
 # If a review fails, check the finding first. If it holds, reopen the task, fix it, re-verify, and re-review.
+# A wrong behavior that no test catches gets its failing test first (reopen the test task before the code task).
 # If it does not hold, start the review again without reopening a task. Do the same for INCONCLUSIVE
 # if the reviewer can finish now; otherwise a human decides.
 # After a fix, the repeated review covers only what changed; add --full to review everything again:
@@ -214,6 +215,28 @@ Run these directly from your terminal when you need to intervene in an active ru
 - `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>`: apply plan changes (risky edits require TTY confirmation; `--reset-task` resets retry counters).
 - `d3n-swarm abort`: end and archive the active run.
 
+### 5. New packages in a plan
+
+A `code-agent` or `test-agent` can install packages during a run only when its task lists them in `packages`. Its `globs` must cover `package.json` and the lockfile:
+
+```jsonc
+{
+  "id": "t-deps",
+  "role": "code-agent",
+  "globs": ["package.json", "package-lock.json"],
+  "weight": "light",
+  "deps": [],
+  "acs": [],
+  "packages": ["react", "vite@^7"]
+}
+```
+
+- The plan names the packages, and you approve them with it; `start` itself asks nobody. A changed list needs a human in `plan amend`.
+- It works with npm, pnpm, yarn and bun, in the repo root, for example `npm install react "vite@^7"`, spelled exactly as in the plan.
+- Removing or updating packages, workspaces and other tools stay refused during a run. The exact rule is in [spec/TOOL_POLICY.md](spec/TOOL_POLICY.md#2-package-installs-during-a-run).
+- **Install scripts of these packages may run, and the hook does not see what they do.** The package manager may hold them back: npm 12 blocks them unless `allowScripts` in `package.json` allows them.
+- CLI versions up to 0.7.0 refuse a plan with `packages`.
+
 ---
 
 ## How It Works
@@ -241,7 +264,7 @@ flowchart LR
 | Command | Description |
 | :--- | :--- |
 | `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
-| `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers, and (`code-before-tests`) about code tasks that do not wait for the tests of their criteria |
+| `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers, and (`code-before-tests`) about code tasks that do not wait for the tests of their criteria. For a task with `packages`, fails when its role is not `code-agent` or `test-agent` (`packages-role`), or its globs miss `package.json` or every lockfile (`packages-files`) |
 | `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
 | `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans. Warns (`group-unused`) about a name in `groups` that no plan uses, because every group then needs a human to merge it |
 | `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees |
@@ -453,7 +476,7 @@ Agents cannot change the config during a run, through a shell command, from a su
 
 ### Five Core Laws
 
-1. **Single Owner per Lane:** Edit only paths matching your active task globs. Mutating dependency installs are blocked during runs.
+1. **Single Owner per Lane:** Edit only paths matching your active task globs. During a run, a worker installs only the [`packages` of its task](#5-new-packages-in-a-plan).
 2. **Strict Tool & Bundle Scope:** Enforce `readOnly` roles, `commandAllowlist`, and write protection on the bundle and host hook configs.
 3. **Verifiable Proof & Test Integrity:** Report verified outputs and file lines. Never delete, weaken, or skip existing test assertions.
 4. **No Commits During Run & Retry Cap:** Block history-rewriting and work-losing git commands during active runs, and stop when retry caps run out. After `close`, you commit, unless you approve the agent doing it or [`autonomy`](#hands-off-runs-autonomy) is `"auto"` (orchestrator only).

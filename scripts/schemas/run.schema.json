@@ -129,6 +129,9 @@
             },
             "description": "Copied from plan.json at start/amend so hooks read one file."
           },
+          "packages": {
+            "$ref": "#/$defs/packages"
+          },
           "weight": {
             "enum": [
               "light",
@@ -411,6 +414,16 @@
         "codex",
         "generic"
       ]
+    },
+    "packages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "pattern": "^(?!.*\\.(?:[tT][gG][zZ]|[tT][aA][rR](?:\\.[gG][zZ])?)$)(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9^~<>=*|][A-Za-z0-9._^~<>=*|+-]*)?$"
+      },
+      "description": "Registry names, with an optional version, tag or range, that the task may install."
     },
     "role": {
       "enum": [

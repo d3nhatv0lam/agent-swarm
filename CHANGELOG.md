@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `packages` on a `code-agent` or `test-agent` task in `plan.json`: the worker can install exactly these with npm, pnpm, yarn or bun, in the repo root, during a run. You approve them with the plan, and a changed list needs a human in `plan amend`. `task brief` lists them, and `plan check` has the new errors `packages-role` and `packages-files`. Limits: removing or updating packages, workspaces and other tools stay refused; install scripts may run and the hook does not see what they do (npm 12 blocks them unless `allowScripts` in `package.json` allows them). More limits are in [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md).
+
+### Fixed
+- The hook did not see the npm spellings `in`, `ins`, `inst`, `insta`, `instal`, `isnt`, `isnta`, `isntal`, `isntall`, `it`, `install-test`, `link` and `ln`, so they could change dependencies during a run. They are refused now.
+
+### Upgrade note
+- Versions up to 0.7.0 refuse a plan with `packages`, so update every install (`d3n-swarm update`) before adding it.
+
+### Changed
+- A fix for a wrong behavior that no test fails on goes back to review only with a test that fails without it: the orchestrator reopens the task that owns the tests (or adds one) before the code task, and collects all findings of a review round into one reopen per task.
+- `d3n-ui-audit` has 10 checks. New: focus hidden by a fixed or sticky bar, forms and dialogs at 360x330, and a visible state while saving or blocked. Extended: repeated clicks, taps or Enter presses, error messages inside the viewport, and text at 200%. `code-agent` now reads these checks before it changes a screen.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

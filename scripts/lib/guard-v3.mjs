@@ -6,16 +6,19 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { loadRoleDefaults } from "./agents.mjs";
 import { configEditDecision } from "./config-edit.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
+import { git } from "./git.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
 import { inspect, withDrivePaths } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
+import { LOCKFILES } from "./plancheck.mjs";
 import { publishDecision } from "./publish.mjs";
 import { readingPaths, readOnlyCommandWrites } from "./readonly-rules.mjs";
 import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
-import { primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
+import { loadSchemas, primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
 import { plain, scan, scanPowerShell } from "./shell-scan.mjs";
 import { commandStart } from "./wrappers.mjs";
 
@@ -270,6 +273,93 @@ function said(hit) {
   return hit.argv.join(" ").slice(0, 120);
 }
 
+const INSTALL_VERBS = { npm: /^(install|i|add)$/, pnpm: /^(install|i|add)$/, yarn: /^add$/, bun: /^(install|i|add)$/ };
+const INSTALL_FLAGS = new Set(["-D", "--save-dev", "-E", "--save-exact", "--save", "--save-prod", "--dev", "-d", "--exact", "--no-audit", "--no-fund", "--ignore-scripts"]);
+// The one form of an install that reads the same in each shell: plain or quoted words, redirects to a plain name, then the end of the command.
+// A list of what is allowed, because the scanner drops things such as `<(cmd)` that the shell still passes on.
+const QUOTED = String.raw`"[\w@./^~<>=*|+-]*"|'[\w@./^~<>=*|+-]*'`;
+const REDIRECT = String.raw`[ \t]*(?:\d?>&\d|(?:\d?(?:>>?|<)|&>>?)[ \t]*(?:[\w./~:\\-]+|\$null|"[\w ./~:\\-]+"|'[\w ./~:\\-]+'))`;
+const INSTALL_TEXT = new RegExp(String.raw`^[ \t\n]*(?:rtk[ \t]+)?((?:npm|pnpm|yarn|bun)(?:[ \t]+(?!\d+[<>])(?:[\w@./^~=+-]|${QUOTED})+)+)(?:${REDIRECT})*(?:[ \t]*(?:$|[;|\n]|&(?!>))|[ \t]+#)`);
+const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+const RESOLUTION_FIELDS = ["overrides", "resolutions", "pnpm", "workspaces"];
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** package.json at the base commit of the run; {} when that commit has none. Throws on any git error. */
+function baseManifest(repoRoot, base) {
+  const read = (...args) => {
+    const res = git(repoRoot, ["--no-replace-objects", ...args]);
+    if (res.error || res.status !== 0) throw new Error("git failed");
+    return res.stdout;
+  };
+  return read("ls-tree", base, "--", "package.json") === "" ? {} : JSON.parse(read("cat-file", "blob", `${base}:./package.json`));
+}
+
+/** What package.json holds that the plan does not know, or null: an install by name also installs the rest of the file. */
+function unplannedInManifest(file, run, repoRoot) {
+  let now, base;
+  try {
+    now = JSON.parse(fs.readFileSync(file, "utf8"));
+    base = baseManifest(repoRoot, run.base);
+  } catch {
+    return "package.json, or its version at the start of the run, cannot be read";
+  }
+  if (!isObject(now) || !isObject(base)) return "package.json is no JSON object";
+  const planned = new Set(run.tasks.flatMap((t) => t.packages ?? []).map((entry) => entry.replace(/(?<=.)@.*/, "")));
+  const entry = new RegExp(loadSchemas()["run.schema.json"].$defs.packages.items.pattern);
+  for (const field of DEPENDENCY_FIELDS) {
+    if (isDeepStrictEqual(now[field], base[field])) continue;
+    if (now[field] !== undefined && !isObject(now[field])) return `"${field}" in package.json is no object`;
+    const before = isObject(base[field]) ? base[field] : {};
+    for (const [name, value] of Object.entries(now[field] ?? {})) {
+      if (before[name] === value) continue;
+      if (!planned.has(name)) return `"${name.slice(0, 80)}" in package.json is not in the packages of any task`;
+      if (typeof value !== "string" || !entry.test(`x@${value}`)) return `the value of "${name}" in package.json is no plain version, tag or range`;
+    }
+  }
+  const changed = RESOLUTION_FIELDS.find((field) => !isDeepStrictEqual(now[field], base[field]));
+  return changed ? `"${changed}" in package.json changed during the run` : null;
+}
+
+/** Why the dependency commands of a call are refused, or null for one install of planned packages (contract C-04 of the live run fixes, in its order). */
+function installRefusal(hits, { entries, inspected, editPaths, paths, repoReal, bundleRoot, sessionOf }) {
+  let run, session;
+  try {
+    ({ run } = readRun(paths, bundleRoot ? { bundleRoot } : {}));
+    session = sessionOf(run);
+  } catch {
+    return "condition 1: the run cannot be read";
+  }
+  const { role, taskId } = session;
+  if (run.status !== "ACTIVE" || !/^(code|test)-agent$/.test(role ?? "")) return "condition 1: only a code-agent or test-agent of an active run may install packages";
+  const own = run.tasks.filter((t) => t.role === role && (taskId ? t.id === taskId : t.state === "running"));
+  const packages = own.length === 1 && own[0].state === "running" ? own[0].packages : null;
+  if (!packages) return "condition 2: this session has no single running task with packages in the plan";
+
+  const refuse = (reason) => `${reason}; may install: ${packages.join(", ")}`;
+  const [prog, verb, ...rest] = hits[0].argv;
+  const names = rest.filter((w) => !w.startsWith("-"));
+  if (!Object.hasOwn(INSTALL_VERBS, prog) || !INSTALL_VERBS[prog].test(verb ?? "") || names.length === 0) {
+    return refuse("condition 3: only npm, pnpm or bun with install, i or add, or yarn add, each with package names, may run");
+  }
+  const listed = new Set(packages);
+  if (names.some((w) => !listed.has(w))) return refuse("condition 4: a package is not spelled exactly as in the plan");
+  const flag = rest.find((w) => w.startsWith("-") && !INSTALL_FLAGS.has(w));
+  if (flag !== undefined) return refuse(`condition 5: the flag ${flag.slice(0, 80)} is not allowed`);
+
+  const text = INSTALL_TEXT.exec(entries[0].command)?.[1].replace(/["']/g, "").split(/[ \t]+/);
+  if (hits.length > 1 || editPaths.length > 0 || inspected[0].cwd !== repoReal || !isDeepStrictEqual(text, hits[0].argv)) {
+    return refuse("condition 6: the install must be the first command of the call and its only dependency change, start in the repo root, have nothing but rtk in front, and stand on one line in plain words, with quotes around special characters");
+  }
+  const manifest = path.join(paths.repoRoot, "package.json");
+  const mayWrite = (file) => allowedWrite(run, role, file, { paths, taskId });
+  if (!fs.existsSync(manifest) || !mayWrite(manifest) || !mayWrite(path.join(paths.repoRoot, LOCKFILES[prog]))) {
+    return refuse(`condition 7: package.json must exist in the repo root, and the task must own it and ${LOCKFILES[prog]}`);
+  }
+  const unplanned = unplannedInManifest(manifest, run, paths.repoRoot);
+  return unplanned && refuse(`condition 8: ${unplanned}`);
+}
+
 export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.env } = {}) {
   const editPaths = Array.isArray(ctx?.editPaths) ? ctx.editPaths : [];
   const repoRoot = paths?.repoRoot ?? ctx?.repoRoot ?? null;
@@ -403,8 +493,10 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     if ((h = findHit("history", "lose"))) {
       return deny(`[E_HEAD_MOVED] Git history or worktree mutation is blocked during a run (commit or reset after the run is closed): ${said(h)}`);
     }
-    if ((h = findHit("deps"))) {
-      return deny(`[E_PUBLISH_BLOCKED] Dependency change is blocked during a run (use frozen install commands or wait until the run is closed): ${said(h)}`);
+    const deps = inspected.flatMap((item) => item.hits.filter((hit) => hit.group === "deps"));
+    const refusal = deps.length > 0 ? installRefusal(deps, { entries: cmdEntries, inspected, editPaths, paths, repoReal, bundleRoot, sessionOf }) : null;
+    if (refusal) {
+      return deny(`[E_PUBLISH_BLOCKED] Dependency change is blocked during a run (use frozen install commands or wait until the run is closed; ${refusal}): ${said(deps[0])}`);
     }
     if ((h = findHit("installer"))) {
       return deny(`[E_BUNDLE_WRITE] Installer is blocked during a run (ask the user to run it after the run is closed): ${said(h)}`);

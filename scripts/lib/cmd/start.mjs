@@ -388,6 +388,7 @@ export async function run(args = [], ctx = {}) {
         id: t.id,
         role: t.role,
         globs: t.globs,
+        ...(t.packages ? { packages: t.packages } : {}),
         weight: t.weight,
         deps: t.deps ?? [],
         state: "pending",

@@ -116,6 +116,9 @@
               "heavy"
             ]
           },
+          "packages": {
+            "$ref": "run.schema.json#/$defs/packages"
+          },
           "weightReason": {
             "type": "string"
           },
