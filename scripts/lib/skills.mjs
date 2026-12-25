@@ -20,7 +20,7 @@ export const SKILLS_NOTE =
   "Read each listed SKILL.md before you start, and the files it refers to when you need them; paths inside a skill are relative to its own folder. Your role, this prompt and the plan win over a skill: skip any step that tells you to commit, push, start subagents or write outside your scope.";
 
 export const WORKER_SKILLS_NOTE =
-  "The workers of this run were told to follow these skills. What such a skill asks for is not unrequested or out of scope, unless the plan or a contract says otherwise. Read one when a change looks unexplained, and review the result like any other code.";
+  "The workers of this run were told to follow these skills, listed per role. What a skill asks of its own role is not unrequested or out of scope, unless the plan or a contract says otherwise. Read one when a change looks unexplained, and review the result like any other code.";
 
 function folderChanged(changed, dir) {
   if (dir === null) return false;
@@ -115,7 +115,9 @@ export function roleSkills(paths, role, { bundleRoot, fs, spawn, base } = {}) {
 /** The skills of a reviewer, plus the unchanged ones that the workers were told to follow. */
 export function reviewSkills(paths, role, workerRoles, opts) {
   const own = roleSkills(paths, role, opts);
-  const read = [...new Set(workerRoles.flatMap((r) => roleSkills(paths, r, opts)?.read ?? []))];
-  if (read.length === 0) return own;
+  const read = Object.fromEntries(
+    workerRoles.map((r) => [r, roleSkills(paths, r, opts)?.read ?? []]).filter(([, files]) => files.length > 0)
+  );
+  if (Object.keys(read).length === 0) return own;
   return { ...(own ?? { read: [], missing: [] }), workers: { note: WORKER_SKILLS_NOTE, read } };
 }

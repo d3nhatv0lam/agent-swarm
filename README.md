@@ -360,7 +360,7 @@ Limits to keep in mind:
 
 - References to other skills (such as `superpowers:<name>`) are not resolved automatically.
 - `.agents/skills/` and `.claude/skills/` are loaded by harnesses for every role, so keep role-specific skills in a separate folder like `agent-skills/`.
-- An ignored folder is not checked for changes by `review start`.
+- An ignored folder is not checked for changes by `review start`, so a worker that can write there could edit its own skill unseen. Commit the skills.
 - Scripts inside a skill folder get no extra permission from `skills`.
 - Versions up to 0.6.0 refuse a config with `skills`, so update every install first.
 

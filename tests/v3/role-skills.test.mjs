@@ -5,7 +5,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { decide } from "../../scripts/lib/run-hook.mjs";
 import { resolveRun } from "../../scripts/lib/run.mjs";
-import { reviewSkills } from "../../scripts/lib/skills.mjs";
 import { configErrors, loadSchemas, validate } from "../../scripts/lib/schema.mjs";
 import {
   REPO_ROOT,
@@ -33,10 +32,10 @@ const EXPECTED_NOTE =
   "Read each listed SKILL.md before you start, and the files it refers to when you need them; paths inside a skill are relative to its own folder. Your role, this prompt and the plan win over a skill: skip any step that tells you to commit, push, start subagents or write outside your scope.";
 
 const EXPECTED_WORKERS_NOTE =
-  "The workers of this run were told to follow these skills. What such a skill asks for is not unrequested or out of scope, unless the plan or a contract says otherwise. Read one when a change looks unexplained, and review the result like any other code.";
+  "The workers of this run were told to follow these skills, listed per role. What a skill asks of its own role is not unrequested or out of scope, unless the plan or a contract says otherwise. Read one when a change looks unexplained, and review the result like any other code.";
 
 const EXPECTED_REOPEN_SENTENCE =
-  "What a worker's skill asks for inside that worker's files is not out of scope: never reopen a task only to remove it.";
+  "What a worker's skill asks for inside that worker's files is not out of scope, unless the plan or a contract says otherwise or the skill changed during the run: do not reopen a task only to remove it.";
 
 const EXPECTED_CONTROL = "which instructions each role follows";
 
@@ -588,7 +587,9 @@ describe("AC-4: missing skills, symlinks, and start warnings", () => {
       ],
       workers: {
         note: EXPECTED_WORKERS_NOTE,
-        read: abs(repo.repoRoot, ["agent-skills/dir-link-in/SKILL.md", "agent-skills/file-link-in/SKILL.md"])
+        read: {
+          "code-agent": abs(repo.repoRoot, ["agent-skills/dir-link-in/SKILL.md", "agent-skills/file-link-in/SKILL.md"])
+        }
       }
     };
     const revJson = runSwarmCli(["review", "start", "quality", "--model", reviewer, "--token", token, "--json"], {
@@ -731,7 +732,8 @@ describe("AC-10: review start names the skills of the workers", () => {
         retries: { maxReviewStarts: 10 },
         skills: {
           "code-agent": ["agent-skills/style", "agent-skills/edited", "agent-skills/gone"],
-          "docs-agent": ["agent-skills/no-task-has-this-role", "agent-skills/style"],
+          "docs-agent": ["agent-skills/no-task-has-this-role"],
+          "test-agent": ["agent-skills/tests-only", "agent-skills/style"],
           "quality-reviewer": ["agent-skills/q"]
         }
       },
@@ -739,6 +741,7 @@ describe("AC-10: review start names the skills of the workers", () => {
         "agent-skills/style",
         "agent-skills/edited",
         "agent-skills/no-task-has-this-role",
+        "agent-skills/tests-only",
         "agent-skills/q"
       ])
     });
@@ -753,7 +756,13 @@ describe("AC-10: review start names the skills of the workers", () => {
       assert.equal(res.status, 0, res.stdout || res.stderr);
       return res;
     };
-    const workers = { note: EXPECTED_WORKERS_NOTE, read: abs(repoRoot, ["agent-skills/style/SKILL.md"]) };
+    const workers = {
+      note: EXPECTED_WORKERS_NOTE,
+      read: {
+        "test-agent": abs(repoRoot, ["agent-skills/tests-only/SKILL.md", "agent-skills/style/SKILL.md"]),
+        "code-agent": abs(repoRoot, ["agent-skills/style/SKILL.md"])
+      }
+    };
     assert.deepEqual(review("spec", "--json").json.skills, { read: [], missing: [], workers });
     assert.deepEqual(parsePlainReviewSkills(review("spec").stdout).skills, { read: [], missing: [], workers });
     assert.deepEqual(review("quality", "--json").json.skills, {
@@ -763,15 +772,9 @@ describe("AC-10: review start names the skills of the workers", () => {
       workers
     });
 
-    // Two worker roles that share a skill: it is named once
-    const both = reviewSkills(resolveRun(repoRoot), "spec-reviewer", ["code-agent", "docs-agent"], { bundleRoot: REPO_ROOT });
-    assert.deepEqual(
-      both.workers.read,
-      abs(repoRoot, ["style", "edited", "no-task-has-this-role"].map((s) => `agent-skills/${s}/SKILL.md`))
-    );
-
     // Nothing left to name: no `workers`, and no `skills` at all for a kind without its own
     writeFile(repoRoot, "agent-skills/style/SKILL.md", "# Edited too\n");
+    writeFile(repoRoot, "agent-skills/tests-only/SKILL.md", "# Edited too\n");
     assert.equal(Object.hasOwn(review("spec", "--json").json, "skills"), false);
     assert.equal(Object.hasOwn(review("quality", "--json").json.skills, "workers"), false);
   });
@@ -870,7 +873,7 @@ describe("AC-5: reviewer ignores skills changed during the run; workers still re
         { path: "agent-skills/s-file-link", reason: "changed" },
         { path: "agent-skills/s-new-link", reason: "changed" }
       ],
-      workers: { note: EXPECTED_WORKERS_NOTE, read: abs(repo.repoRoot, ["agent-skills/x/SKILL.md"]) }
+      workers: { note: EXPECTED_WORKERS_NOTE, read: { "code-agent": abs(repo.repoRoot, ["agent-skills/x/SKILL.md"]) } }
     };
 
     const revJson = runSwarmCli(["review", "start", "quality", "--model", reviewer, "--token", token, "--json"], {
@@ -1259,7 +1262,7 @@ describe("TC-12: linked worktree inherits primary config and resolves skills in 
       note: EXPECTED_NOTE,
       read: abs(wt, ["agent-skills/in-both/SKILL.md"]),
       missing: [],
-      workers: { note: EXPECTED_WORKERS_NOTE, read: abs(wt, ["agent-skills/in-both/SKILL.md"]) }
+      workers: { note: EXPECTED_WORKERS_NOTE, read: { "code-agent": abs(wt, ["agent-skills/in-both/SKILL.md"]) } }
     });
 
     writeFile(wt, "agent-skills/in-both/SKILL.md", "# Modified in worktree\n");

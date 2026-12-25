@@ -191,7 +191,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Missing skills reach the human:** 1 of 3 final reports of Haiku orchestrators named the missing skill, 3 of 3 after the prompt asked for it in the final report.
   - **Work that a skill asks for** was reported as unrequested or unexplained by most reviewers (Minor), and one orchestrator reopened the task to remove it before any review. `review start` now names the skills of the workers, and the orchestrator prompt forbids such a reopen.
   - **Not tried live:** Antigravity and Codex CLI.
-  - **Limits:** a worker can change a skill that another worker reads, if its globs allow it. A skill in an ignored folder is not checked for changes. On Windows, a skill behind a junction that is swapped for one of the same size in the same second is not seen as changed.
+  - **Limits:** a worker can change a skill that another worker reads, if its globs allow it. A skill in an ignored folder is not checked for changes, nor is a link in the middle of a chain of links; such a skill is still named in `workers`. On Windows, a skill behind a junction that is swapped for one of the same size in the same second is not seen as changed.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
