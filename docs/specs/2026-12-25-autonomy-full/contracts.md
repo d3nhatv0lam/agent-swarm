@@ -4,7 +4,7 @@ Source of the decisions: [`design.md`](design.md). A later plan may rely on ever
 
 ## Invariants
 
-- **INV-01** — With `autonomy` missing, `"manual"` or `"auto"`, every command, exit code, output field and hook verdict stays as in 0.7.2. The exceptions are: the budget for `plan amend --reset-task` (C-05), the new fields of `resume` (C-05, C-06), the ban on writes to `.swarm/auto` and `SWARM_UNATTENDED` (C-09).
+- **INV-01** — With `autonomy` missing, `"manual"` or `"auto"`, every command, exit code, output field and hook verdict stays as in 0.7.2. The exceptions are: the budget for `plan amend --reset-task` (C-05), the new fields of `resume` (C-05, C-06), the ban on writes to `.swarm/auto`, on removing `.swarm` of another checkout, and `SWARM_UNATTENDED` (C-09).
 - **INV-02** — No command that an agent can run changes or removes an acceptance criterion or invariant, removes a review or contract, or changes `verify`, `models` or `packages` of an approved plan. A human at a terminal still can.
 - **INV-03** — No command deletes or overwrites uncommitted work, unless the same content is in a git commit or, for `plan amend --discard`, in a file that is never overwritten.
 - **INV-04** — No process that an agent started merges into or pushes to a protected branch, publishes, releases or deploys. With `"full"`, only `finish`, started by the watcher or confirmed in a terminal, merges and releases.
@@ -128,6 +128,7 @@ Source of the decisions: [`design.md`](design.md). A later plan may rely on ever
 - `SWARM_UNATTENDED=1` in the environment of the hook: `decide()` turns a final verdict "ask" into "deny" with the same reason. `ctx.canAsk` stays as it is, because it selects other texts.
 - When `isFull`, `publish.mode: "allow"` counts as `"pr-only"` in `publishDecision()`. A refusal then says that only `d3n-swarm finish` merges and releases, and does not recommend `publish.mode "allow"`.
 - When `isFull`, `git clean` with force is denied also without a run, because it can delete the baseline.
+- When `isFull` and no run exists, `git stash` with `-u`, `-a`, `--include-untracked` or `--all` is denied like the forced `git clean`. Removing or moving the whole `.swarm` folder of any checkout is denied in every mode, as it is inside this checkout today (both in plan 07, from the reviews of plan 01).
 - When `isFull`, a command that starts with an entry of `finish.release`, and `gh workflow run`, are denied like a release (plan 07).
 - `.swarm/auto` is protected in every checkout, as `.swarm/config.json` is today, because group worktrees share the baseline of the primary checkout.
 

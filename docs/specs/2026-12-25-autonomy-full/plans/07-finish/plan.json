@@ -41,7 +41,7 @@
     },
     {
       "id": "AC-10",
-      "ears": "WHEN an agent calls finish, THE SYSTEM SHALL do at most the draft PR, and the hook SHALL deny agents the commands in finish.release and gh workflow run; above it a human SHALL confirm in a terminal, or the watcher SHALL be the caller."
+      "ears": "WHEN an agent calls finish, THE SYSTEM SHALL do at most the draft PR, and the hook SHALL deny agents the commands in finish.release, gh workflow run and the ways to remove the baseline that C-09 names; above it a human SHALL confirm in a terminal, or the watcher SHALL be the caller."
     }
   ],
   "contracts": [
