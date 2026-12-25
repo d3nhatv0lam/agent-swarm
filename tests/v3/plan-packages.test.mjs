@@ -337,6 +337,36 @@ describe("AC-4: plan amend", () => {
     for (const change of changes) assert.ok((plain.stdout + plain.stderr).includes(change), plain.stdout + plain.stderr);
   });
 
+  test("a risky amend hides no entry: repeated ids, a new order, models and a task called constructor", async (t) => {
+    const inv = (id, text) => ({ id, text });
+    const ac = (id) => ({ id, ears: `THE SYSTEM SHALL do ${id}.` });
+    const before = {
+      ...planOf(full, code({ id: "constructor", globs: ["lib/**"] })),
+      acs: [ac("AC-1"), ac("AC-2")],
+      invariants: [inv("INV-01", "never delete")]
+    };
+    const repo = startRun(t, before);
+    const changesOf = (over) => {
+      writePlan(repo, { ...before, ...over });
+      return cli(repo, "plan", "amend", "--reason", "x", "--token", repo.token).json.details?.changes;
+    };
+    assert.deepEqual(changesOf({ invariants: [inv("INV-01", "may delete"), inv("INV-01", "never delete")] }), [
+      'invariants [{"id":"INV-01","text":"never delete"}] -> [{"id":"INV-01","text":"may delete"},{"id":"INV-01","text":"never delete"}]'
+    ]);
+    assert.deepEqual(changesOf({ acs: [ac("AC-2"), ac("AC-1")] }), ["acs: order changed"]);
+    assert.deepEqual(changesOf({ acs: [ac("AC-2"), { ...ac("AC-1"), ears: "THE SYSTEM SHALL x." }] }), [
+      'acs.AC-1.ears "THE SYSTEM SHALL do AC-1." -> "THE SYSTEM SHALL x."',
+      "acs: order changed"
+    ]);
+    const [entry] = loadModels(REPO_ROOT).weights.normal;
+    assert.deepEqual(changesOf({ models: { normal: [entry] } }).map((c) => c.split(" ")[0]), ["models.normal"]);
+    const moved = planOf(code({ globs: ["src/**"] }), code({ id: "constructor", globs: ["lib/**", ...NPM], packages: ["zod"] }));
+    assert.deepEqual(changesOf({ tasks: moved.tasks }), [
+      'packages.t-1 ["react","@types/node","vite@^7"] -> (none)',
+      'packages.constructor (none) -> ["zod"]'
+    ]);
+  });
+
   test("without a usable snapshot the question says so and lists the packages it would allow", (t) => {
     const repo = startRun(t, planOf(full));
     fs.writeFileSync(repo.snapFile, "{}");

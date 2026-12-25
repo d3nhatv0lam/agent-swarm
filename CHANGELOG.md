@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - A risky `plan amend` lists what changes, for example the old and new packages of a task, in the confirmation question, in the refusal and in `details.changes`.
-- `plan amend` without `--token` in a terminal asks you to confirm any amendment. That resets the review and reopen counts.
+- `plan amend` without `--token` in a terminal asks you to confirm any amendment. That clears the reviews and resets the review and reopen counts.
 
 ### Fixed
 - An amendment that no human confirmed no longer resets the count for `maxReviewStarts`. Before, an agent could pass that cap with any small plan change.

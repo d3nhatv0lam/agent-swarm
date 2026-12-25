@@ -8,7 +8,7 @@ import { contentFp } from "../../scripts/lib/git.mjs";
 import { amend } from "../../scripts/lib/cmd/amend.mjs";
 import { start as reviewStart } from "../../scripts/lib/cmd/review.mjs";
 import { decide } from "../../scripts/lib/run-hook.mjs";
-import { readRun, resolveRun } from "../../scripts/lib/run.mjs";
+import { readRun, resolveRun, writeRun } from "../../scripts/lib/run.mjs";
 import { REPO_ROOT, gitRun, loadModels, makeCmdCtx, makeMockIo, makeTempDir, makeTestFirstRepo, runSwarmCli, seedClosable } from "./helpers.mjs";
 
 const IS_WIN = process.platform === "win32";
@@ -258,6 +258,10 @@ describe("Delta review: scope", () => {
     const cli = (...args) => runSwarmCli([...args, "--token", r.token, "--json"], { cwd: r.repoRoot });
     r.scope("spec");
     assert.equal(r.start("spec").json.code, "E_ATTEMPTS_EXHAUSTED");
+    const run = readRun(r.paths).run;
+    run.tasks.find((x) => x.id === "t-1").reopens = 2;
+    writeRun(r.paths, run, run.rev);
+    const reopens = () => readRun(r.paths).run.tasks.find((x) => x.id === "t-1").reopens;
 
     const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
     plan.tasks.push({ id: "t-extra", role: "docs-agent", globs: ["docs-out/**"], weight: "light", deps: [], acs: ["AC-1"] });
@@ -270,6 +274,7 @@ describe("Delta review: scope", () => {
     r.file("docs-out/a.md", "# A\n");
     assert.equal(cli("task", "done", "t-extra").status, 0);
 
+    assert.equal(reopens(), 2);
     const refused = r.start("spec");
     assert.equal(refused.json.code, "E_ATTEMPTS_EXHAUSTED", refused.stdout);
     assert.equal(refused.json.details.attempts, 2);
@@ -287,6 +292,7 @@ describe("Delta review: scope", () => {
     assert.equal(r.start("spec").json.code, "E_ATTEMPTS_EXHAUSTED");
     const confirmed = await byHuman("01-demo");
     assert.equal(confirmed.result.human, true, JSON.stringify(confirmed));
+    assert.equal(reopens(), 0);
     const again = r.start("spec");
     assert.equal(again.status, 0, again.stdout);
     assert.equal(again.json.attempts, 1);

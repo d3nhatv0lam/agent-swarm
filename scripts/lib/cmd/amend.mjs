@@ -124,8 +124,13 @@ function canonical(v) {
 const byId = (list, valueOf) => Object.fromEntries((list ?? []).map((x) => [x.id, valueOf(x)]));
 
 function listChanges(before, after, label) {
-  const changes = changesBetween(byId(before, canonicalize), byId(after, canonicalize), label);
-  if (changes.length === 0 && canonical(before ?? []) !== canonical(after ?? [])) changes.push(`${label}: order changed`);
+  const [a, b] = [before ?? [], after ?? []].map(canonicalize);
+  const [aIds, bIds] = [a, b].map((list) => list.map((x) => x.id));
+  // A repeated id (allowed for invariants) would hide an entry from a comparison by id.
+  if ([aIds, bIds].some((ids) => new Set(ids).size < ids.length)) return changesBetween(a, b, label);
+  const changes = changesBetween(byId(a, (x) => x), byId(b, (x) => x), label);
+  const common = (ids, others) => canonical(ids.filter((id) => others.includes(id)));
+  if (common(aIds, bIds) !== common(bIds, aIds)) changes.push(`${label}: order changed`);
   return changes;
 }
 
@@ -270,7 +275,9 @@ export async function amend(args = [], ctx = {}) {
         io,
         prompt: `${
           isRisky ? `This amendment changes:\n${changes.map((c) => `  ${c}`).join("\n")}\n` : "Nothing in this amendment is risky.\n"
-        }It also resets the review and reopen counts.\nType ${run.planId} to confirm ${isRisky ? "risky " : ""}plan amend: `
+        }It also clears all reviews, which must run again, and resets the review and reopen counts.\n${
+          resetTasks.length > 0 ? `It resets the retry counts of ${show(resetTasks)}.\n` : ""
+        }Type ${run.planId} to confirm ${isRisky ? "risky " : ""}plan amend: `
       });
       if (!ok) {
         fail(
