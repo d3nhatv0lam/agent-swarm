@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Changed
 - `spec-reviewer`, `quality-reviewer`, `security-agent` and `ui-agent` can read files with plain commands such as `cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc`, `Get-Content` and `Select-String`, so reviewers are refused far less often. Still refused: a path outside the repo and the installed bundle, a path the hook cannot resolve, the verdict of another review, redirects to a file, command substitution and options that run a program (`rg --pre`, `git grep -O`). `sed`, `find`, `for` loops, `git config` and `git --version` are still refused for `spec-reviewer` and `quality-reviewer`. What the command list of a role or `commands.readOnly` already allowed works as before, also outside the repo. The hook reads plain spellings and is not a sandbox.
 - In Claude Code on Windows, a `Bash` command is no longer read as a PowerShell command too: a comma or parentheses do not make a list, so `rm src/a,b.txt` writes one file. The advice of 0.5.1 to quote such a name in Git Bash is no longer needed there. It still applies to Antigravity and Codex CLI, which do not tell the hook which shell runs a command. Paths with backslashes, `/c/...` or short names are still checked.

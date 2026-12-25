@@ -1,6 +1,0 @@
-{
-  "schema": "d3n-swarm/spec@1",
-  "id": "2026-12-25-reviewer-reading",
-  "title": "Let reviewers run plain reading commands",
-  "plans": [{ "id": "01-reading-commands" }]
-}
