@@ -91,6 +91,28 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Compare task pairs → `[plan-audit]`** (superpowers `preflight`): for each pair of tasks sharing a file or interface, compare what one produces with what the other consumes.
   - **Observability → `d3n-brainstorm`** (spec-kit `clarify`): ask which logs, metrics or traces will show that the feature is failing. The 6 dimensions do not cover this.
 
+- **Look for an existing solution first, and write less code** *(2026-12-25, idea from the user, not built)*
+  - **Problem:** no prompt asks for it. `d3n-brainstorm` compares 2–3 options for a decision, but none of them has to be a library or a platform feature. `code-agent` and `quality-reviewer` only watch for speculative helpers. So an agent can write its own date, CSV or validation code without anyone asking why.
+  - **Idea:** for each part of a solution that is not trivial, check in this order and stop at the first that fits: code already in the repo, the standard library or the platform, a dependency that is already installed, a maintained library, own code.
+  - **Source to distill:** [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) (MIT, read in version 5.4.0). In our own words and with credit, take:
+    - the order above, preceded by "does it need to exist at all?";
+    - the smallest complete change: lazy about the solution, never about callers, tests and fixtures that the change breaks;
+    - what is never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, anything the plan asks for;
+    - a `shortcut: <limit>, <when to upgrade>` comment for a known limit;
+    - from `ponytail-review`: the kinds of needless code (delete, reuse, standard library, one-implementation abstraction, near-copies) and "no concrete case, no finding".
+  - **Leave out:** the levels, the session mode, the reply style, and "leave one small test", because the `test-agent` owns the tests here. "Skip what nobody asked for" must not drop an acceptance criterion: the plan wins.
+  - **Its own benchmark** (Opus 5.5, 39 tasks, 5 runs each, against no skill) reports 53% less code, 26% less cost and the same share of hidden checks passed. It measured a single agent, not a swarm, so it does not show the gain here.
+  - **Try it first without building anything:** copy `skills/ponytail` into a repo and list it for `code-agent` under `skills`. Compare with and without it, in sessions where the ponytail plugin is off, because its hooks may add the same text.
+  - **Where it goes:**
+    - `d3n-brainstorm`: one option of each major decision is an existing solution, or the ADR says why none fits.
+    - `d3n-plan-intake`: the plan names the libraries and helpers to use, because a worker cannot add a dependency on its own.
+    - `code-agent`: search the repo for a helper first. If a library would replace much of the task, report it under `GAPS` instead of adding it.
+    - `quality-reviewer`: report code that repeats a helper of the repo or a standard function, and name the replacement.
+  - **Check a library before choosing it:** maintained, licence, size, known vulnerabilities, and that the needed function really exists in that version. Look it up, never from memory: names of packages can be made up.
+  - **Balance:** a dependency for a few lines is worse than the few lines. Own code is right when the rule is specific to the product or the library covers only a part.
+  - **To decide:** a separate skill, or one or two sentences in the prompts above. Recommended: the sentences, because a rule for every solution must not depend on someone calling a skill. Measure as for other prompt changes: a few tasks with a known existing solution, with and without the text, and count both reinvented code and needless dependencies.
+  - **Related:** "Let a worker add dependencies that the plan gives it".
+
 - **Distill `docs/LESSONS.md` when it grows** *(2026-12-23, user agreed to record it; do right after `2026-12-23-autonomy`)*
   - **Status:** the reminder (`close`, from 40 lessons) and the procedure ([`spec/DISTILL.md`](../spec/DISTILL.md)) are done in [`2026-12-23-plan-quality`](specs/2026-12-23-plan-quality/design.md), plan `04-lessons-distill`.
   - **First distilling, 2026-12-23:** 53 lessons became 28: 6 were already covered by tests, 4 became prompt lines, 5 were outdated or covered elsewhere, 10 were merged.
@@ -192,6 +214,75 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Work that a skill asks for** was reported as unrequested or unexplained by most reviewers (Minor), and one orchestrator reopened the task to remove it before any review. `review start` now names the skills of the workers, and the orchestrator prompt forbids such a reopen.
   - **Not tried live:** Antigravity and Codex CLI.
   - **Limits:** a worker can change a skill that another worker reads, if its globs allow it. A skill in an ignored folder is not checked for changes, nor is a link in the middle of a chain of links; such a skill is still named in `workers`. On Windows, a skill behind a junction that is swapped for one of the same size in the same second is not seen as changed.
+
+- **Let a worker add dependencies that the plan gives it** *(2026-12-25, seen in a live Claude Code run on a new web app; not built)*
+  - **Status:** planned for 0.7.1 in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), not started.
+  - **Problem:** during a run the hook refuses every dependency change, whatever the task owns (`DEPS` in `scripts/lib/hook-rules.mjs`, the check in `scripts/lib/guard-v3.mjs`). A plan for a new project gave `package.json` and `package-lock.json` to its first task and listed the packages in the contract. The run stopped there until the human ran `npm install`. Neither `plan check` nor the plan audit had seen it coming. Every new project meets this.
+  - **Idea:** allow the change when the running task owns both the manifest and the lockfile. The human approved that plan, so do not ask again. Start with npm, pnpm, yarn and bun; the other tools stay refused.
+  - **Still refused:** tasks without both files, reviewers, global installs (`-g`), and packages from a URL, git or a local path.
+  - **The plan names the packages it adds,** and the spec reviewer compares that list with the manifest. `plan check` warns when a plan names new packages and no task owns both files.
+  - **Trade-off:** many packages run their own code while they are installed, and the hook does not see what that code does. To decide: allow it, or require `--ignore-scripts` and list the packages that need their scripts.
+  - **To check:** other tasks that run while `node_modules` changes, monorepos with several manifests, a lockfile that does not exist yet, and how the hook finds the task of a worker on Antigravity and Codex CLI. The prompts of `code-agent` and the README (`Mutating dependency installs are blocked during runs`) and `spec/TOOL_POLICY.md` need the same change.
+  - **Until then:** install the packages before `start`, and commit them.
+
+- **A fix goes back to review without a test** *(2026-12-25, seen in a live Claude Code run on a new web app; do first)*
+  - **Status:** planned for 0.7.1 in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), not started.
+  - **Problem:** the orchestrator had four review findings fixed, noted that the fixes had no test of their own, and started the reviews anyway. `quality` failed for the missing tests, the reopen cap was reached, and the human had to run `plan amend`. One whole round was avoidable.
+  - **Cause:** the `On FAIL` step says to break the fix once and see a test fail, but not what to do when no test does.
+  - **Idea:** in `agents/orchestrator.md` and `skills/agent-swarm/SKILL.md`: when a finding is a wrong behavior, reopen the task that owns the tests together with the code task, and start the reviews only when a test fails without the fix. The file `orchestrator.md` is at its limit of 90 lines, so this goes into the existing bullet.
+  - **To check:** the reopen cap counts per task, so the test task is used up as fast as the code task.
+
+- **UI reviews find the defects one round at a time** *(2026-12-25, same run)*
+  - **Status:** planned for 0.7.1 in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), not started.
+  - **Seen:** four rounds of reviews. The `ui` reviews failed for a double press that acted on the next item, then for focus hidden behind a sticky bar, then for an error message outside the viewport on a long list. The last one was probably there from the start. All were real.
+  - **Idea:** add to `d3n-ui-audit`, and have `code-agent` read the same list when its task touches screens, so that the defects do not arise:
+    1. After a failed action the message is inside the viewport, next to the control that was pressed; try the last item of a long list on 360x640.
+    2. With Tab and Shift+Tab, no focused control is hidden, even partly, by a fixed or sticky bar.
+    3. Two or three quick clicks, taps or Enter presses act once, and never on the item that moves into the place of the first.
+    4. Forms and dialogs work at 360x330 (on-screen keyboard open) and with text at 200%.
+    5. A control that is saving shows it, and a blocked control shows why.
+    6. The first full review lists each check with its result under `Evidence:`.
+  - **Sources read:** [`nextlevelbuilder/ui-ux-pro-max-skill`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT, commit 7ecc21c) has the best list of rules (`references/quick-reference.md`, 28 KB; it names focus hidden by sticky bars and errors near the problem). Not the whole skill: it wants to generate a design system and searches with Python, which the hook refuses for `ui-agent`. [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable) (Apache-2.0, commit dfc1d23) is about visual design and needs its own program, so it fits a separate polishing step. The UI skills of `addyosmani/agent-skills` do not name the hidden focus or the message outside the viewport.
+  - **Being tried:** a small skill `ui-checks` (the five checks plus that list) for `code-agent` and `ui-agent` in the same project, from its second plan on. Compare the number of `ui` rounds and findings; the plans differ, so it is a signal only.
+
+- **Use skills without copying them by hand (`d3n-swarm skill add`)** *(2026-12-25, asked by the user; start after the live run on the new web app is finished, planned for 0.8.0)*
+  - **Problem:** for each project someone has to clone a repo, copy the folder, edit `.swarm/config.json` and commit.
+  - **What every project needs goes into the bundle instead.** The UI checks above become part of `d3n-ui-audit`, so nobody has to configure anything. The command is for skills that are a matter of taste.
+  - **Commands:**
+    - `d3n-swarm skill add <git-url|folder> --skill <name> --role <role>[,<role>]`: copy one skill into `agent-skills/<name>/` and add it to `skills` of each role.
+    - `d3n-swarm skill list`: each skill with its roles, source, commit, and whether the copy was edited or is missing.
+    - `d3n-swarm skill update [<name>]`: show the diff to the newest version and copy it after the human confirms. An edited copy is never overwritten without asking.
+    - `d3n-swarm skill remove <name> [--role <role>]`: take it out of the config; delete the folder only when no role uses it and the human confirms.
+      - Helper skills that were copied along: name those that no remaining skill needs, and ask whether to remove them too. Keep a helper that another skill still refers to, or that is assigned to a role itself. Two helpers that only refer to each other count as not needed.
+      - Refused during a run, and for agents, like `add`.
+  - **Which skills:** any folder with a `SKILL.md`, from any git repo or a local folder, also one the user wrote. It does not have to be made for agent-swarm. When a repo holds several, list them and let the human choose; the same skill often exists once per harness (`.claude/skills`, `.cursor/skills`), so show each path.
+  - **Steps of `add`:**
+    1. Refuse during a run, like the installer, and with uncommitted changes in the files it writes.
+    2. Clone shallowly into a temporary folder. Run nothing from it: no hooks, no submodules, no install scripts.
+    3. Copy the folder with links resolved, as `cp -RL` does. Refuse a link that leaves the cloned repo, and names that the config schema does not accept.
+    4. Show the files, the sizes, the licence and the text of `SKILL.md`. Print the warnings below. Ask for confirmation in a terminal; without one, stop, so that an agent cannot add a skill.
+    5. Write the folder, the config and the source (URL, path, commit, date, licence, hash of the files). Do not commit. Say what to commit before the next `start`.
+  - **The human knows what they add (first version):** before the confirmation, `add` prints one of three levels with the reasons and `file:line`:
+    - *works fully*: text only;
+    - *works in part*: scripts that the hook refuses for the chosen role, or references that are not copied;
+    - *not recommended*: it cannot work without an MCP server or a hook of its own.
+    The check is a text search and can miss things, so the text of `SKILL.md` is always shown too. The human decides.
+  - **Skills that call other skills (first version):** find the names (`superpowers:<name>`, or the name of another skill folder of the same source), and offer to copy them too. Go one level deep only, because such collections refer to each other a lot, and list what stays unresolved. The copied text is not changed. The config must tell a helper skill from an assigned one, and the brief must name its path, so that an agent can find it when the main skill mentions it.
+  - **Which skills were used (first version):** the exit record of a worker and the `Evidence:` of a reviewer name each skill that was read and each step that was skipped, with the reason. This is what the agent says, not proof. The final report to the human sums it up.
+  - **Hooks of a skill are never run or installed.** They are code that starts by itself with the rights of the user, and they could change a command after our hook has checked it. A hook that only adds instructions is not needed, because the brief already hands the skill over. For anything else the human installs the plugin in the normal way.
+  - **`skill list` says that it knows only the skills of the config.** A plugin that the human installed can reach the workers too: the ponytail plugin added its text to every subagent of the live run.
+  - **Scripts for reviewers:** the human can allow a command in `commands.readOnly`; the warning names that option and says that the hook cannot tell whether the script writes files.
+  - **Not checked:** whether subagents can use an MCP server at all, given the tool lists in `agents/*.md`.
+  - **Other warnings, not refusals:**
+    - text that asks to commit, push, start subagents or skip checks: the role wins, but the human should read it;
+    - no licence file; a very large folder; more than two skills for one role.
+  - **Not:** paths outside the repo or a download at `start`. Then teammates and CI get other skills than the author, a run depends on the network, and a skill can change without anyone reading it. This keeps the decision of [`2026-12-25-role-skills`](specs/2026-12-25-role-skills/design.md). Also not: skills for the orchestrator, a marketplace, automatic updates.
+  - **To decide:**
+    - where the source is noted: a file such as `agent-skills/sources.json`, or the config (older versions refuse unknown keys);
+    - favorites per user (for example `~/.config/d3n-swarm/skills.json`) and `skill add --favorites`, to set up a new project in one step;
+    - whether a private repo works with the git login of the user, and what the command says when it does not.
+  - **Tests:** a local git repo as the source, so no network; a link that leaves the repo; a skill name twice in one repo; an existing folder with the same name; a source without `SKILL.md`; one skill for each of the three levels; a reference to a skill that exists, one that does not, and two skills that refer to each other; an edited copy on `update`; `remove` with a helper that is still needed, one that is not, one that is also assigned to a role, and two that only refer to each other; a run in another worktree; no terminal; Windows paths. The hook must refuse `skill add`, `update` and `remove` for agents (`spec/TOOL_POLICY.md` and the "never run" lists too).
+  - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
