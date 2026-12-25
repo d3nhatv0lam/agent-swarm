@@ -315,7 +315,7 @@ describe("Tier 1: sessionId->taskId pinning, hybrid fail-closed, shell lane guar
     assert.equal(verdict("cd src", "docs-agent"), "deny", "docs-agent has no shell");
   });
 
-  test("5. Configurable retries caps: maxAttempts, maxQuotaRetries, maxReopens, maxReviewStarts — independent counters & amend reset", (t) => {
+  test("5. Configurable retries caps: maxAttempts, maxQuotaRetries, maxReopens, maxReviewStarts — independent counters & amend", (t) => {
     const customConfig = {
       schema: "d3n-swarm/config@1",
       retries: {
@@ -399,14 +399,14 @@ describe("Tier 1: sessionId->taskId pinning, hybrid fail-closed, shell lane guar
     assert.equal(rq1.status, 0, rq1.stderr || rq1.stdout);
     assert.equal(rq1.json.attempts, 1);
 
-    // Safe amend clears reviews -> spec review counter resets to 0
+    // An amend that no human confirmed keeps the count.
     assert.equal(
-      runSwarmCli(["plan", "amend", "--reason", "clear reviews", "--token", tok, "--json"], { cwd: repoRoot }).status,
+      runSwarmCli(["plan", "amend", "--reason", "keep the count", "--token", tok, "--json"], { cwd: repoRoot }).status,
       0
     );
     const rAfterAmend = runSwarmCli(["review", "start", "spec", "--model", revModel, "--token", tok, "--json"], { cwd: repoRoot });
-    assert.equal(rAfterAmend.status, 0, rAfterAmend.stderr || rAfterAmend.stdout);
-    assert.equal(rAfterAmend.json.attempts, 1);
+    assert.equal(rAfterAmend.status, 2, rAfterAmend.stderr || rAfterAmend.stdout);
+    assert.equal(rAfterAmend.json.code, "E_ATTEMPTS_EXHAUSTED");
 
     // Schema rejects out-of-range retries config (e.g. maxAttempts: 99)
     fs.writeFileSync(

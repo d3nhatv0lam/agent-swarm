@@ -51,10 +51,10 @@ function parseStartArgs(args) {
 }
 
 /** What the reviewer must read: the files changed since its last complete review, or everything. */
-function reviewScope(fsImpl, { repoRoot, currentDir }, kind, prevReview, files, full) {
+function reviewScope(fsImpl, { repoRoot, currentDir }, kind, prevReview, planFp, files, full) {
   const fullScope = (reason) => ({ mode: "full", reason });
   if (full) return fullScope("requested");
-  if (!prevReview) return fullScope("first");
+  if (!prevReview || prevReview.planFp !== planFp) return fullScope("first");
 
   const review = readReviewVerdict(fsImpl, currentDir, kind);
   if (review === null || review.verdict === "INCONCLUSIVE") return fullScope("inconclusive");
@@ -116,7 +116,7 @@ export async function start(args = [], ctx = {}) {
       fail(
         "E_ATTEMPTS_EXHAUSTED",
         { kind, attempts: prevAttempts, maxReviewStarts: caps.maxReviewStarts },
-        `Review "${kind}" reached start limit (${caps.maxReviewStarts}); escalate to human or amend plan`
+        `Review "${kind}" reached start limit (${caps.maxReviewStarts}); ask the human to run plan amend without --token, or abort`
       );
     }
 
@@ -172,7 +172,7 @@ export async function start(args = [], ctx = {}) {
       ...(fsOverride ? { fs: fsImpl } : {})
     });
     const fp = fpOfFiles(files);
-    const scope = reviewScope(fsImpl, paths, kind, prevReview, files, full);
+    const scope = reviewScope(fsImpl, paths, kind, prevReview, run.planFp, files, full);
     const startedAt = now().toISOString();
     const nextAttempts = prevAttempts + 1;
     const nextRun = {

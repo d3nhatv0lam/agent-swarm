@@ -839,7 +839,7 @@ describe("AC-2..AC-7 / TC-01..TC-06, TC-10, Contracts §8 D1/D5/D6: tasks, revie
     assert.deepEqual(safeRes.json.reset, []);
 
     const afterSafe = readRun(paths).run;
-    assert.deepEqual(afterSafe.reviews, {});
+    assert.notEqual(afterSafe.reviews.spec.planFp, afterSafe.planFp); // kept for its count only
     assert.equal(afterSafe.amendments.length, 1);
     assert.equal(afterSafe.amendments[0].human, false);
     assert.equal(afterSafe.tasks.length, 3);

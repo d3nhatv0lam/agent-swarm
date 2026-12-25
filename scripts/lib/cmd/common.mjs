@@ -261,7 +261,7 @@ export const FIX_HINTS = Object.freeze({
   E_MODEL_NOT_ALLOWED: "select a model listed in details.allowed (from the plan, the repo config, or models.json)",
   E_MODEL_DIVERSITY: "select a reviewer model different from the implementer model",
   E_BAD_TASK_STATE: "check task state with d3n-swarm status before transitioning",
-  E_ATTEMPTS_EXHAUSTED: "escalate to a human; task retry attempts are exhausted",
+  E_ATTEMPTS_EXHAUSTED: "escalate to a human; a retry cap is reached",
   E_DEPS_OPEN: "complete all dependency tasks or plans before starting",
   E_TEST_GLOB_IN_BUILDER: "move test-shaped globs from builder tasks to a test-agent task",
   E_NO_EVIDENCE: "run d3n-swarm verify --token <token>; after a group merge there is no run to verify: the merged code fails its tests, so stop and let a human decide on the fix",

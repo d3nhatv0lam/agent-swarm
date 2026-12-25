@@ -14,6 +14,7 @@ import {
   readJsonCapped
 } from "./common.mjs";
 import { snapshotPlan } from "./guards.mjs";
+import { changesBetween, show } from "../config-edit.mjs";
 import { confirmHuman } from "../human.mjs";
 import { checkPlan, loadTestGlobs } from "../plancheck.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
@@ -120,46 +121,50 @@ function canonical(v) {
   return JSON.stringify(canonicalize(v));
 }
 
-// Keyed by task id, so moving a list to another task is a change too.
-function packagesByTask(plan) {
-  return canonical(Object.fromEntries((plan.tasks ?? []).filter((t) => t.packages).map((t) => [t.id, t.packages])));
+const byId = (list, valueOf) => Object.fromEntries((list ?? []).map((x) => [x.id, valueOf(x)]));
+
+function listChanges(before, after, label) {
+  const [a, b] = [before ?? [], after ?? []].map(canonicalize);
+  const [aIds, bIds] = [a, b].map((list) => list.map((x) => x.id));
+  // A repeated id (allowed for invariants) would hide an entry from a comparison by id.
+  if ([aIds, bIds].some((ids) => new Set(ids).size < ids.length)) return changesBetween(a, b, label);
+  const changes = changesBetween(byId(a, (x) => x), byId(b, (x) => x), label);
+  const common = (ids, others) => canonical(ids.filter((id) => others.includes(id)));
+  if (common(aIds, bIds) !== common(bIds, aIds)) changes.push(`${label}: order changed`);
+  return changes;
 }
 
-function detectRisk(run, snapshot, planObj, newContracts) {
-  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
-    return true;
-  }
-  if (typeof snapshot.planFp === "string") {
-    if (snapshot.planFp !== run.planFp) return true;
-  } else if (Array.isArray(run.amendments) && run.amendments.length > 0) {
-    return true;
+// Keyed by task id, so moving a list to another task is a change too.
+const packagesByTask = (plan) => byId((plan.tasks ?? []).filter((t) => t.packages), (t) => t.packages);
+
+/** What needs a human in this amendment, one line per change; empty when nothing does. */
+function riskyChanges(run, snapshot, planObj, newContracts) {
+  const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const oldPlan = isMap(snapshot) ? snapshotPlan(snapshot) : null;
+  const amendedBefore = Array.isArray(run.amendments) && run.amendments.length > 0;
+  const fpFits = typeof snapshot?.planFp === "string" ? snapshot.planFp === run.planFp : !amendedBefore;
+  if (!oldPlan || !fpFits) {
+    return [
+      "the stored copy of the approved plan is missing or out of date, so the changes cannot be compared; read the whole plan",
+      ...Object.entries(packagesByTask(planObj)).map(([id, list]) => `packages.${id} ${show(list)}`)
+    ];
   }
 
-  const oldPlan = snapshotPlan(snapshot);
-  if (!oldPlan) {
-    return true;
-  }
-
-  if (canonical(oldPlan.acs) !== canonical(planObj.acs)) return true;
-  if (packagesByTask(oldPlan) !== packagesByTask(planObj)) return true;
-  if (canonical(oldPlan.invariants ?? null) !== canonical(planObj.invariants ?? null)) return true;
-  if (canonical(oldPlan.reviews ?? ["spec", "quality"]) !== canonical(planObj.reviews ?? ["spec", "quality"])) {
-    return true;
-  }
-  if (canonical(oldPlan.verify ?? null) !== canonical(planObj.verify ?? null)) return true;
-  if (canonical(oldPlan.models ?? null) !== canonical(planObj.models ?? null)) return true;
-  if (canonical(oldPlan.contracts ?? []) !== canonical(planObj.contracts ?? [])) return true;
-
-  const oldContracts =
-    snapshot.contracts && typeof snapshot.contracts === "object" && !Array.isArray(snapshot.contracts)
-      ? snapshot.contracts
-      : null;
-  for (const cp of planObj.contracts ?? []) {
-    if (!oldContracts || !Object.hasOwn(oldContracts, cp)) return true;
-    if (lf(oldContracts[cp]) !== lf(newContracts[cp])) return true;
-  }
-
-  return false;
+  const between = (a, b, label) => changesBetween(canonicalize(a), canonicalize(b), label);
+  const oldContracts = isMap(snapshot.contracts) ? snapshot.contracts : {};
+  const oldList = oldPlan.contracts ?? [];
+  return [
+    ...listChanges(oldPlan.acs, planObj.acs, "acs"),
+    ...between(packagesByTask(oldPlan), packagesByTask(planObj), "packages"),
+    ...listChanges(oldPlan.invariants, planObj.invariants, "invariants"),
+    ...between(oldPlan.reviews ?? ["spec", "quality"], planObj.reviews ?? ["spec", "quality"], "reviews"),
+    ...between(oldPlan.verify, planObj.verify, "verify"),
+    ...between(oldPlan.models, planObj.models, "models"),
+    ...between(oldList, planObj.contracts ?? [], "contracts"),
+    ...(planObj.contracts ?? [])
+      .filter((cp) => oldList.includes(cp) && (!Object.hasOwn(oldContracts, cp) || lf(oldContracts[cp]) !== lf(newContracts[cp])))
+      .map((cp) => `contract ${show(cp)}: content changed`)
+  ];
 }
 
 function writeSnapshotAtomic(fsImpl, snapshotPath, snapshotObj) {
@@ -258,20 +263,27 @@ export async function amend(args = [], ctx = {}) {
     // Risk detection against plan.snapshot.json
     const snapshotPath = path.join(paths.currentDir, "plan.snapshot.json");
     const snapshot = readJsonCapped(fsImpl, snapshotPath);
-    const isRisky = detectRisk(run, snapshot, planObj, newContracts);
+    const changes = riskyChanges(run, snapshot, planObj, newContracts);
+    const isRisky = changes.length > 0;
+    // Agents always pass the token; without it, someone at a terminal can confirm any amendment to reset the retry counts.
+    const byHuman = isRisky || (token === undefined && io?.isTTY === true);
 
     // Approval
-    if (isRisky) {
+    if (byHuman) {
       const ok = await confirmHuman({
         expect: run.planId,
         io,
-        prompt: `Type ${run.planId} to confirm risky plan amend: `
+        prompt: `${
+          isRisky ? `This amendment changes:\n${changes.map((c) => `  ${c}`).join("\n")}\n` : "Nothing in this amendment is risky.\n"
+        }It also clears all reviews, which must run again, and resets the review and reopen counts.\n${
+          resetTasks.length > 0 ? `It resets the retry counts of ${show(resetTasks)}.\n` : ""
+        }Type ${run.planId} to confirm ${isRisky ? "risky " : ""}plan amend: `
       });
       if (!ok) {
         fail(
           "E_AMEND_NEEDS_HUMAN",
-          { planId: run.planId },
-          "Risky plan amendment requires human TTY confirmation"
+          { planId: run.planId, changes },
+          "This plan amendment requires human TTY confirmation"
         );
       }
     } else {
@@ -298,7 +310,7 @@ export async function amend(args = [], ctx = {}) {
           history: Array.isArray(prev.history) ? [...prev.history] : []
         };
         if (prev.reopens !== undefined) {
-          merged.reopens = isRisky ? 0 : prev.reopens;
+          merged.reopens = byHuman ? 0 : prev.reopens;
         }
         if (prev.effort !== undefined) {
           merged.effort = prev.effort;
@@ -377,7 +389,8 @@ export async function amend(args = [], ctx = {}) {
       requiredReviews,
       verifyCmd,
       tasks: mergedTasks,
-      reviews: {},
+      // Kept for the retry count: once the plan changed, their planFp no longer fits, so close and the next review ignore the verdict.
+      reviews: byHuman ? {} : run.reviews,
       // A result of another test command proves nothing about this one.
       verify: isRisky || canonical(verifyCmd) !== canonical(run.verifyCmd) ? null : (run.verify ?? null),
       amendments: [
@@ -387,7 +400,7 @@ export async function amend(args = [], ctx = {}) {
           oldFp: run.planFp,
           newFp,
           reason,
-          human: isRisky
+          human: byHuman
         }
       ]
     };
@@ -400,7 +413,7 @@ export async function amend(args = [], ctx = {}) {
       exitCode: 0,
       result: envelope({
         planFp: newFp,
-        human: isRisky,
+        human: byHuman,
         reset: resetIds
       })
     };

@@ -325,7 +325,7 @@ export async function reopen(args = [], ctx = {}) {
       throwFail(
         "E_ATTEMPTS_EXHAUSTED",
         { task: id, reopens: prevReopens, maxReopens: caps.maxReopens },
-        `Task "${id}" reached reopen limit (${caps.maxReopens}); escalate to human or amend plan`
+        `Task "${id}" reached reopen limit (${caps.maxReopens}); ask the human to run plan amend without --token, or abort`
       );
     }
 

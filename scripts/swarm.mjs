@@ -379,6 +379,9 @@ function formatHumanFailure(subcmd, rest, result) {
   const lines = [formatRefusal(result)];
   if (subcmd === "update" && result.details?.path) lines.push(`the run is in ${result.details.path}`);
   if (result.code === "E_USAGE" && result.details?.specDir) lines.push(result.message);
+  if (result.code === "E_AMEND_NEEDS_HUMAN" && Array.isArray(result.details?.changes)) {
+    lines.push(...result.details.changes.map((c) => `change: ${sanitizeLine(c)}`));
+  }
   const showErrors =
     subcmd === "start" ||
     (subcmd === "plan" && rest[0] === "check") ||

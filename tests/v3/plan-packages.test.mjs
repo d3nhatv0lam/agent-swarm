@@ -260,6 +260,7 @@ describe("AC-4: plan amend", () => {
     "adds an entry": [planOf(full), planOf(code({ packages: [...LIST, "zod"] }))],
     "removes an entry": [planOf(full), planOf(code({ packages: LIST.slice(0, 2) }))],
     "changes the version of an entry": [planOf(full), planOf(code({ packages: ["react", "@types/node", "vite@^8"] }))],
+    "only reorders the entries": [planOf(full), planOf(code({ packages: LIST.toReversed() }))],
     "adds a task with packages": [
       planOf(code({ globs: ["src/**"] })),
       planOf(code({ globs: ["src/**"] }), code({ id: "t-2", globs: ["lib/**", ...NPM], packages: ["zod"] }))
@@ -269,6 +270,14 @@ describe("AC-4: plan amend", () => {
       planOf(full, lib),
       planOf(code({ globs: ["src/**"] }), code({ id: "t-2", globs: ["lib/**", ...NPM], packages: LIST }))
     ]
+  };
+
+  // What the question must show of each case.
+  const SHOWN = {
+    "adds packages to a task": 'packages.t-1 (none) -> ["react","@types/node","vite@^7"]',
+    "changes the version of an entry": 'packages.t-1 ["react","@types/node","vite@^7"] -> ["react","@types/node","vite@^8"]',
+    "only reorders the entries": 'packages.t-1 ["react","@types/node","vite@^7"] -> ["vite@^7","@types/node","react"]',
+    "removes a task with packages": 'packages.t-1 ["react","@types/node","vite@^7"] -> (none)'
   };
 
   for (const [label, [before, after]] of Object.entries(CASES)) {
@@ -287,9 +296,15 @@ describe("AC-4: plan amend", () => {
       assert.equal(noTty.status, 2, out(noTty));
       assert.equal(noTty.json.code, "E_AMEND_NEEDS_HUMAN");
       assertUntouched("no terminal");
+      assert.ok(noTty.json.details.changes.length > 0);
+      if (SHOWN[label]) assert.deepEqual(noTty.json.details.changes, [SHOWN[label]]);
 
-      const amendWith = (answer) =>
-        amendCmd.amend(["--reason", "packages", "--json"], makeCmdCtx(repo.repoRoot, { io: makeMockIo([answer]) }));
+      const amendWith = async (answer) => {
+        const io = makeMockIo([answer]);
+        const res = await amendCmd.amend(["--reason", "packages", "--json"], makeCmdCtx(repo.repoRoot, { io }));
+        for (const change of noTty.json.details.changes) assert.ok(io.prompts[0].includes(change), io.prompts[0]);
+        return res;
+      };
       const wrong = await amendWith("no");
       assert.equal(wrong.exitCode, 2, JSON.stringify(wrong));
       assert.equal(wrong.result.code, "E_AMEND_NEEDS_HUMAN");
@@ -303,6 +318,62 @@ describe("AC-4: plan amend", () => {
       assert.equal(repo.run().amendments.at(-1).human, true);
     });
   }
+
+  test("a risky amend names every kind of change, and shows control characters escaped", (t) => {
+    const before = { ...planOf(full), invariants: [{ id: "INV-01", text: "old" }] };
+    const repo = startRun(t, before);
+    const ac = { ...before.acs[0], ears: "THE SYSTEM SHALL \u001b[2K hide." };
+    writePlan(repo, { ...before, acs: [ac], invariants: [], reviews: ["spec"], verify: { test: ["node", "-v"] } });
+    const args = ["plan", "amend", "--reason", "x", "--token", repo.token];
+    const { changes } = cli(repo, ...args).json.details;
+    assert.deepEqual(changes, [
+      `acs.AC-1.ears ${JSON.stringify(before.acs[0].ears)} -> "THE SYSTEM SHALL \\u001b[2K hide."`,
+      'invariants.INV-01.id "INV-01" -> (none)',
+      'invariants.INV-01.text "old" -> (none)',
+      'reviews ["spec","quality"] -> ["spec"]',
+      `verify.test ${before.verify ? JSON.stringify(before.verify.test) : "(none)"} -> ["node","-v"]`
+    ]);
+    const plain = runSwarmCli(args, { cwd: repo.repoRoot });
+    for (const change of changes) assert.ok((plain.stdout + plain.stderr).includes(change), plain.stdout + plain.stderr);
+  });
+
+  test("a risky amend hides no entry: repeated ids, a new order, models and a task called constructor", async (t) => {
+    const inv = (id, text) => ({ id, text });
+    const ac = (id) => ({ id, ears: `THE SYSTEM SHALL do ${id}.` });
+    const before = {
+      ...planOf(full, code({ id: "constructor", globs: ["lib/**"] })),
+      acs: [ac("AC-1"), ac("AC-2")],
+      invariants: [inv("INV-01", "never delete")]
+    };
+    const repo = startRun(t, before);
+    const changesOf = (over) => {
+      writePlan(repo, { ...before, ...over });
+      return cli(repo, "plan", "amend", "--reason", "x", "--token", repo.token).json.details?.changes;
+    };
+    assert.deepEqual(changesOf({ invariants: [inv("INV-01", "may delete"), inv("INV-01", "never delete")] }), [
+      'invariants [{"id":"INV-01","text":"never delete"}] -> [{"id":"INV-01","text":"may delete"},{"id":"INV-01","text":"never delete"}]'
+    ]);
+    assert.deepEqual(changesOf({ acs: [ac("AC-2"), ac("AC-1")] }), ["acs: order changed"]);
+    assert.deepEqual(changesOf({ acs: [ac("AC-2"), { ...ac("AC-1"), ears: "THE SYSTEM SHALL x." }] }), [
+      'acs.AC-1.ears "THE SYSTEM SHALL do AC-1." -> "THE SYSTEM SHALL x."',
+      "acs: order changed"
+    ]);
+    const [entry] = loadModels(REPO_ROOT).weights.normal;
+    assert.deepEqual(changesOf({ models: { normal: [entry] } }).map((c) => c.split(" ")[0]), ["models.normal"]);
+    const moved = planOf(code({ globs: ["src/**"] }), code({ id: "constructor", globs: ["lib/**", ...NPM], packages: ["zod"] }));
+    assert.deepEqual(changesOf({ tasks: moved.tasks }), [
+      'packages.t-1 ["react","@types/node","vite@^7"] -> (none)',
+      'packages.constructor (none) -> ["zod"]'
+    ]);
+  });
+
+  test("without a usable snapshot the question says so and lists the packages it would allow", (t) => {
+    const repo = startRun(t, planOf(full));
+    fs.writeFileSync(repo.snapFile, "{}");
+    const { changes } = cli(repo, "plan", "amend", "--reason", "x", "--token", repo.token).json.details;
+    assert.match(changes[0], /cannot be compared/);
+    assert.deepEqual(changes.slice(1), ['packages.t-1 ["react","@types/node","vite@^7"]']);
+  });
 
   test("AC-4 / TC-08: an amend that changes only the title, or a task without packages, needs no human and keeps the list", async (t) => {
     const plan = planOf(full, lib);
