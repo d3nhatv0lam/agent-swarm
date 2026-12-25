@@ -3,7 +3,7 @@
 Multi-agent orchestration CLI and runtime hooks for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex CLI (`codex`)**, and generic **`AGENTS.md`** repositories. Only Antigravity and Claude Code have been tried in real sessions; Codex CLI and generic are [experimental](#supported-harnesses).
 
 [![CI](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/d3nhatv0lam/agent-swarm/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.7.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -75,7 +75,7 @@ npx @d3nhatv0lam/agent-swarm --local --harness claude,codex --shim-dir ~/.local/
 npx @d3nhatv0lam/agent-swarm --global --harness all --shim-dir ~/.local/bin -y
 ```
 
-To pin a version, use `npx @d3nhatv0lam/agent-swarm@0.7.0`. `npm install -g @d3nhatv0lam/agent-swarm` followed by `agent-swarm` also works, but it needs npm's global `bin` folder on `PATH` and can leave you with two copies of `d3n-swarm`.
+To pin a version, use `npx @d3nhatv0lam/agent-swarm@0.7.1`. `npm install -g @d3nhatv0lam/agent-swarm` followed by `agent-swarm` also works, but it needs npm's global `bin` folder on `PATH` and can leave you with two copies of `d3n-swarm`.
 
 > **Installing directly from GitHub (pre-publish / bleeding edge):** Pass `--allow-git=all` on newer npm versions (`npm install -g --allow-git=all github:d3nhatv0lam/agent-swarm` or `npx --allow-git=all github:d3nhatv0lam/agent-swarm`), or clone locally and run `npm install && npm install -g .`.
 

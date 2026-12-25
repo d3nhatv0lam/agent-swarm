@@ -78,3 +78,22 @@ At the end of the third bullet of section 3 (`present **2–3 concrete options w
 ## C-10 Limits of plan 02
 
 All other text of the four files stays, also the numbers of rules and items. Nothing under `scripts/` changes. No model names, and no new `<bundle>` paths.
+
+## Trial, 2026-12-25 (Claude, ponytail plugin off)
+
+| What | Result |
+|---|---|
+| Review benchmark, final prompt, one run each | `case-06` found, `case-02` clean. All four lines are there, and `Proof` says `read`. |
+| `code-agent`, Sonnet, 4 tasks, 2 runs each way | No difference: it reused what exists with and without C-06. |
+| `code-agent`, Haiku, the same | CSV task: the installed library 2 of 2 times with C-06 (11-12 lines), 0 of 2 without (63-68 lines). No gain in the other three tasks. |
+| `code-agent`, all 32 runs | Every hidden test passed, no package was added. |
+| `quality-reviewer`, Opus, a rewritten helper | Without C-07 blocked 4 of 4. With the first C-07 (severity sentence) 0 of 4. With the final C-07 4 of 4. |
+| `d3n-brainstorm`, Opus, one question | Offered a library that it had looked up and tried, next to own code and entering dates by hand. |
+| Live session 1, Sonnet as orchestrator, from the request to `close` | The plan named the helper and the installed CSV library with its options, the workers used both, both reviews passed, and a `Minor` cost no extra round. All 20 tests passed, 5 of them hidden from the session. |
+| Live session 2, a real defect behind green tests, from the reviews to `close` | `spec` failed with all four lines and `Proof: read`. The orchestrator reproduced the defect, reopened the tests first and then the code with scenario and cause, and the next review passed. A `Minor` went into Known Gaps. |
+
+All of it cost about $6.
+
+So C-07 shows no gain on this case, only that it does no harm.
+
+Small tasks and few runs: a signal, no proof. Not tried: Codex CLI, Antigravity, Windows, and the new form of a finding in live `security` and `ui` reviews.
