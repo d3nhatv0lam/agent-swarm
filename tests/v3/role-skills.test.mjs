@@ -37,10 +37,12 @@ const EXPECTED_WORKERS_NOTE =
 const EXPECTED_REOPEN_SENTENCE =
   "What a worker's skill asks for inside that worker's files is not out of scope, unless the plan or a contract says otherwise or the skill changed during the run: do not reopen a task only to remove it.";
 
+const KIND_ROLES = { spec: "spec-reviewer", quality: "quality-reviewer", security: "security-agent", ui: "ui-agent" };
+
 const EXPECTED_CONTROL = "which instructions each role follows";
 
 const EXPECTED_PROMPT_SENTENCE =
-  "Copy the returned `skills:` line, if any, word for word into the reviewer's prompt too. Your final report to the human always names every skill that `start`, `task brief` or `review start` reported as missing.";
+  "The reviewer reads the returned `skills`, if any, from a file by itself: do not repeat or reword them. Your final report to the human always names every skill that `start`, `task brief` or `review start` reported as missing.";
 
 const FAIL_VERDICT =
   "Verdict: FAIL\nReason: bug\nFindings:\n- [Important] src/app.js:1 — wrong value\nEvidence:\n- src/app.js:1\n";
@@ -772,10 +774,30 @@ describe("AC-10: review start names the skills of the workers", () => {
       workers
     });
 
+    // The reviewer gets the same object in a file, because orchestrators drop or reword it
+    const handed = (kind) => path.join(resolveRun(repoRoot).currentDir, "orchestrator", `skills-${kind}.json`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(handed("spec"), "utf8")), { read: [], missing: [], workers });
+    assert.deepEqual(JSON.parse(fs.readFileSync(handed("quality"), "utf8")).read, abs(repoRoot, ["agent-skills/q/SKILL.md"]));
+    const hook = (role, tool_name, tool_input) =>
+      decide(
+        "claude",
+        JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", cwd: repoRoot, tool_name, tool_input }),
+        { env: { CLAUDE_PROJECT_DIR: repoRoot, SWARM_ROLE: role, SWARM_TASK: "t-1" }, bundleRoot: REPO_ROOT }
+      ).verdict;
+    for (const [kind, role] of Object.entries(KIND_ROLES)) {
+      const file = `.swarm/current/orchestrator/skills-${kind}.json`;
+      assert.equal(hook(role, "Read", { file_path: path.join(repoRoot, file) }), "pass", `${role} Read`);
+      assert.equal(hook(role, "Bash", { command: `cat ${file}` }), "pass", `${role} cat`);
+      assert.equal(hook(role, "Write", { file_path: path.join(repoRoot, file), content: "{}" }), "deny", `${role} Write`);
+      assert.equal(hook("code-agent", "Write", { file_path: path.join(repoRoot, file), content: "{}" }), "deny", "worker Write");
+      assert.equal(hook("code-agent", "Bash", { command: `echo {} > ${file}` }), "deny", "worker shell");
+    }
+
     // Nothing left to name: no `workers`, and no `skills` at all for a kind without its own
     writeFile(repoRoot, "agent-skills/style/SKILL.md", "# Edited too\n");
     writeFile(repoRoot, "agent-skills/tests-only/SKILL.md", "# Edited too\n");
     assert.equal(Object.hasOwn(review("spec", "--json").json, "skills"), false);
+    assert.equal(fs.existsSync(handed("spec")), false, "a list from an earlier start must not stay");
     assert.equal(Object.hasOwn(review("quality", "--json").json.skills, "workers"), false);
   });
 });
@@ -1147,6 +1169,16 @@ describe("AC-8 & AC-9: orchestrator prompts and README documentation", () => {
       assert.ok(
         skillsIdx > scopeIdx && skillsIdx < failIdx,
         `${rel}: skills sentence must appear directly after the scope instruction and before On FAIL`
+      );
+    }
+  });
+
+  test("AC-10 / TC-14: every reviewer role reads its skills file first", () => {
+    for (const [kind, role] of Object.entries(KIND_ROLES)) {
+      const text = fs.readFileSync(path.join(REPO_ROOT, "agents", `${role}.md`), "utf8");
+      assert.ok(
+        text.includes(`## Scope\nBefore anything else, read \`.swarm/current/orchestrator/skills-${kind}.json\` if it exists, and follow it:`),
+        `${role} must read its skills file first`
       );
     }
   });

@@ -341,7 +341,7 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 
 ### Skills per role (`skills`)
 
-`skills` lists relative folder paths in the repository for each worker or reviewer role. `task brief` includes them for workers, and `review start` returns them for reviewers.
+`skills` lists relative folder paths in the repository for each worker or reviewer role. `task brief` includes them for workers, and `review start` hands them to reviewers in a file under `.swarm/current/`.
 
 A skill that cannot be found does not stop the run: `start` warns, and the brief or `review start` lists it as missing. A reviewer also does not get a skill whose files changed during the run. `review start` also names the unchanged skills of the workers (`workers`), so that a reviewer does not report what such a skill asks for as unrequested. Next to the list, agents are told that their role, the brief and the plan win over a skill.
 

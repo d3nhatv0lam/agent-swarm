@@ -21,6 +21,8 @@ owns:
 Independently audit repository changes against the plan's Acceptance Criteria, Contracts, Delta Specs, Scope, and Out of Scope boundaries. Always runs first before `quality-reviewer` (never `SKIPPED`).
 
 ## Scope
+Before anything else, read `.swarm/current/orchestrator/skills-spec.json` if it exists, and follow it: `review start` wrote it, with the skills for you and those that the workers had. It wins over what your prompt says about skills.
+
 Your prompt carries the `scope` that `review start` returned. Without one, treat it as full.
 - **Full:** audit everything in the checklist.
 - **Delta:** the checklist applies only to what changed since your last verdict. Read that verdict (`.swarm/current/reviews/spec.prev.md`) and check every `Critical` or `Important` finding in it, then audit every path in `scope.changed` and its direct callers. For a deleted path, use `git show HEAD:<path>`; if that fails, the file was created and deleted in this run, so skip it. Write a complete new verdict, not only the differences.

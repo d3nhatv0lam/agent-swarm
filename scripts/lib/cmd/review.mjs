@@ -217,6 +217,13 @@ export async function start(args = [], ctx = {}) {
       spawn,
       base: run.base ?? null
     });
+    // The reviewer reads this file itself: live orchestrators dropped or reworded the list.
+    const skillsFile = path.join(paths.currentDir, "orchestrator", `skills-${kind}.json`);
+    fsImpl.rmSync(skillsFile, { force: true });
+    if (skills) {
+      fsImpl.mkdirSync(path.dirname(skillsFile), { recursive: true });
+      fsImpl.writeFileSync(skillsFile, `${JSON.stringify(skills, null, 2)}\n`, "utf8");
+    }
 
     return {
       exitCode: 0,

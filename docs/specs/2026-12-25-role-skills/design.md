@@ -83,7 +83,7 @@ Paths are resolved from the root of the worktree in which the command runs. The 
 
 The note is one constant: read each listed `SKILL.md` before you start, and the files it refers to when needed; paths in it are relative to its folder; your role, the brief and the plan win over a skill, so skip steps that tell you to commit, push, start subagents, or write outside your scope.
 
-`agents/orchestrator.md` and `skills/agent-swarm/SKILL.md` get two rules each: copy `skills` word for word to the reviewer and name each missing skill in the final report; do not reopen a task only to remove what a worker's skill asks for. The prompts of workers and reviewers do not change.
+`agents/orchestrator.md` and `skills/agent-swarm/SKILL.md` get two rules each: leave `skills` to the reviewer, who reads them from `.swarm/current/orchestrator/skills-<kind>.json`, and name each missing skill in the final report; do not reopen a task only to remove what a worker's skill asks for. The prompts of workers do not change; reviewers read that file first.
 
 The question a human sees when an agent proposes a config change (`CONTROLS` in `scripts/lib/config-edit.mjs`) says what `skills` controls: which instructions each role follows.
 
