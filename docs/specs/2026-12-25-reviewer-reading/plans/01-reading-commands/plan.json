@@ -1,0 +1,42 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-reading-commands",
+  "title": "Let reviewers run plain reading commands inside the repo",
+  "acs": [
+    { "id": "AC-1", "ears": "WHEN a read-only role runs a reading command of the Contracts, also in a pipe, after cd inside the repo, or behind rtk or a declared wrapper, and every path it names lies inside the repo or the installed bundle, THE hook SHALL let it pass." },
+    { "id": "AC-2", "ears": "IF spec-reviewer or quality-reviewer gives a reading command a path outside the repo and the bundle, one inside .swarm/current/reviews other than its own earlier verdict, or one that the hook cannot resolve, THEN THE hook SHALL deny it with a message that names the path and says that reading is limited to the repo." },
+    { "id": "AC-3", "ears": "IF a reading command redirects output to a file, contains a command substitution, or uses an option that writes or runs a program, THEN THE hook SHALL deny it as before." },
+    { "id": "AC-4", "ears": "WHEN any other command runs, or any role that is not read-only runs a reading command, THE hook SHALL give the same verdict as before; the own command lists of security-agent and ui-agent SHALL stay unchanged." },
+    { "id": "AC-5", "ears": "WHEN the change is done, THE prompts of spec-reviewer and quality-reviewer, README.md, spec/TOOL_POLICY.md, CHANGELOG.md and docs/BACKLOG.md SHALL describe the reading commands and their limits." }
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": ["tests/v3/reviewer-reading.test.mjs", "tests/v3/readonly-rules.test.mjs", "tests/v3/powershell-tool.test.mjs", "tests/v3/delta-review.test.mjs"],
+      "weight": "heavy",
+      "weightReason": "This relaxes a guard, so the refusals matter more than the passes.",
+      "deps": [],
+      "acs": ["AC-1", "AC-2", "AC-3", "AC-4"]
+    },
+    {
+      "id": "hook",
+      "role": "code-agent",
+      "globs": ["scripts/lib/readonly-rules.mjs", "scripts/lib/guard-v3.mjs", "scripts/lib/shell-scan.mjs", "agents/spec-reviewer.md", "agents/quality-reviewer.md"],
+      "weight": "normal",
+      "weightReason": "One new rule next to the existing ones, and one sentence in two prompts.",
+      "deps": ["tests"],
+      "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5"]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": ["README.md", "CHANGELOG.md", "docs/BACKLOG.md", "spec/TOOL_POLICY.md"],
+      "weight": "light",
+      "weightReason": "Four short edits.",
+      "deps": ["hook"],
+      "acs": ["AC-5"]
+    }
+  ],
+  "reviews": ["spec", "quality", "security"]
+}
