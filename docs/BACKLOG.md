@@ -64,6 +64,12 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Level 2:** designs with seeded defects, to decide whether the design challenge stays.
     - **Ran as a pilot on 2026-12-23:** a one-sentence prompt found every seeded problem on both models (Opus and Sonnet) in all three rounds, so the full set was skipped. Results are in [`benchmarks/design/README.md`](../benchmarks/design/README.md).
   - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
+    - **Not run yet,** so nothing shows that the swarm is better, faster or cheaper than one agent. In `2026-12-25-role-skills` the `quality` review found a real bug that the tests and the `spec` review had missed, but there was no run to compare with.
+    - **Pilot, proposed on 2026-12-25:** 3 finished tasks of this repo, each started from the commit before it, in 3 ways: one agent; one agent plus one independent review; the full swarm. That is 9 runs. The second way matters most, because the review alone may bring most of the gain.
+    - **Same for all three:** the task text, the builder model and effort, and a fresh clone without the later commits, so that no run can read the solution.
+    - **Measure:** hidden tests written before the first run, defects left (each one checked by hand), tokens or cost, wall-clock time, and how often a human had to step in. Check first how to read the tokens of `agy`; they were not recorded so far.
+    - **Set before the first run:** what result counts as a gain, and the stop rule. If one agent alone solves every task, the tasks are too easy: stop and choose harder ones. Nine runs are a signal, not proof.
+    - **When:** after PR #53, in its own session, through `agy`. The user starts it.
   - **Rules:** the user starts each run because it uses quota; never in CI. One run per case is a signal, not proof. Add every real defect that slips past a review; the misspelled `"manual"` is the first.
   - **Fix before the runners are used again** (Minor review findings, not rechecked since): in `benchmarks/design/run.mjs`, `--all --case <unknown>` starts all paid reviews, `--budget` is not validated, and a `bwrap` that cannot start saves an invalid run with an unknown cost. In `benchmarks/review/run.mjs`, one output line that is not JSON discards the whole stream, also a paid result. In `tests/design-benchmark.test.mjs`, "Critical on clean" is not proven to leave out invalid runs.
 
