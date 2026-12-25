@@ -1,0 +1,23 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-role-skills",
+  "title": "Skills per role in .swarm/config.json",
+  "acs": [
+    { "id": "AC-1", "ears": "WHEN .swarm/config.json lists skill folders under skills for any of the seven worker and reviewer roles THE SYSTEM SHALL accept it, and SHALL refuse it as an invalid config for any other role name or for an entry that does not match the path form in the contracts." },
+    { "id": "AC-2", "ears": "WHEN task brief runs for a role with skills THE SYSTEM SHALL return skills with read, missing and, when read is not empty, note, and SHALL print a section ## skills between ## testFiles and ## exitRecord." },
+    { "id": "AC-3", "ears": "WHEN review start runs for a kind whose role has skills THE SYSTEM SHALL return skills in the same shape, also for a delta review, and SHALL print it as one skills: JSON line after scope." },
+    { "id": "AC-4", "ears": "IF a listed skill has no regular SKILL.md whose real path is inside the repo THEN THE SYSTEM SHALL put it in missing with reason not-found, SHALL return one skill-missing warning per role and entry from start, and SHALL go on with exit code 0." },
+    { "id": "AC-5", "ears": "IF a file of a reviewer's skill changed since the base of the run, or git cannot tell, THEN review start SHALL put that skill in missing with reason changed and not in read." },
+    { "id": "AC-6", "ears": "WHERE the config lists no skill for a role THE SYSTEM SHALL return no skills field and SHALL print the same text as before." },
+    { "id": "AC-7", "ears": "WHEN an agent proposes a config edit that changes skills THE SYSTEM SHALL say in the question that it controls which instructions each role follows." },
+    { "id": "AC-8", "ears": "THE SYSTEM SHALL tell the orchestrator, in agents/orchestrator.md and skills/agent-swarm/SKILL.md, to pass skills to the reviewer unchanged and to tell the human about each missing skill." },
+    { "id": "AC-9", "ears": "THE SYSTEM SHALL document in README.md the skills key, how to copy a skill from another repository, and that an older version refuses a config with skills." }
+  ],
+  "tasks": [
+    { "id": "tests", "role": "test-agent", "globs": ["tests/v3/role-skills.test.mjs"], "weight": "heavy", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7", "AC-8", "AC-9"] },
+    { "id": "code", "role": "code-agent", "globs": ["scripts/lib/skills.mjs", "scripts/schemas/config.schema.json", "scripts/lib/config-edit.mjs", "scripts/lib/cmd/brief.mjs", "scripts/lib/cmd/review.mjs", "scripts/lib/cmd/start.mjs", "scripts/swarm.mjs", "agents/orchestrator.md", "skills/agent-swarm/SKILL.md"], "weight": "normal", "deps": ["tests"], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7", "AC-8"] },
+    { "id": "docs", "role": "docs-agent", "globs": ["README.md", "CHANGELOG.md", "docs/BACKLOG.md", "spec/SWARM_SPEC.md"], "weight": "light", "deps": ["code"], "acs": ["AC-9"] }
+  ],
+  "verify": { "test": ["npm", "test"] },
+  "reviews": ["spec", "quality"]
+}
