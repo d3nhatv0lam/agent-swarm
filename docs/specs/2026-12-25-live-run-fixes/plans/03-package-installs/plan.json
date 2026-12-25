@@ -1,0 +1,140 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "03-package-installs",
+  "title": "Workers install the packages of the plan",
+  "contracts": [
+    "contracts.md"
+  ],
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN a shell call has exactly one dependency command and it meets all eight conditions of C-04 THE SYSTEM SHALL let the dependency check pass, for npm, pnpm, yarn and bun."
+    },
+    {
+      "id": "AC-2",
+      "ears": "IF one condition of C-04 is not met THEN THE SYSTEM SHALL refuse with `[E_PUBLISH_BLOCKED]`, name the first reason, and for a worker with packages list the entries it may install."
+    },
+    {
+      "id": "AC-3",
+      "ears": "IF one call holds an allowed install and any refused command THEN THE SYSTEM SHALL refuse the whole call, whatever their order."
+    },
+    {
+      "id": "AC-4",
+      "ears": "THE SYSTEM SHALL decide frozen installs, commands without a run, and removing or updating packages exactly as in 0.7.0."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN the same call comes from Claude Code, Antigravity or Codex CLI, or from the PowerShell tool, THE SYSTEM SHALL give the same decision for the same role and task."
+    },
+    {
+      "id": "AC-6",
+      "ears": "THE SYSTEM SHALL tell `code-agent` and `test-agent` with the sentence in `## Contracts` what they may install, and `spec-reviewer` with the sentence in C-04 to compare the manifest with the plan."
+    },
+    {
+      "id": "AC-7",
+      "ears": "THE SYSTEM SHALL tell the planner, in `skills/d3n-plan-intake/SKILL.md`, how to plan new packages, with the paragraph in `## Contracts`."
+    },
+    {
+      "id": "AC-8",
+      "ears": "THE SYSTEM SHALL describe the rule, the four programs and the limits D-2 and D-3 in the README, `spec/TOOL_POLICY.md`, `rules/AGENTS.md` and the changelog, with no sentence left that says all mutating installs are blocked."
+    },
+    {
+      "id": "AC-9",
+      "ears": "WHEN `npm test` runs on Linux THE SYSTEM SHALL pass with 0 failures; skipped Windows-only tests are allowed."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "hook-tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/package-installs.test.mjs",
+        "tests/fixtures/skills/d3n-plan-intake.expected.md"
+      ],
+      "weight": "heavy",
+      "weightReason": "safety rule with many spellings",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "hook",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/hook-rules.mjs",
+        "scripts/lib/guard-v3.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "opens a refusal of the safety hook",
+      "deps": [
+        "hook-tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "install-prompts",
+      "role": "code-agent",
+      "globs": [
+        "agents/code-agent.md",
+        "agents/test-agent.md",
+        "agents/spec-reviewer.md",
+        "skills/d3n-plan-intake/SKILL.md"
+      ],
+      "weight": "light",
+      "weightReason": "four short texts",
+      "deps": [
+        "hook-tests"
+      ],
+      "acs": [
+        "AC-6",
+        "AC-7"
+      ]
+    },
+    {
+      "id": "install-docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md",
+        "CHANGELOG.md",
+        "spec/TOOL_POLICY.md",
+        "rules/AGENTS.md"
+      ],
+      "weight": "light",
+      "weightReason": "four known places",
+      "deps": [
+        "hook",
+        "install-prompts"
+      ],
+      "acs": [
+        "AC-8"
+      ]
+    }
+  ],
+  "verify": {
+    "test": [
+      "npm",
+      "test"
+    ]
+  },
+  "reviews": [
+    "spec",
+    "quality",
+    "security"
+  ]
+}
