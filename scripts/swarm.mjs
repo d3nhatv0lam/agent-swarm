@@ -223,6 +223,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
       if (result.kind !== undefined) lines.push(`kind: ${result.kind}`);
       if (result.model !== undefined) lines.push(`model: ${result.model}`);
       if (result.scope !== undefined) lines.push(`scope: ${JSON.stringify(result.scope)}`);
+      if (result.skills !== undefined) lines.push(`skills: ${JSON.stringify(result.skills)}`);
       if (result.dispatch !== undefined) lines.push(`dispatch: ${JSON.stringify(result.dispatch)}`);
       if (result.contentFp !== undefined) lines.push(`contentFp: ${result.contentFp}`);
       if (result.warnings?.length > 0) lines.push(...warningLines(result.warnings));

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { relativeTo, toPosix } from "../glob.mjs";
 import { specDirOf } from "../perm.mjs";
 import { resolveRun } from "../run.mjs";
+import { roleSkills } from "../skills.mjs";
 import { SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
 import { findTask, loadActive, snapshotPlan } from "./guards.mjs";
 
@@ -90,6 +91,18 @@ export function formatBrief(result) {
   const testFiles = Array.isArray(result?.testFiles) ? result.testFiles : [];
   const contractNotes = typeof result?.contractNotes === "string" ? result.contractNotes.trim() : "";
   const rules = Array.isArray(result?.rules) ? result.rules : [];
+  const skills = result?.skills && typeof result.skills === "object" ? result.skills : null;
+  const skillLines = skills
+    ? [
+        "## skills",
+        ...(typeof skills.note === "string" && skills.note ? [oneLine(skills.note)] : []),
+        ...(Array.isArray(skills.read) ? skills.read.map((r) => `- ${oneLine(r)}`) : []),
+        ...(Array.isArray(skills.missing)
+          ? skills.missing.map((m) => `- ${oneLine(m?.path)} is missing: go on without it and list it under GAPS`)
+          : []),
+        ""
+      ]
+    : [];
 
   const lines = [
     `# Task Brief: ${oneLine(result?.task)}`,
@@ -121,6 +134,7 @@ export function formatBrief(result) {
     "## testFiles",
     ...(testFiles.length ? testFiles.map((t) => `- ${oneLine(t)}`) : ["(none)"]),
     "",
+    ...skillLines,
     "## exitRecord",
     oneLine(result?.exitRecord),
     "Create it with your file-writing or file-editing tool, never with a shell command (no `cat >`, `tee`, `touch` or heredoc), because a shell write there can be refused. Without such a tool, put the record in your final reply.",
@@ -165,6 +179,7 @@ export async function run(args = [], ctx = {}) {
     const contracts = resolveContracts(runObj, planObj);
     const contractNotes = extractContractNotes(snapshot?.planMd);
     const testFiles = resolveTestFiles(runObj);
+    const skills = roleSkills(paths, task.role, { bundleRoot, fs: fsImpl });
     const exitRecord = relativeTo(path.join(paths.currentDir, "tasks", task.id, "exit.md"), paths.repoRoot);
     const rules = Object.hasOwn(RULES_BY_ROLE, task.role)
       ? RULES_BY_ROLE[task.role]
@@ -183,6 +198,7 @@ export async function run(args = [], ctx = {}) {
         contracts,
         contractNotes,
         testFiles,
+        ...(skills ? { skills } : {}),
         exitRecord,
         rules
       })
