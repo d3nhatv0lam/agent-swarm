@@ -104,6 +104,7 @@ test("CI can be called by the release workflow and cannot pass without running t
   assert.match(ci, /^permissions:\n  contents: read\n\n/m);
   const { test: npmTest } = JSON.parse(read("package.json")).scripts;
   assert.ok(ci.includes(`\n        run: ${npmTest.replace("node --test ", "node --test --test-shard=${{ matrix.shard }} ")}\n`), "CI must run the same files as npm test");
+  assert.match(ci, /^    runs-on: \$\{\{ matrix\.os \}\}$/m);
   const shards = {};
   for (const [, os, shard] of ci.matchAll(/^ +- \{ os: (\S+), shard: (\S+) \}$/gm)) (shards[os] ??= []).push(shard);
   assert.deepEqual(Object.keys(shards), ["ubuntu-latest", "windows-latest"]);
