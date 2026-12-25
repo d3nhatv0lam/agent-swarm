@@ -1,0 +1,21 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-findings-with-proof",
+  "title": "Findings with scenario, proof, cause and risk",
+  "contracts": ["contracts.md"],
+  "acs": [
+    { "id": "AC-1", "ears": "THE SYSTEM SHALL show the four C-01 lines in the verdict template of the four reviewer prompts, directly below the finding line, which stays unchanged." },
+    { "id": "AC-2", "ears": "THE SYSTEM SHALL carry the C-02 bullet word for word in the four reviewer prompts, as the first bullet below the template, and keep the other bullets." },
+    { "id": "AC-3", "ears": "THE SYSTEM SHALL carry the C-03 text once in the `On FAIL` bullet of `agents/orchestrator.md` and `skills/agent-swarm/SKILL.md`, directly before `After the fix, run the same check again`, and keep `agents/orchestrator.md` at 90 lines or fewer." },
+    { "id": "AC-4", "ears": "THE SYSTEM SHALL carry the C-04 sentence at the end of rule 5 of `agents/test-agent.md`." },
+    { "id": "AC-5", "ears": "WHEN a verdict has the four lines below a finding, or has the old form, THE SYSTEM SHALL read the same verdict, evidence, number of findings and severities, with no change under `scripts/`." },
+    { "id": "AC-6", "ears": "WHEN `npm test` runs on Linux THE SYSTEM SHALL pass with 0 failures; skipped Windows-only tests are allowed." }
+  ],
+  "tasks": [
+    { "id": "finding-tests", "role": "test-agent", "globs": ["tests/v3/review-findings.test.mjs", "tests/v3/review-loop.test.mjs"], "weight": "normal", "weightReason": "exact texts and two readers that exist", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6"] },
+    { "id": "prompts", "role": "code-agent", "globs": ["agents/spec-reviewer.md", "agents/quality-reviewer.md", "agents/security-agent.md", "agents/ui-agent.md", "agents/orchestrator.md", "agents/test-agent.md", "skills/agent-swarm/SKILL.md"], "weight": "light", "weightReason": "the contract gives every text", "deps": ["finding-tests"], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-6"] },
+    { "id": "docs", "role": "docs-agent", "globs": ["CHANGELOG.md", "spec/SWARM_SPEC.md"], "weight": "light", "weightReason": "two short notes", "deps": ["prompts"], "acs": ["AC-1", "AC-2"] }
+  ],
+  "verify": { "test": ["npm", "test"] },
+  "reviews": ["spec", "quality"]
+}

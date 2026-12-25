@@ -1,0 +1,6 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-25-review-findings",
+  "title": "Review findings with proof, cause and risk",
+  "plans": [{ "id": "01-findings-with-proof", "deps": [] }]
+}

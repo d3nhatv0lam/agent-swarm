@@ -265,6 +265,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Idea:** each `Critical` or `Important` finding has four short lines: the scenario (input and wrong result), the proof (`ran` or `read`), the cause, and the likelihood with the loss. A `Minor` stays one sentence. The orchestrator reproduces a `read` finding before it reopens a task, and puts one that is unlikely and loses nothing into the backlog.
   - **Also:** the brief of a test author and of a reviewer names where the search stops. Places: the four reviewer prompts, `agents/test-agent.md`, the `On FAIL` step.
   - **To check:** longer verdicts cost tokens, and `close` must still accept the old form.
+  - **Status:** planned in [`2026-12-25-review-findings`](specs/2026-12-25-review-findings/contracts.md), one plan, not started. There the reviewer lowers an unlikely and cheap finding to `Minor`; the orchestrator does not skip findings by itself.
 
 - **Show what a risky `plan amend` changes** *(2026-12-25, Minor finding of a quality review)*
   - The question asks only for the plan id. With `packages` in a plan, the answer also permits installs, so it should list what makes the amendment risky, for example the old and the new packages of a task. Add a test for an amendment that only reorders them.
