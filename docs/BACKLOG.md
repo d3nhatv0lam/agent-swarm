@@ -188,6 +188,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 - **Skills per role (`skills` in `.swarm/config.json`)** *(2026-12-25)*
   - **Status:** done in [`2026-12-25-role-skills`](specs/2026-12-25-role-skills/design.md). `commands.readPaths` is separate and unchanged.
   - **Open:** no live run has shown yet that agents follow a skill.
+  - **Limits:** a worker can change a skill that another worker reads, if its globs allow it. A skill in an ignored folder is not checked for changes. On Windows, a skill behind a junction that is swapped for one of the same size in the same second is not seen as changed.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
