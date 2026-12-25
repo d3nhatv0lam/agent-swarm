@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-25
+
 ### Added
 - `packages` on a `code-agent` or `test-agent` task in `plan.json`: the worker can install exactly these with npm, pnpm, yarn or bun, in the repo root, during a run. You approve them with the plan, and a changed list needs a human in `plan amend`. `task brief` lists them, and `plan check` has the new errors `packages-role` and `packages-files`. Limits: removing or updating packages, workspaces and other tools stay refused; install scripts may run and the hook does not see what they do (npm 12 blocks them unless `allowScripts` in `package.json` allows them). More limits are in [`spec/TOOL_POLICY.md`](spec/TOOL_POLICY.md).
 

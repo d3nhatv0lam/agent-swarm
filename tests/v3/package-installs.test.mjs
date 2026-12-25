@@ -513,8 +513,8 @@ describe("AC-6, AC-7 / TC-17: prompts, word for word", () => {
 });
 
 describe("AC-8 / TC-19: docs", () => {
-  const unreleased = () => read("CHANGELOG.md").split(/^## /m).find((s) => s.startsWith("[Unreleased]")) ?? "";
-  const docs = { "README.md": () => read("README.md"), "spec/TOOL_POLICY.md": () => read("spec/TOOL_POLICY.md"), "rules/AGENTS.md": () => read("rules/AGENTS.md"), "CHANGELOG.md [Unreleased]": unreleased };
+  const release = () => read("CHANGELOG.md").split(/^## /m).find((s) => s.startsWith("[0.7.1]")) ?? "";
+  const docs = { "README.md": () => read("README.md"), "spec/TOOL_POLICY.md": () => read("spec/TOOL_POLICY.md"), "rules/AGENTS.md": () => read("rules/AGENTS.md"), "CHANGELOG.md [0.7.1]": release };
 
   for (const [name, text] of Object.entries(docs)) {
     test(`AC-8 / TC-19: ${name} describes the rule, the four programs and the limits`, () => {
