@@ -1,0 +1,9 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-25-review-findings",
+  "title": "Review findings with proof, and existing solutions first",
+  "plans": [
+    { "id": "01-findings-with-proof", "deps": [] },
+    { "id": "02-existing-solutions", "deps": ["01-findings-with-proof"] }
+  ]
+}

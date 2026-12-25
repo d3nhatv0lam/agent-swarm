@@ -36,6 +36,7 @@ function refusesChange(check, text, change) {
 const C01 = "Collect all findings of a round into one reopen per task. If a finding is a wrong behavior and no test fails on it, reopen the task that owns the tests first and finish it with a failing test, and only then reopen the code task; if no task owns the tests, add a test task with `plan amend`. Do not start a review again until a test fails without the fix and passes with it. If no automated test can show the finding, say so in the handover and give the reviewer your evidence.";
 const BEFORE = "first check the finding on the current version: reproduce a wrong behavior, or read the cited lines when it is about text or structure. If it does not hold, do not reopen a task: run `review start` again and give the reviewer your evidence, or ask the human when the cap is reached. If it holds, run `d3n-swarm task reopen <id> --reason \"<finding>\" --token <t>`, re-dispatch the owning worker to fix the root cause, mark `task done`, re-run `d3n-swarm verify --token <t>`, and re-run affected reviews.";
 const AFTER = "After the fix, run the same check again, break the change once in a temporary copy to see a test fail, and list who uses the changed output. Tell the human what stays unproven.";
+const C03 = "Put the `Scenario` and `Cause` of the finding into `--reason`; the cause is a claim that the worker checks. Do not reopen a task for a `Minor` alone: write it into `## Known Gaps & Deferred` of the handover.";
 const ON_FAIL = {
   "agents/orchestrator.md": "   - On `FAIL` (`Critical`/`Important`): ",
   "skills/agent-swarm/SKILL.md": "   - On `FAIL`: "
@@ -44,7 +45,7 @@ const ON_FAIL = {
 describe("C-01: a finding goes back with a failing test first", () => {
   for (const [rel, start] of Object.entries(ON_FAIL)) {
     const check = (text) => {
-      assert.equal(lineOf(text.split("\n"), "   - On `FAIL`"), `${start}${BEFORE} ${C01} ${AFTER}`);
+      assert.equal(lineOf(text.split("\n"), "   - On `FAIL`"), `${start}${BEFORE} ${C01} ${C03} ${AFTER}`);
       assert.equal(count(text, C01), 1, "C-01 occurs once in the file");
     };
 

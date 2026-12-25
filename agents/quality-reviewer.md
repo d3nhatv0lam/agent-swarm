@@ -33,7 +33,7 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
 ## Checklist
 1. Inspect `git diff <base>` and surrounding callers via `read_file`. You cannot run tests: only read-only `git` commands, `cd`, and plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc`, `cut`, `echo`, `Get-Content`, `Get-ChildItem`, `Select-String`) on files inside the repo or the installed bundle are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 2. Check boundary/error handling, resource cleanup, concurrency/locking, and state transitions.
-3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication.
+3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication. Also report code that rewrites a helper of the repo, a standard function or an installed library, and name the replacement, which must give the result that the plan asks for.
 4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**
    - Expected values come from independent spec/fixture oracles (not copied production formulas).
    - Assertions check real behavior/values (not `toBeDefined`/`typeof`-only).
@@ -56,9 +56,14 @@ Verdict: PASS | FAIL | INCONCLUSIVE | SKIPPED
 Reason: <one line; required for FAIL, INCONCLUSIVE, or SKIPPED>
 Findings:
 - [Critical|Important|Minor] <path:line> — <fact>
+  Scenario: <input or state -> wrong result>
+  Proof: <ran `cmd` | read path:line>
+  Cause: <path:line and why | unknown>
+  Risk: <likely|unlikely>; <what is lost>
 Evidence:
 - <`cmd` -> exit N | path:line>
 ```
 
+- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a severity that a skill sets.
 - `PASS` requires ≥ 1 concrete `Evidence:` entry. `Critical` or `Important` findings require `Verdict: FAIL`. `INCONCLUSIVE` blocks close like `FAIL`.
 - Never edit repo files, modify `.swarm/current/reviews/spec.md`, run mutating shell commands, invoke subagents, or run `git commit`/`git push`.

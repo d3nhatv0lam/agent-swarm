@@ -91,7 +91,8 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Compare task pairs → `[plan-audit]`** (superpowers `preflight`): for each pair of tasks sharing a file or interface, compare what one produces with what the other consumes.
   - **Observability → `d3n-brainstorm`** (spec-kit `clarify`): ask which logs, metrics or traces will show that the feature is failing. The 6 dimensions do not cover this.
 
-- **Look for an existing solution first, and write less code** *(2026-12-25, idea from the user, not built)*
+- **Look for an existing solution first, and write less code** *(2026-12-25, idea from the user, not released)*
+  - **Status:** built in [`2026-12-25-review-findings`](specs/2026-12-25-review-findings/contracts.md), plan 02, as sentences in four prompts; not released. [Tried live](specs/2026-12-25-review-findings/plans/02-existing-solutions/handover.md): it helped Haiku on one task of four and changed nothing for Sonnet; `quality-reviewer` had already found a rewritten helper without it. Left out: "does it need to exist at all?" and the `shortcut:` comment (D-7).
   - **Problem:** no prompt asks for it. `d3n-brainstorm` compares 2–3 options for a decision, but none of them has to be a library or a platform feature. `code-agent` and `quality-reviewer` only watch for speculative helpers. So an agent can write its own date, CSV or validation code without anyone asking why.
   - **Idea:** for each part of a solution that is not trivial, check in this order and stop at the first that fits: code already in the repo, the standard library or the platform, a dependency that is already installed, a maintained library, own code.
   - **Source to distill:** [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) (MIT, read in version 5.4.0). In our own words and with credit, take:
@@ -265,6 +266,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Idea:** each `Critical` or `Important` finding has four short lines: the scenario (input and wrong result), the proof (`ran` or `read`), the cause, and the likelihood with the loss. A `Minor` stays one sentence. The orchestrator reproduces a `read` finding before it reopens a task, and puts one that is unlikely and loses nothing into the backlog.
   - **Also:** the brief of a test author and of a reviewer names where the search stops. Places: the four reviewer prompts, `agents/test-agent.md`, the `On FAIL` step.
   - **To check:** longer verdicts cost tokens, and `close` must still accept the old form.
+  - **Status:** built in [`2026-12-25-review-findings`](specs/2026-12-25-review-findings/contracts.md), plan 01; not released; it worked in two live Claude Code sessions. There the reviewer lowers an unlikely and cheap finding to `Minor`; the orchestrator does not skip findings by itself.
 
 - **Show what a risky `plan amend` changes** *(2026-12-25, Minor finding of a quality review)*
   - The question asks only for the plan id. With `packages` in a plan, the answer also permits installs, so it should list what makes the amendment risky, for example the old and the new packages of a task. Add a test for an amendment that only reorders them.

@@ -48,8 +48,13 @@ Verdict: PASS | FAIL | INCONCLUSIVE
 Reason: <one line; required for FAIL or INCONCLUSIVE>
 Findings:
 - [Critical|Important|Minor] <path:line> — <verified finding + minimal fix>
+  Scenario: <input or state -> wrong result>
+  Proof: <ran `cmd` | read path:line>
+  Cause: <path:line and why | unknown>
+  Risk: <likely|unlikely>; <what is lost>
 Evidence:
 - <`cmd` -> exit N | audited path:line>
 ```
 
+- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a severity that a skill sets.
 - Never mutate repo files via shell (`commandAllowlist` enforced) or exfiltrate repo data over the network.
