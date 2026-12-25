@@ -54,3 +54,64 @@ export function readOnlyCommandWrites(words, wrappers = []) {
     default: return false;
   }
 }
+
+const READERS = new Set(["cat", "ls", "grep", "rg", "git grep", "head", "tail", "wc", "cut", "echo", "get-content", "get-childitem", "select-string"]);
+const PS_ALIASES = new Map([["gc", "get-content"], ["type", "get-content"], ["gci", "get-childitem"], ["dir", "get-childitem"], ["sls", "select-string"]]);
+// The short options that take a value, for the programs whose first argument is a search pattern.
+const VALUED = { grep: "ABCmdDef", "git grep": "ABCmef", rg: "ABCmefgtTjMErd", "select-string": "" };
+
+/**
+ * For a command that only reads: the words to check as paths. Else null.
+ * `argv` is the command without wrappers and without the `-C <dir>` of git.
+ */
+export function readingPaths(argv, isPowerShell, viaRtk) {
+  let prog = argv[0] ?? "", args = argv.slice(1);
+  if (prog.includes(" ")) return null;
+  const lower = prog.toLowerCase();
+  if (isPowerShell) prog = PS_ALIASES.get(lower) ?? lower;
+  else if (lower.includes("-")) prog = lower; // cmdlets ignore case
+  if (prog === "git" && args[0] === "grep") [prog, args] = ["git grep", args.slice(1)];
+  if (!READERS.has(prog) && !(prog === "read" && viaRtk)) return null;
+  if (prog === "echo") return [];
+
+  const valued = Object.hasOwn(VALUED, prog) ? VALUED[prog] : null; // null: no pattern
+  const cluster = valued && new RegExp(`^-[^-${valued}]*([${valued}])(.*)$`, "s");
+  const paths = [];
+  let next = null; // the next word is a "pattern", a "value", or "unclear": the value of an option or not
+  let at = -1, noPattern = false, options = true;
+  for (const arg of args) {
+    const was = next;
+    next = null;
+    if (was === "pattern") continue;
+    if (was !== "value" && options && arg === "--") { options = false; continue; }
+    if (was === "value" || !options || arg.length < 2 || arg[0] !== "-") {
+      if (at < 0 && was === "unclear") noPattern = true; // any later word could then be the pattern, so all are checked
+      else if (at < 0 && !was) at = paths.length;
+      paths.push(arg);
+      continue;
+    }
+    const attached = /^-(?:-[^=]*=|[a-z]+:)(.+)$/is.exec(arg)?.[1];
+    if (prog === "select-string") {
+      const name = arg.slice(1).split(":")[0].toLowerCase();
+      if (name === "pattern") {
+        noPattern = true;
+        if (!attached) next = "pattern";
+      } else if (attached) paths.push(attached);
+      else next = name === "path" || name === "literalpath" ? "value" : "unclear";
+    } else if (valued && arg.startsWith("--")) {
+      const name = arg.slice(2).split("=")[0];
+      const isRegexp = name.length > 2 && "regexp".startsWith(name); // GNU accepts shortened names
+      if (isRegexp || (name.length > 2 && "file".startsWith(name)) || (prog === "rg" && name === "files")) noPattern = true;
+      if (!arg.includes("=")) next = isRegexp ? "pattern" : "unclear";
+      else if (!isRegexp && attached) paths.push(attached);
+    } else if (valued) {
+      const [, letter, rest] = cluster.exec(arg) ?? [];
+      if (letter === "e" || letter === "f") noPattern = true;
+      if (letter && !rest) next = letter === "e" ? "pattern" : "value";
+      else if (letter === "f") paths.push(rest);
+    } else if (attached) paths.push(attached);
+  }
+  if (valued !== null && !noPattern && at >= 0) paths.splice(at, 1);
+  // PowerShell reads `a,b` as two paths, also when the harness does not name the shell of a cmdlet.
+  return isPowerShell || prog.includes("-") ? paths.flatMap((p) => p.split(/, ?/)).filter(Boolean) : paths;
+}

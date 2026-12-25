@@ -58,10 +58,10 @@ test("reviewers can run git only inside the repo and outside .swarm", (t) => {
     decide("claude", JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", agent_id: "r", agent_type: "spec-reviewer", cwd, tool_name: "Bash", tool_input: { command } }), {
       env: { CLAUDE_PROJECT_DIR: repoRoot }, bundleRoot: REPO_ROOT
     }).verdict;
-  for (const good of ["git -C src diff", "cd src && git status", "cd src && cd .. && git diff", `cd ${repoRoot} && git -C src log`, "cd $PWD/src && git diff", "git -C 'my dir' diff", "rtk bypass git diff", "cat .swarm/current/orchestrator/verify-green.log", "rtk read .swarm/current/orchestrator/verify-green.log"]) {
+  for (const good of ["git -C src diff", "cd src && git status", "cd src && cd .. && git diff", `cd ${repoRoot} && git -C src log`, "cd $PWD/src && git diff", "git -C 'my dir' diff", "rtk bypass git diff", "cat .swarm/current/orchestrator/verify-green.log", "rtk read .swarm/current/orchestrator/verify-green.log", "cat .swarm/current/run.json", "rtk read .swarm/current/run.json"]) {
     assert.equal(verdict(good), "pass", good);
   }
-  for (const bad of ["git -C .swarm/current/scratch/p status", "cd .swarm/current/scratch/p && git status", "cd .swarm && cd current && rtk git status", "git -C /var/tmp/zz status", "cd .. && git status", "cd && git status", "cd $X && git status", "git -C 'x diff' config a.b 1", "git -C x add .", "cat .swarm/current/run.json", "rtk read .swarm/current/run.json"]) {
+  for (const bad of ["git -C .swarm/current/scratch/p status", "cd .swarm/current/scratch/p && git status", "cd .swarm && cd current && rtk git status", "git -C /var/tmp/zz status", "cd .. && git status", "cd && git status", "cd $X && git status", "git -C 'x diff' config a.b 1", "git -C x add ."]) {
     assert.equal(verdict(bad), "deny", bad);
   }
 });

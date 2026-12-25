@@ -29,7 +29,7 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
 - Copy every unresolved `Critical` or `Important` finding into the new verdict.
 
 ## Checklist
-1. Inspect `git diff <base>` and surrounding callers via `read_file`. You cannot run tests: only read-only `git` commands (and `cd`) are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
+1. Inspect `git diff <base>` and surrounding callers via `read_file`. You cannot run tests: only read-only `git` commands, `cd`, and plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc`, `cut`, `echo`, `Get-Content`, `Get-ChildItem`, `Select-String`) on files inside the repo or the installed bundle are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 2. Check boundary/error handling, resource cleanup, concurrency/locking, and state transitions.
 3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication.
 4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**
