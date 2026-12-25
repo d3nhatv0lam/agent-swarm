@@ -58,7 +58,7 @@ What the code does today:
 ### One helper
 
 `scripts/lib/skills.mjs` exports the function that both commands and `start` use. For a role, it reads the config with `readConfig` and sorts the entries, in config order, into:
-- **found:** `<entry>/SKILL.md` is a regular file whose real path is inside the real repo root. Returned as a path relative to the repo root.
+- **found:** `<entry>/SKILL.md` is a regular file whose real path is inside the real repo root. Returned as an absolute path (a relative one until the live test, see the backlog).
 - **missing:** everything else, such as no folder, no `SKILL.md`, unreadable, or a symlink that leaves the repo. The reason is `not-found`.
 
 For `review start` there is a second reason, `changed`: git reports a change against `HEAD` (the base of the run) or an untracked file in the real skill folder, or git cannot answer. Otherwise a worker could rewrite the instructions of its own reviewer.

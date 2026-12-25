@@ -343,7 +343,7 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 
 `skills` lists relative folder paths in the repository for each worker or reviewer role. `task brief` includes them for workers, and `review start` returns them for reviewers.
 
-A skill that cannot be found does not stop the run: `start` warns, and the brief or `review start` lists it as missing. A reviewer also does not get a skill whose files changed during the run. Next to the list, agents are told that their role, the brief and the plan win over a skill.
+A skill that cannot be found does not stop the run: `start` warns, and the brief or `review start` lists it as missing. A reviewer also does not get a skill whose files changed during the run. `review start` also names the unchanged skills of the workers (`workers`), so that a reviewer does not report what such a skill asks for as unrequested. Next to the list, agents are told that their role, the brief and the plan win over a skill.
 
 To copy a skill from [`obra/superpowers`](https://github.com/obra/superpowers):
 
