@@ -23,7 +23,7 @@ Agents use what already exists (the repo, the standard library, an installed dep
 
 ## Scope / Lanes
 
-- `solution-tests` (test-agent, normal): `tests/v3/existing-solutions.test.mjs` (new)
+- `solution-tests` (test-agent, normal): `tests/v3/existing-solutions.test.mjs` (new), `tests/fixtures/skills/d3n-plan-intake.expected.md` (only C-08, at the end of its item 4)
 - `prompts` (code-agent, light): `agents/code-agent.md`, `agents/quality-reviewer.md`, `skills/d3n-plan-intake/SKILL.md`, `skills/d3n-brainstorm/SKILL.md`
 - `docs` (docs-agent, light): `CHANGELOG.md` (Unreleased), `docs/BACKLOG.md` (a status line in each of the two items)
 - Order: tests first.

@@ -13,7 +13,7 @@
     { "id": "AC-7", "ears": "WHEN `npm test` runs on Linux THE SYSTEM SHALL pass with 0 failures; skipped Windows-only tests are allowed." }
   ],
   "tasks": [
-    { "id": "solution-tests", "role": "test-agent", "globs": ["tests/v3/existing-solutions.test.mjs"], "weight": "normal", "weightReason": "exact texts in four files and three exports", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-7"] },
+    { "id": "solution-tests", "role": "test-agent", "globs": ["tests/v3/existing-solutions.test.mjs", "tests/fixtures/skills/d3n-plan-intake.expected.md"], "weight": "normal", "weightReason": "exact texts in four files and three exports", "deps": [], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-7"] },
     { "id": "prompts", "role": "code-agent", "globs": ["agents/code-agent.md", "agents/quality-reviewer.md", "skills/d3n-plan-intake/SKILL.md", "skills/d3n-brainstorm/SKILL.md"], "weight": "light", "weightReason": "the contract gives every text", "deps": ["solution-tests"], "acs": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-7"] },
     { "id": "docs", "role": "docs-agent", "globs": ["CHANGELOG.md", "docs/BACKLOG.md"], "weight": "light", "weightReason": "one entry and two status lines", "deps": ["prompts"], "acs": ["AC-6"] }
   ],

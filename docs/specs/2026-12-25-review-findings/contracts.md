@@ -9,7 +9,7 @@ Source: the item "Review findings with a scenario, proof, cause and likelihood" 
 - **D-3 (human, 2026-12-25):** the reviewer rates, through the severity. The orchestrator gets no right to skip a `Critical` or `Important` finding, so no gate becomes weaker and the CLI stays as it is.
 - **D-4 (human, 2026-12-25):** "unlikely" is about normal use. For untrusted input the question is what an attacker can do.
 - **D-5 (human, 2026-12-25):** the ideas of [`ponytail`](https://github.com/DietrichGebert/ponytail) (MIT, version 5.4.0) go into four existing prompts as one or two sentences each, in our own words and with credit. No new skill.
-- **D-6 (human, 2026-12-25):** code that rewrites something that exists blocks a review only when the plan named the replacement or the rewrite gives a wrong result. Otherwise it is `Minor`, so it costs no extra round.
+- **D-6 (human, 2026-12-25, changed after the trial):** the reviewer rates code that rewrites something that exists as before; C-07 sets no severity. A first version made most of it `Minor`, and with it Opus let a rewritten helper pass 4 of 4 times, which it blocked 4 of 4 times without the sentence.
 - **D-7 (human, 2026-12-25):** left out: "does it need to exist at all?" (the plan decides that), the `shortcut:` comment, and the levels, session mode, reply style and "leave one small test".
 
 ## C-01 Form of a finding
@@ -61,7 +61,7 @@ At the end of rule 3:
 
 At the end of checklist item 3:
 
-> Also report code that rewrites a helper of the repo, a standard function or an installed library, and name the replacement, which must give the result that the plan asks for. Such a finding is `Important` when the plan names the replacement or the rewrite gives a wrong result, otherwise `Minor`.
+> Also report code that rewrites a helper of the repo, a standard function or an installed library, and name the replacement, which must give the result that the plan asks for.
 
 ## C-08 `skills/d3n-plan-intake/SKILL.md` (plan 02)
 

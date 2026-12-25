@@ -33,7 +33,7 @@ Mark every answer that no human confirmed as `assumption` in `design.md`.
 Walk through unresolved product and architectural branches **one question at a time**:
 - Ask a single focused question per turn — use `ask_question` (or the harness equivalent) when available.
 - Always include a **recommended answer** (the simplest, safest option aligned with repo conventions).
-- For every major architectural or product decision, present **2–3 concrete options with trade-offs** before locking the choice.
+- For every major architectural or product decision, present **2–3 concrete options with trade-offs** before locking the choice. When the decision is about something to build, one option is an existing solution (code in the repo, the standard library or the platform, an installed dependency, or a maintained library that you looked up), or the ADR says why none fits.
 
 ## 4. Mandatory 6-Dimension Engineering Review
 Before drafting `design.md`, explicitly resolve every relevant dimension:
