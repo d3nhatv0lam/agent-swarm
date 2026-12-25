@@ -1,0 +1,95 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "05-parallel-groups",
+  "title": "Parallel groups with a stuck member",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHILE autonomy is full, spec worktree open SHALL create worktrees for the READY members, skip and list those that are parked or blocked by a parked plan, and succeed when none is left."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN spec worktree open runs with full and some members already have a worktree, THE SYSTEM SHALL create only the missing ones and change no existing one."
+    },
+    {
+      "id": "AC-3",
+      "ears": "IF a member has a worktree or branch that is half made by the rule of C-08, THEN spec worktree open SHALL make it again; IF it may hold work, THEN it SHALL refuse and change nothing."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHILE autonomy is full, verify-merge SHALL merge the closed members, skip the parked and blocked ones, and still refuse when any other member is not closed."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN verify-merge --apply runs with full, THE SYSTEM SHALL commit the parked handovers and the collected lessons on the target branch before the tests run, also when no member could be merged, and add all its commits to the ledger."
+    },
+    {
+      "id": "AC-6",
+      "ears": "WHEN verify-merge was cut off at any point, settle SHALL undo the unfinished step without a halt, and a new verify-merge SHALL merge the rest and run the tests."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHILE autonomy is full, an explicit merge policy manual SHALL still need a human at a terminal."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN a human confirms spec approve --retry for a member of a group, THE SYSTEM SHALL also remove its worktree and branch when they hold nothing but the parked handover, and otherwise refuse."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-groups.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Many states of several worktrees.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8"
+      ]
+    },
+    {
+      "id": "groups",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/worktree.mjs",
+        "scripts/lib/cmd/settle.mjs",
+        "scripts/lib/cmd/spec-control.mjs",
+        "scripts/lib/worktree.mjs",
+        "scripts/lib/group-lessons.mjs",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Merges on a branch without a human.",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

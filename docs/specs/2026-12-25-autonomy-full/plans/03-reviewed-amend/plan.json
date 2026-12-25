@@ -1,0 +1,113 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "03-reviewed-amend",
+  "title": "Amendments that an independent reviewer approves",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "IF a proposed amendment holds a change that C-06 lists as forbidden, THEN THE SYSTEM SHALL refuse it with E_AMEND_NEEDS_HUMAN, name each forbidden change, and store no proposal."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN plan amend --propose runs with full and holds no forbidden change, THE SYSTEM SHALL store the proposal, write the old and new text of each changed file, clear an older verdict and return the dispatch for a spec-reviewer."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN plan amend --reviewed runs and the verdict is PASS with evidence for exactly these fingerprints, THE SYSTEM SHALL apply the amendment, keep all retry counts, clear verify and require all reviews again; after a crash inside it, the same command SHALL finish."
+    },
+    {
+      "id": "AC-4",
+      "ears": "IF the verdict is missing, not PASS, without evidence, or older than the last change of the plan files, THEN plan amend --reviewed SHALL refuse with E_REVIEW_INVALID and change nothing."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN plan amend --discard runs, THE SYSTEM SHALL save the dropped text in a new file, restore the plan files and contracts from the stored copy and remove the proposal."
+    },
+    {
+      "id": "AC-6",
+      "ears": "THE SYSTEM SHALL accept at most maxReviewStarts proposals per run and then refuse with E_ATTEMPTS_EXHAUSTED; a proposal whose reviewer died with its session SHALL not count, at most 6 times."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHILE autonomy is full, plan amend with a token and any changed text of the plan or a contract SHALL be refused with E_AMEND_NEEDS_HUMAN; a human at a terminal SHALL still be able to confirm it."
+    },
+    {
+      "id": "AC-8",
+      "ears": "The hook SHALL let only a spec-reviewer write reviews/amend.md, and only while a proposal exists."
+    },
+    {
+      "id": "AC-9",
+      "ears": "WHEN an amendment is accepted with full, THE SYSTEM SHALL update the baseline, so that a later start of another plan does not halt."
+    },
+    {
+      "id": "AC-10",
+      "ears": "WHEN resume succeeds, THE SYSTEM SHALL return and print the open proposal with its verdict, and whether the plan files changed."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-amend.test.mjs",
+        "tests/v3/seams.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "They decide which change of a requirement is ever accepted.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "amend",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/amend.mjs",
+        "scripts/lib/cmd/amend-review.mjs",
+        "scripts/lib/cmd/review.mjs",
+        "scripts/lib/cmd/owner.mjs",
+        "scripts/lib/baseline.mjs",
+        "scripts/lib/perm.mjs",
+        "scripts/lib/guard-v3.mjs",
+        "scripts/schemas/run.schema.json",
+        "scripts/schemas/constitution.json",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "The central rule of the design.",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality",
+    "security"
+  ]
+}

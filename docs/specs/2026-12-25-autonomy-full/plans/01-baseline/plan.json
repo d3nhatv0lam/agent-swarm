@@ -1,0 +1,145 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-baseline",
+  "title": "Baseline, halt and hook rules for full",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN the config sets autonomy to manual, auto or full, THE SYSTEM SHALL accept it, IF it holds any other value, THEN THE SYSTEM SHALL treat the config as invalid, and the question for a config edit SHALL name what full allows."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN start runs with full and the spec has no baseline, THE SYSTEM SHALL store one in the primary checkout as C-03 states, also when start runs in a linked worktree."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN start runs with full and a baseline exists, THE SYSTEM SHALL keep its startCommit, ledger and files unchanged."
+    },
+    {
+      "id": "AC-4",
+      "ears": "IF spec.json, design.md, or a file or contract of the plan differs from the baseline, THEN start SHALL refuse with E_BASELINE_CHANGED before it validates the plan, name each change and store a halt; the same holds for a handover that says closed for a plan that is not in settled."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN halt runs with full, also without a baseline, THE SYSTEM SHALL store the reason, and WHILE a halt is stored, start SHALL refuse with E_SPEC_HALTED and show the reason."
+    },
+    {
+      "id": "AC-6",
+      "ears": "WHEN a human confirms spec approve in a terminal, THE SYSTEM SHALL accept exactly the differences that it showed, clear the halt and keep startCommit, or make a new baseline when it is missing or damaged; without a terminal it SHALL refuse with E_HUMAN_REQUIRED and change nothing."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHILE autonomy is full, the hook SHALL decide publish, merge, release and deploy commands as if publish.mode were pr-only."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHILE SWARM_UNATTENDED is 1, the hook SHALL deny every action that it would otherwise ask about."
+    },
+    {
+      "id": "AC-9",
+      "ears": "The hook SHALL deny agents every write to .swarm/auto of any checkout, with file tools and shell commands, during a run and without one."
+    },
+    {
+      "id": "AC-10",
+      "ears": "WHERE the committed spec sets no merge policy for a group, verify-merge SHALL treat full like auto."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests-state",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-baseline.test.mjs",
+        "tests/v3/autonomy.test.mjs",
+        "tests/v3/autonomy-prompts.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "They define when a changed requirement is noticed.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "tests-hook",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-hook.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "They pin the gate for merges and releases.",
+      "deps": [],
+      "acs": [
+        "AC-7",
+        "AC-8",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "state",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/baseline.mjs",
+        "scripts/lib/run.mjs",
+        "scripts/lib/cmd/spec-control.mjs",
+        "scripts/lib/cmd/start.mjs",
+        "scripts/lib/cmd/worktree.mjs",
+        "scripts/lib/cmd/common.mjs",
+        "scripts/schemas/config.schema.json",
+        "scripts/schemas/constitution.json",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "New shared state with locks and a human gate.",
+      "deps": [
+        "tests-state"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "hook",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/config-edit.mjs",
+        "scripts/lib/publish.mjs",
+        "scripts/lib/run-hook.mjs",
+        "scripts/lib/guard-v3.mjs",
+        "scripts/lib/hook-rules.mjs"
+      ],
+      "weight": "normal",
+      "weightReason": "Small changes at three known places.",
+      "deps": [
+        "tests-hook",
+        "state"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-7",
+        "AC-8",
+        "AC-9"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality",
+    "security"
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "06-prompts",
+  "title": "Prompts and docs for runs that never wait",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "spec/AUTONOMY_FULL.md SHALL name, for each row of the table \"What replaces each stop\" in design.md, the situation and the exact command for full, and the orchestrator prompt and the agent-swarm skill SHALL tell the agent to read that file when autonomy is full."
+    },
+    {
+      "id": "AC-2",
+      "ears": "spec/AUTONOMY_FULL.md SHALL tell every new session to run settle first, in the primary checkout and in every worktree of the spec, and then to read what resume returns, with one next step for each value."
+    },
+    {
+      "id": "AC-3",
+      "ears": "spec/AUTONOMY_FULL.md SHALL say for an interrupted task: record it with task fail --exit quota, dispatch it again, and tell the worker that the files are unfinished and must be checked first."
+    },
+    {
+      "id": "AC-4",
+      "ears": "The spec-reviewer prompt SHALL say how to judge a proposed amendment: only whether something required is lowered or removed, with the diff file as input and reviews/amend.md as output."
+    },
+    {
+      "id": "AC-5",
+      "ears": "The rule text SHALL keep the bans on commits during a run, on merges, releases and deploys by agents for every value of autonomy."
+    },
+    {
+      "id": "AC-6",
+      "ears": "README.md and SWARM_SPEC.md SHALL document full, its hard limits, the new commands with their options, the error codes and the way back with spec approve, and SHALL warn that unread code leaves the machine."
+    },
+    {
+      "id": "AC-7",
+      "ears": "The prompt text for manual and auto SHALL keep its meaning."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-prompts.test.mjs",
+        "tests/v3/autonomy-prompts.test.mjs",
+        "tests/sync-adapters.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Prompt tests must also check the links between steps.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-7"
+      ]
+    },
+    {
+      "id": "prompts",
+      "role": "code-agent",
+      "globs": [
+        "spec/AUTONOMY_FULL.md",
+        "agents/orchestrator.md",
+        "agents/spec-reviewer.md",
+        "skills/agent-swarm/SKILL.md",
+        "rules/AGENTS.md",
+        "scripts/sync-adapters.mjs",
+        "scripts/schemas/constitution.json",
+        "scripts/lib/cmd/start.mjs",
+        "scripts/lib/cmd/owner.mjs",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "A missing sentence leaves a state without a next step.",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-7"
+      ]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md",
+        "spec/SWARM_SPEC.md",
+        "spec/TOOL_POLICY.md",
+        "CHANGELOG.md",
+        "docs/BACKLOG.md"
+      ],
+      "weight": "light",
+      "weightReason": "Describes what is built.",
+      "deps": [
+        "prompts"
+      ],
+      "acs": [
+        "AC-6"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}
