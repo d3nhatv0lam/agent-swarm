@@ -41,11 +41,11 @@ function contentAfter(changes, before, harness) {
   return text;
 }
 
-const show = (v) => (v === undefined ? "(none)" : JSON.stringify(v).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
+export const show = (v) => (v === undefined ? "(none)" : JSON.stringify(v).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** Every changed setting as `publish.mode "pr-only" -> "allow"`. */
-function changesBetween(a, b, at) {
+export function changesBetween(a, b, at) {
   if (JSON.stringify(a) === JSON.stringify(b)) return [];
   if (!isObject(a ?? {}) || !isObject(b ?? {}) || (a === undefined && b === undefined)) return [`${at} ${show(a)} -> ${show(b)}`];
   return Object.keys({ ...a, ...b }).flatMap((k) => changesBetween(a?.[k], b?.[k], `${at}.${k}`));

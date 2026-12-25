@@ -254,9 +254,13 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - Check 2 of `d3n-ui-audit` (quick clicks act once) can be read as forbidding a stepper that saves each press.
   - The prompt tests in `tests/v3/` each have their own copy of `section()`, `read` and `count`; they could move to `tests/v3/helpers.mjs`.
 
-- **`plan amend` can pass a retry cap without a human** *(2026-12-25, found by a quality review, read in the code, not reproduced)*
-  - **Problem:** `detectRisk` in `scripts/lib/cmd/amend.mjs` does not compare tasks, so an amendment that only adds a task needs the token but no human, and every amendment empties `reviews`, which also resets the count for `maxReviewStarts`. README and `spec/SWARM_SPEC.md` say that a cap holds until a human acts.
-  - **Idea:** keep the review counts in an amendment that no human confirmed. To decide: whether a new task alone should need a human.
+- **Hands-off runs that never wait (`autonomy: "full"`)** *(2026-12-25, asked by the user; next design, planned for 0.8.0, before `skill add`)*
+  - **Problem:** `auto` still stops for a human at every exhausted cap, risky amendment or stuck plan, and nothing continues when the orchestrator itself runs out of quota.
+  - **Idea, plan 1 (never wait):** one more round with a stronger model, then park the plan and continue with those that do not need it; an independent reviewer approves amendments that do not lower a requirement; the draft PR says what is unfinished. `plan amend --reset-task` needs no human today, so an agent can reset a blocked task without limit: give it a budget here.
+  - **Idea, plan 2 (watcher):** a small process without a model, for example `d3n-swarm auto <specDir>`, starts the orchestrator, waits while the quota is used up and starts a new session. `resume --as` already works without a human for the same harness; `takeover` to another one does not.
+  - **Idea, plan 3 (`finish`):** `draft-pr` (default), `merge` or `release`; the last two also need `publish.mode: "allow"`, green CI and no parked plan, and run only commands that the user declared.
+  - **Never, also with `full`:** agents lower acceptance criteria, skip reviews or weaken the test command.
+  - **Check first:** how Claude Code and Antigravity report a used-up quota, whether with the time it returns, and which permissions a headless session needs.
 
 - **Small gaps of the package installs** *(2026-12-25, from the reviews; none is likely for a normal agent, so do them only with other work on the hook)*
   - **Check first:** which form Codex CLI sends for a command. For an array such as `["bash","-lc","npm install react"]` the hook would refuse every planned install with condition 6 (read in `scripts/lib/normalize.mjs`, not tried).
@@ -277,10 +281,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Status:** built in [`2026-12-25-review-findings`](specs/2026-12-25-review-findings/contracts.md), plan 01; released in 0.7.1; it worked in two live Claude Code sessions. There the reviewer lowers an unlikely and cheap finding to `Minor`; the orchestrator does not skip findings by itself.
   - **Still open:** the form is not tried in live `security` and `ui` reviews.
 
-- **Show what a risky `plan amend` changes** *(2026-12-25, Minor finding of a quality review)*
-  - The question asks only for the plan id. With `packages` in a plan, the answer also permits installs, so it should list what makes the amendment risky, for example the old and the new packages of a task. Add a test for an amendment that only reorders them.
-
-- **Use skills without copying them by hand (`d3n-swarm skill add`)** *(2026-12-25, asked by the user; start after the live run on the new web app is finished, planned for 0.8.0)*
+- **Use skills without copying them by hand (`d3n-swarm skill add`)** *(2026-12-25, asked by the user; start after the live run on the new web app is finished, and after `autonomy: "full"`)*
   - **Problem:** for each project someone has to clone a repo, copy the folder, edit `.swarm/config.json` and commit.
   - **What every project needs goes into the bundle instead.** The UI checks above become part of `d3n-ui-audit`, so nobody has to configure anything. The command is for skills that are a matter of taste.
   - **Commands:**
