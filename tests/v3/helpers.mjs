@@ -555,4 +555,4 @@ export function seedClosable(repoRoot, token, opts = {}) {
 }
 
 /** Wall-clock limit in ms. Shared CI runners are slow and noisy, so there it only has to catch large regressions. */
-export const budget = (ms) => (process.env.CI ? ms * 5 : ms);
+export const budget = (ms) => (process.env.CI ? ms * (process.platform === "win32" ? 10 : 5) : ms); // Windows runners differ in speed by a factor of about 2

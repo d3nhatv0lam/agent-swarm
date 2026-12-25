@@ -164,7 +164,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The command lists in `agents/*.md` are shared by all harnesses. Claude Code reviewers can use `Read` and `Grep` instead. Codex CLI probably reads files mainly through the shell, so its reviewers may not be able to read the code at all (not tried).
   - **Idea:** allow `cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail` and `wc`, and the matching cmdlets such as `Get-Content` and `Select-String`, only inside the repo. Keep refusing redirects and options that run a program (`rg --pre`, `git grep -O`). Leave out `sed` and `find`, which can write or delete.
   - **Try first without code:** list them under `commands.readOnly` in `.swarm/config.json`, do a few runs and count the refusals again.
-  - **Status:** done in [`2026-12-25-reviewer-reading`](specs/2026-12-25-reviewer-reading/plans/01-reading-commands/plan.md), plan `01-reading-commands`. The four read-only roles run these commands, `wc`, `cut` and `echo` among them, inside the repo and the installed bundle. No live runs were used for the "try first" step: config alone does not look at paths.
+  - **Status:** done in [`2026-12-25-reviewer-reading`](specs/2026-12-25-reviewer-reading/contracts.md), plan `01-reading-commands`. The four read-only roles run these commands, `wc`, `cut` and `echo` among them, inside the repo and the installed bundle. No live runs were used for the "try first" step: config alone does not look at paths.
   - **Result:** of 122 different commands refused on 2026-12-23 and 24, judged again, 100 now pass. 8 read a verdict in `.swarm/current/reviews/`, 13 use other commands (`git --version`, `git config`, `find`, `for`, `sed`), 1 has a variable in the path.
   - **Still open:**
     - Every `cd` is taken for a move of the shell, also one in parentheses, in a pipe, before `&` or one that never runs, so `(cd src); cat ../x` and `grep -q x a && cd src; cat ../x` pass.
@@ -173,6 +173,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - On Windows, when the harness does not name the shell, a list such as `cat a,C:\x` is read as one path.
     - A recursive or globbed read can reach another verdict without naming it (`grep -r x .swarm/current/reviews`).
     - `link/../x` through a symlink is judged without following the link first.
+    - A brace list can build `..` from pieces (`cat .{.,}/x`).
+    - **Wrong refusals:** `cut -d / -f1 file` and `rg -r '$1' x src` are refused as if they named a path outside the repo; `cut -d/` works.
+    - **Test gap:** no test fails when `--` stops ending the options. It matters only for a file name that begins with `-`.
+    - **Readability:** `checkRoleCommands` in `guard-v3.mjs` follows two folders and two word lists in one loop; the reading part could be its own function.
     - `security-agent` and `ui-agent` are not limited to the repo by their own lists.
     - No live run, and no real Codex CLI or Windows session.
 
