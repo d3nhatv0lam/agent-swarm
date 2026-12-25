@@ -16,7 +16,7 @@ Enforces run state protection, lane boundaries, role command allowlists, and Law
   - **Law #5 (`publish.mjs`):** Agents may never set `AGENT_SWARM_ALLOW_PUBLISH`. While a run exists, publish/deploy commands are denied (also `npm stage publish` and `npm stage approve`). When idle in a repo with `.swarm/`, pushes to non-protected branches pass; protected pushes/publish/deploy ask the human when supported (Antigravity `force_ask`, Claude `ask`) or deny (Codex / non-interactive), unless `publish.mode: "allow"` in `.swarm/config.json` or `AGENT_SWARM_ALLOW_PUBLISH=1` is set by the human.
 - **Active Run Only (`.swarm/current/` exists):**
   - Git history & work-losing commands (`commit`, `rebase`, `reset`, `cherry-pick`, `merge`, `am`, `revert`, `pull`, `switch`, `checkout`, `clean -f`, `stash`, `restore`) are denied (`[E_HEAD_MOVED]`).
-  - Mutating dependency installs (`npm install/add`, `pnpm/yarn/bun/pip/uv/poetry/cargo/go/dotnet` mutating forms without `--frozen-lockfile`/`--immutable`/`--locked`/`--frozen`) are denied (`[E_PUBLISH_BLOCKED]`).
+  - Mutating dependency commands (`npm install/add`, `pnpm/yarn/bun/pip/uv/poetry/cargo/go/dotnet` mutating forms without `--frozen-lockfile`/`--immutable`/`--locked`/`--frozen`) are denied (`[E_PUBLISH_BLOCKED]`), except one install of the planned `packages` ([section 2](#2-package-installs-during-a-run)).
   - Running `self-update.mjs`, `install.mjs`, `d3n-swarm update`, or `agent-swarm` installers is denied (`[E_BUNDLE_WRITE]`).
   - Corrupt `run.json` fails closed on repo edits and shell writes (`[E_STATE_CORRUPT]`).
   - File edits are checked against `allowedWrite()` (`perm.mjs`) per resolved role (`agentType` → `sessions.json` → `SWARM_ROLE` → root harness owner). Unmapped sessions are denied (`[E_ROLE_UNKNOWN]`).
@@ -28,3 +28,27 @@ Enforces run state protection, lane boundaries, role command allowlists, and Law
     - **Message:** `[E_OUT_OF_SCOPE] [Law #2] Read-only role "<role>" may read files only inside the repo and the installed bundle, and no verdict of another review (<path or command>).`
     - **Limits:** the hook reads plain spellings and is not a sandbox. Every `cd` counts as a move of the shell, also one in parentheses, in a pipe, before `&` or one that never runs (`grep -q x a && cd src; cat ../x`), a recursive or globbed read can reach a verdict without naming it, and `link/../x` is judged without following the link first. Command substitution in the body of an unquoted heredoc is not seen, and an input redirect without a command word or after parentheses (`(cat) < file`) is not judged. Reads through file tools such as `Read` are not judged.
   - While `PAUSED`, only the root `orchestrator` may edit repo files (state files outside `orchestrator/` remain protected).
+
+## 2. Package Installs During a Run
+
+A call with a dependency command passes this check only when it has exactly one and all of these hold. The refusal names the first condition that failed and, for a worker whose task has `packages`, what it may install.
+
+1. The run is `ACTIVE` and the session is a `code-agent` or `test-agent`.
+2. Its task (the bound one, or the only running task of the role) is `running` and has `packages`.
+3. The command is `npm`, `pnpm` or `bun` with `install`, `i` or `add`, or `yarn add`, with at least one package.
+4. Every package word equals an entry of `packages`, character by character after shell quotes are removed.
+5. The only flags are `-D`, `--save-dev`, `-E`, `--save-exact`, `--save`, `--save-prod`, `--dev`, `-d`, `--exact`, `--no-audit`, `--no-fund`, `--ignore-scripts`.
+6. It is the first command of the call, starts in the repo root, stands on one line, and has nothing but `rtk` in front. The call edits no files. Later commands are checked as usual.
+7. `package.json` exists in the root, and the task may write it and the lockfile of that program.
+8. Compared with the run's `base` commit, each new or changed dependency in `package.json` has a name that some task of the run lists and a plain version, tag or range; `overrides`, `resolutions`, `pnpm` and `workspaces` are unchanged.
+
+Removing or updating packages, workspaces and other tools stay refused. Frozen installs, and commands without a run, are not affected. These npm spellings of installing are now seen and refused like `npm install`: `in`, `ins`, `inst`, `insta`, `instal`, `isnt`, `isnta`, `isntal`, `isntall`, `it`, `install-test`, `link`, `ln`.
+
+**Known limits.** The hook does not see:
+- what install scripts do (they may run);
+- package manager settings from an earlier call or from `.npmrc`;
+- a manifest that another process or a background command changes while the install starts;
+- `resolved` URLs in a lockfile that the worker edited;
+- overrides in `pnpm-workspace.yaml`.
+
+As a second check, `spec-reviewer` compares the new dependencies in `package.json` with the plan.

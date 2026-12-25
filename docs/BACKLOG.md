@@ -216,14 +216,14 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Limits:** a worker can change a skill that another worker reads, if its globs allow it. A skill in an ignored folder is not checked for changes, nor is a link in the middle of a chain of links; such a skill is still named in `workers`. On Windows, a skill behind a junction that is swapped for one of the same size in the same second is not seen as changed.
 
 - **Let a worker add dependencies that the plan gives it** *(2026-12-25, seen in a live Claude Code run on a new web app; not built)*
-  - **Status:** planned for 0.7.1 in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), not started.
+  - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plans 02 and 03, for the packages that the plan lists; not released. A real `npm install` in a throwaway repo passed the new hook. Not tried in a live agent session, on Windows, or with pnpm, yarn and bun.
   - **Problem:** during a run the hook refuses every dependency change, whatever the task owns (`DEPS` in `scripts/lib/hook-rules.mjs`, the check in `scripts/lib/guard-v3.mjs`). A plan for a new project gave `package.json` and `package-lock.json` to its first task and listed the packages in the contract. The run stopped there until the human ran `npm install`. Neither `plan check` nor the plan audit had seen it coming. Every new project meets this.
   - **Idea:** allow the change when the running task owns both the manifest and the lockfile. The human approved that plan, so do not ask again. Start with npm, pnpm, yarn and bun; the other tools stay refused.
   - **Still refused:** tasks without both files, reviewers, global installs (`-g`), and packages from a URL, git or a local path.
   - **The plan names the packages it adds,** and the spec reviewer compares that list with the manifest. `plan check` warns when a plan names new packages and no task owns both files.
   - **Trade-off:** many packages run their own code while they are installed, and the hook does not see what that code does. To decide: allow it, or require `--ignore-scripts` and list the packages that need their scripts.
   - **To check:** other tasks that run while `node_modules` changes, monorepos with several manifests, a lockfile that does not exist yet, and how the hook finds the task of a worker on Antigravity and Codex CLI. The prompts of `code-agent` and the README (`Mutating dependency installs are blocked during runs`) and `spec/TOOL_POLICY.md` need the same change.
-  - **Until then:** install the packages before `start`, and commit them.
+  - **Until it is released:** install the packages before `start`, and commit them.
 
 - **A fix goes back to review without a test** *(2026-12-25, seen in a live Claude Code run on a new web app; do first)*
   - **Status:** built in [`2026-12-25-live-run-fixes`](specs/2026-12-25-live-run-fixes/contracts.md), plan 01; not released, not tried live.
@@ -248,6 +248,19 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 - **`plan amend` can pass a retry cap without a human** *(2026-12-25, found by a quality review, read in the code, not reproduced)*
   - **Problem:** `detectRisk` in `scripts/lib/cmd/amend.mjs` does not compare tasks, so an amendment that only adds a task needs the token but no human, and every amendment empties `reviews`, which also resets the count for `maxReviewStarts`. README and `spec/SWARM_SPEC.md` say that a cap holds until a human acts.
   - **Idea:** keep the review counts in an amendment that no human confirmed. To decide: whether a new task alone should need a human.
+
+- **Small gaps of the package installs** *(2026-12-25, from the reviews; none is likely for a normal agent, so do them only with other work on the hook)*
+  - **Check first:** which form Codex CLI sends for a command. For an array such as `["bash","-lc","npm install react"]` the hook would refuse every planned install with condition 6 (read in `scripts/lib/normalize.mjs`, not tried).
+  - `npm install <name> --frozen-lockfile` counts as frozen, also before 0.7.1 (read, not tried).
+  - The pattern `INSTALL_TEXT` gets slow on joined redirects such as `>11>11>11…`: 0.5 s for 24, and about twice as long for each further one (measured). A limit on their number cures it.
+  - `package.json` is read without a size limit, and a `Cwd` argument of Antigravity's `run_command` is ignored (read, not tried).
+  - The refusal of an unquoted range such as `a@>=1` does not say that it needs quotes.
+
+- **Review findings with a scenario, proof, cause and likelihood** *(2026-12-25, asked by the user)*
+  - **Problem:** a finding needs only `file:line` and one fact. Reviewers cannot run tests, so many findings are read from the code, and nothing says so. The cause is only looked for by the worker who fixes it, and nobody rates how likely a problem is, so rare ones cost as many rounds as common ones.
+  - **Idea:** each `Critical` or `Important` finding has four short lines: the scenario (input and wrong result), the proof (`ran` or `read`), the cause, and the likelihood with the loss. A `Minor` stays one sentence. The orchestrator reproduces a `read` finding before it reopens a task, and puts one that is unlikely and loses nothing into the backlog.
+  - **Also:** the brief of a test author and of a reviewer names where the search stops. Places: the four reviewer prompts, `agents/test-agent.md`, the `On FAIL` step.
+  - **To check:** longer verdicts cost tokens, and `close` must still accept the old form.
 
 - **Show what a risky `plan amend` changes** *(2026-12-25, Minor finding of a quality review)*
   - The question asks only for the plan id. With `packages` in a plan, the answer also permits installs, so it should list what makes the amendment risky, for example the old and the new packages of a task. Add a test for an amendment that only reorders them.
