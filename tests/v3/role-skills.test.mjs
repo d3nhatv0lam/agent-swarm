@@ -936,7 +936,9 @@ describe("AC-5: reviewer ignores skills changed during the run; workers still re
         }
       },
       extraFiles: {
-        ...skillFiles(["v1/q", "v2/q", "agent-skills/pack2/q"]),
+        ...skillFiles(["v1/q", "agent-skills/pack2/q"]),
+        // Another size than v1: on Windows git follows the junction and compares only size and time in seconds.
+        "v2/q/SKILL.md": "# Skill v2/q\n\nFollow these other, longer steps.\n",
         "real/a/notes.md": "original notes\n",
         "real/b/SKILL.md": "# Twice target\n"
       },

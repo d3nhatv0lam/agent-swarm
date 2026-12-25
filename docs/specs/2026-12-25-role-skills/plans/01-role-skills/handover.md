@@ -32,6 +32,7 @@ Docs: README.md, CHANGELOG.md, docs/BACKLOG.md, spec/SWARM_SPEC.md
 ## Pitfalls & Lessons
 
 - The contract said "a changed path equals or lies under the folder". Git reports a symlink, a submodule and an untracked nested repository only as their own path, so a change above the folder was missed. The contract and its tests had the same gap.
+- The first Windows run in CI failed: git follows a junction there, and two files of the same size from the same second count as unchanged. Give the two sides of such a test different sizes. A skill swapped that way on Windows would be missed too.
 - A test that edits files outside the task globs must do so after `task done`, or R-020 refuses it.
 - `agy` in headless mode: a 76 KB prompt and free tool use ran into the time limit, small prompts with the text included took 18 to 37 s. Workers and reviewers ran without skipping permissions: `--no-server`, `--settings` with a list of allowed commands, and `SWARM_ROLE` and `SWARM_TASK` for the hook.
 
