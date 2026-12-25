@@ -11,7 +11,7 @@ const PASTE = "print the full new JSON and ask the user to paste it into the fil
 const CONTROLS = {
   publish: "what agents may push or publish", defaultBranch: "which branch is protected", verify: "runs a command", worktree: "runs a command and copies files",
   models: "which models build and review", commands: "which commands the hook lets through", retries: "retry limits", testGlobs: "who may edit tests", uiGlobs: "when a ui review is required",
-  autonomy: "whether agents commit, merge groups, push the feature branch and open a draft PR without asking",
+  autonomy: "whether agents commit, merge groups, push the feature branch and open a draft PR without asking; full is for runs without a human: it also counts publish.mode allow as pr-only, and only d3n-swarm finish merges and releases",
   skills: "which instructions each role follows"
 };
 

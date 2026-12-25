@@ -270,9 +270,14 @@ export const FIX_HINTS = Object.freeze({
   E_MODELS_INVALID: "fix models.json to satisfy the models schema",
   E_SHIM_FOREIGN: "remove or replace the foreign shim at the target path",
   E_ROLE_UNKNOWN: "specify a valid swarm role name",
+  E_BASELINE_CHANGED: "stop: something differs from what a human approved; a human must check it and run d3n-swarm spec approve <specDir> from an interactive TTY",
+  E_SPEC_HALTED: "stop: the spec waits for a human, who runs d3n-swarm spec approve <specDir> from an interactive TTY",
+  E_PLAN_PARKED: "go on with a plan that does not depend on this one; only a human can take it up again",
+  E_UNATTENDED_BLOCKED: "fix what details.reason names, then run the command again",
   E_INTERNAL: "inspect error details and report an internal swarm error"
 });
 
 export function formatRefusal(err) {
-  return `${err.code} (${err.rule ?? "none"}): ${FIX_HINTS[err.code] ?? err.message}`;
+  const hint = typeof err.details?.hint === "string" ? err.details.hint : (FIX_HINTS[err.code] ?? err.message);
+  return `${err.code} (${err.rule ?? "none"}): ${hint}`;
 }

@@ -301,6 +301,51 @@
       ],
       "plan": "P1",
       "rule": "A run survives session death: current/ persists and `resume` restores per-task state."
+    },
+    {
+      "id": "R-043",
+      "class": "STUCK",
+      "code": "E_BASELINE_CHANGED",
+      "enforce": [
+        "cli:start",
+        "cli:settle",
+        "cli:finish"
+      ],
+      "plan": "autonomy-full",
+      "rule": "With `autonomy: \"full\"`, spec.json, design.md, the plans, their contracts and their outcomes must equal the baseline in `.swarm/auto/<spec folder>/`; a difference halts the spec until a human runs `spec approve`."
+    },
+    {
+      "id": "R-044",
+      "class": "STUCK",
+      "code": "E_SPEC_HALTED",
+      "enforce": [
+        "cli:start",
+        "cli:settle",
+        "cli:finish"
+      ],
+      "plan": "autonomy-full",
+      "rule": "With `autonomy: \"full\"`, no plan of a halted spec starts until a human runs `spec approve`; the first reason stays."
+    },
+    {
+      "id": "R-045",
+      "class": "STUCK",
+      "code": "E_PLAN_PARKED",
+      "enforce": [
+        "cli:start"
+      ],
+      "plan": "autonomy-full",
+      "rule": "A parked plan does not start again until a human allows it, whatever its handover says."
+    },
+    {
+      "id": "R-046",
+      "class": "STUCK",
+      "code": "E_UNATTENDED_BLOCKED",
+      "enforce": [
+        "cli:finish",
+        "cli:auto"
+      ],
+      "plan": "autonomy-full",
+      "rule": "`finish` and `auto` stop with a named reason when they cannot go on without a human."
     }
   ]
 }

@@ -3,6 +3,7 @@
  * Decides one publish-type hit of inspect(): null (pass), "ask" or "deny", with a reason.
  */
 import fs from "node:fs";
+import { isFull } from "./baseline.mjs";
 import { branch as gitBranch } from "./git.mjs";
 import { matchesGlob } from "./glob.mjs";
 import { readConfig } from "./schema.mjs";
@@ -51,10 +52,13 @@ export function publishDecision({ group, argv, moved = false }, { paths, cwd, en
   const deny = (why) => ({ verdict: "deny", reason: `[E_PUBLISH_BLOCKED] [Law #5] ${why}: ${said}` });
   if (group === "optIn") return deny("Agents may not set AGENT_SWARM_ALLOW_PUBLISH");
   if (runExists) return deny("Nothing is published during a run; close or abort it first");
-  if (!paths || !fs.existsSync(paths.swarmDir)) return null; // the repo does not use the swarm
-  if (env?.AGENT_SWARM_ALLOW_PUBLISH === "1") return null;
+  if (!paths || env?.AGENT_SWARM_ALLOW_PUBLISH === "1") return null;
   const config = readPublishConfig(paths, bundleRoot);
-  if (config?.publish?.mode === "allow") return null;
+  const full = isFull(config); // then "allow" counts as "pr-only"
+  // Without .swarm the repo does not use the swarm, unless it is a linked worktree of a primary checkout with full.
+  if (!full && !fs.existsSync(paths.swarmDir)) return null;
+  if (!full && config?.publish?.mode === "allow") return null;
+  const onlyFinish = "With autonomy full only `d3n-swarm finish` merges and releases";
   if (group === "publish" && argv[0] === "git") {
     const guarded = [...(config?.publish?.protectedBranches ?? ["main", "master"]), config?.defaultBranch].filter(Boolean);
     const dir = cwd ?? paths.repoRoot;
@@ -66,6 +70,7 @@ export function publishDecision({ group, argv, moved = false }, { paths, cwd, en
     const targets = [...pushTargets(argv, { branch })];
     if (config && targets.every((t) => t !== UNKNOWN && !guarded.some((g) => matchesGlob(t, g)))) return null;
   }
-  if (canAsk) return { verdict: "ask", reason: `[E_PUBLISH_BLOCKED] [Law #5] Needs your confirmation: ${said}` };
+  if (canAsk) return { verdict: "ask", reason: `[E_PUBLISH_BLOCKED] [Law #5] ${full ? `${onlyFinish}. ` : ""}Needs your confirmation: ${said}` };
+  if (full) return deny(`This tool cannot ask the human. ${onlyFinish}`);
   return deny('This tool cannot ask the human. Give them this command to run in their own terminal (or they set publish.mode "allow" in .swarm/config.json)');
 }

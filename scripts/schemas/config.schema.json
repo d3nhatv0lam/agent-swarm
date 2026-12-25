@@ -40,10 +40,11 @@
     "autonomy": {
       "enum": [
         "manual",
-        "auto"
+        "auto",
+        "full"
       ],
       "default": "manual",
-      "description": "auto lets agents commit, merge groups, push the feature branch and open a draft PR without asking; no commit or push while a run exists, and publish.mode still applies."
+      "description": "auto lets agents commit, merge groups, push the feature branch and open a draft PR without asking; no commit or push while a run exists, and publish.mode still applies. full is for runs without a human: like auto, but publish.mode allow counts as pr-only, a baseline in .swarm/auto notices changes of the approved plans, and only d3n-swarm finish merges and releases."
     },
     "testGlobs": {
       "type": "array",

@@ -346,7 +346,7 @@ export async function verifyMerge(args = [], ctx = {}) {
       validateSpecObject(committedSpec, { schemas }).errors.length === 0 &&
       Object.keys(committedSpec.groups ?? {}).every((g) => committedSpec.plans.some((p) => p.group === g));
     const rawPolicy = trusted ? (committedSpec.groups?.[group]?.merge ?? config?.autonomy) : "manual";
-    const mergePolicy = rawPolicy === "auto" ? "auto" : "manual";
+    const mergePolicy = rawPolicy === "auto" || rawPolicy === "full" ? "auto" : "manual";
 
     // Check every group plan branch exists, its worktree (if still open) is clean & has no active run, and handover is CLOSED
     const allWts = listWorktrees(primaryRoot, gitOpts);

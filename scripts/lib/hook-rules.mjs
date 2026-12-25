@@ -101,6 +101,8 @@ function gitSub(args) {
   return [args[i], args.slice(i + 1)];
 }
 
+export const isGitClean = (argv) => argv[0] === "git" && gitSub(argv.slice(1))[0] === "clean";
+
 function gitGroup(args) {
   const [sub, rest] = gitSub(args);
   if (sub === "push" && rest.includes("-n")) return null;
@@ -114,8 +116,10 @@ function gitGroup(args) {
 }
 
 const HOOK_FILE = /(^|\/)(\.claude\/settings(\.local)?\.json|\.codex\/(hooks\.json|config\.toml)|\.agents\/hooks\.json)$/i;
-const STATE = /(^|\/)\.swarm($|\/?[*{]|\/(current|archive)($|[/*{])|\/config\.json$)/i;
+const STATE = /(^|\/)\.swarm($|\/?[*{]|\/(current|archive|auto)($|[/*{])|\/config\.json$)/i;
 const PROTECTED_DIR = /(^|\/)\.(swarm|claude|codex|agents)(\/|$)/i;
+/** A real path inside the autonomy baseline folder of any checkout. */
+export const inAutoDir = (p) => /\/\.swarm\/auto($|\/)/i.test(p.replaceAll("\\", "/"));
 const fold = (p) => (/^[a-z]:/i.test(p) ? p.toLowerCase() : p), inRoot = (p, root) => Boolean(root) && (fold(p) === fold(root) || fold(p).startsWith(fold(root) + "/"));
 const expandHome = (p) => p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir().replaceAll("\\", "/"));
 
@@ -125,7 +129,7 @@ const DRIVE = /^[A-Za-z]:[/\\]/;
 function protectedGroup(raw, { repoRoot, protectedRoots, fromCwd = false }) {
   let p = path.posix.normalize(expandHome(raw ?? "").replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".")).replace(/(.)\/$/, "$1");
   if (protectedRoots.some((r) => inRoot(p, r))) return "bundle";
-  if (/\/\.swarm\/config\.json$/i.test(p)) return "state"; // any checkout's
+  if (/\/\.swarm\/(config\.json$|auto($|[/*{]))/i.test(p)) return "state"; // any checkout's
   if (/^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
   if (p.startsWith("/") || (fromCwd && DRIVE.test(p))) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
   if (/(^|\/)\.agents\/plugins\/agent-swarm($|\/)/.test(p)) return "bundle";

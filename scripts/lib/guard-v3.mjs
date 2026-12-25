@@ -8,11 +8,12 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { loadRoleDefaults } from "./agents.mjs";
+import { isFull } from "./baseline.mjs";
 import { configEditDecision } from "./config-edit.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { git } from "./git.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
-import { inspect, withDrivePaths } from "./hook-rules.mjs";
+import { inAutoDir, inspect, isGitClean, withDrivePaths } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { LOCKFILES } from "./plancheck.mjs";
 import { publishDecision } from "./publish.mjs";
@@ -403,10 +404,14 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const asks = []; // reasons to ask the human; any deny below wins over them
   const allowed = () => (asks.length > 0 ? { verdict: "ask", reason: asks.join("; ") } : PASS);
 
-  // 1. File-tool checks: bundle/hook config (always), protected state/archive and repo config (when paths is present).
+  // 1. File-tool checks: bundle/hook config and any checkout's autonomy baseline (always), protected state/archive and repo config (when paths is present).
   for (const p of editPaths) {
-    if (isBundleOrHookConfig(normAbs(p))) {
+    const real = normAbs(p);
+    if (isBundleOrHookConfig(real)) {
       return deny(`[E_BUNDLE_WRITE] Writing to bundle or hook config is forbidden: ${p}`);
+    }
+    if (inAutoDir(real)) {
+      return deny(`[E_STATE_WRITE] Direct edits to the autonomy baseline are forbidden: ${p}`);
     }
   }
   if (paths) {
@@ -485,6 +490,13 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
       });
       if (d?.verdict === "deny") return d;
       if (d?.verdict === "ask") asks.push(d.reason);
+    }
+  }
+
+  // With autonomy full a forced `git clean` can delete the baseline; during a run section 5 refuses it.
+  if (!running && paths && inspected.some((item) => item.hits.some((hit) => hit.group === "lose" && isGitClean(hit.argv)))) {
+    if (isFull(readConfig(paths, bundleRoot ? { bundleRoot } : {}).config)) {
+      return deny(`[E_STATE_WRITE] git clean with force is denied with autonomy full: it can delete the autonomy baseline (ask the user to run it)`);
     }
   }
 

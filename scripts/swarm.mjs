@@ -36,6 +36,7 @@ function formatCliHelp() {
     "  plan amend --reason <text> [--reset-task <id>...]       Amend an active plan (TTY required for risky edits)",
     "  spec check <spec-dir>                                   Validate spec.json and all member plans",
     "  spec status <spec-dir>                                  Show plan waves and live runs across linked worktrees",
+    "  spec approve <spec-dir>                                 Accept what differs from the baseline and clear a halt (TTY required)",
     "  spec worktree open|list|verify-merge|clean <spec-dir>   Manage parallel worktrees and group merges",
     "  start <plan-dir> --as <agy|claude|codex|generic>        Start a run and emit a one-time --token",
     "  status                                                  Show active run state, headMoved, and planChanged",
@@ -47,6 +48,7 @@ function formatCliHelp() {
     "  verify --token <t>                                      Run configured test suite and record verification",
     "  review start <spec|quality|security|ui> --model <m>     Start an independent read-only review",
     "    [--effort <lvl>] [--full] --token <t>                 (a repeat covers only what changed, unless --full)",
+    "  halt <spec-dir> --reason <text>                         Stop a spec until a human approves it (autonomy full)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
     "  update                                                  Update the CLI, hooks and skills to the latest npm version",
@@ -118,8 +120,17 @@ async function runPlan(rest, ctx) {
   return { exitCode: exitFor(err.code), result: envelope(err) };
 }
 
+async function runHalt(rest, ctx) {
+  const mod = await import("./lib/cmd/spec-control.mjs");
+  return mod.halt(rest, ctx);
+}
+
 async function runSpec(rest, ctx) {
   const sub = rest[0];
+  if (sub === "approve") {
+    const mod = await import("./lib/cmd/spec-control.mjs");
+    return mod.approve(rest.slice(1), ctx);
+  }
   if (sub === "check") {
     const mod = await import("./lib/cmd/check.mjs");
     return mod.specCheck(rest.slice(1), ctx);
@@ -135,7 +146,7 @@ async function runSpec(rest, ctx) {
   const err = new SwarmError(
     "E_USAGE",
     { subcommand: sub ?? null },
-    "Expected: spec check|status|worktree"
+    "Expected: spec check|status|approve|worktree"
   );
   return { exitCode: exitFor(err.code), result: envelope(err) };
 }
@@ -152,6 +163,7 @@ const COMMANDS = {
   review: runReview,
   plan: runPlan,
   spec: runSpec,
+  halt: runHalt,
   verify: runVerify,
   update: runUpdate
 };
@@ -196,6 +208,8 @@ async function formatHumanSuccess(subcmd, rest, result) {
     }
     case "takeover":
       return `token: ${result.token}\n`;
+    case "halt":
+      return `halted: ${result.halted}\nreason: ${sanitizeLine(result.reason)}\n`;
     case "abort":
       return `archived: ${result.archived}\n`;
     case "task": {
@@ -240,6 +254,9 @@ async function formatHumanSuccess(subcmd, rest, result) {
     case "spec": {
       const lines = [];
       if (result.specId !== undefined) lines.push(`specId: ${result.specId}`);
+      if (rest[0] === "approve") {
+        lines.push(`approved: ${result.specDir}`, `accepted: ${result.accepted.length}`);
+      }
       if (rest[0] === "worktree") {
         if (result.group !== undefined) lines.push(`group: ${result.group}`);
         if (result.into !== undefined) lines.push(`into: ${result.into}`);
@@ -379,13 +396,15 @@ function formatHumanFailure(subcmd, rest, result) {
   const lines = [formatRefusal(result)];
   if (subcmd === "update" && result.details?.path) lines.push(`the run is in ${result.details.path}`);
   if (result.code === "E_USAGE" && result.details?.specDir) lines.push(result.message);
-  if (result.code === "E_AMEND_NEEDS_HUMAN" && Array.isArray(result.details?.changes)) {
+  if (["E_AMEND_NEEDS_HUMAN", "E_BASELINE_CHANGED"].includes(result.code) && Array.isArray(result.details?.changes)) {
     lines.push(...result.details.changes.map((c) => `change: ${sanitizeLine(c)}`));
   }
+  if (result.code === "E_SPEC_HALTED") lines.push(`reason: ${sanitizeLine(result.details?.reason)}`);
+  if (result.code === "E_PLAN_PARKED") lines.push(`branch: ${result.details?.branch ?? "none"}`);
   const showErrors =
     subcmd === "start" ||
     (subcmd === "plan" && rest[0] === "check") ||
-    (subcmd === "spec" && rest[0] === "check");
+    (subcmd === "spec" && (rest[0] === "check" || rest[0] === "approve"));
   if (showErrors && result?.details && typeof result.details === "object") {
     if (Array.isArray(result.details.errors)) {
       for (const err of result.details.errors) {
@@ -445,8 +464,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|verify|update`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|verify|update"
     );
     const res = envelope(err);
     if (wantsJson) {

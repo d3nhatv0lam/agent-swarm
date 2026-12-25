@@ -204,7 +204,7 @@ test("AC-4 R-010 and R-011 allow the flow only after close, with approval or aut
   has(rule("R-011"), [/never commit or rewrite history during a run/, /whatever `autonomy` says/, /After close an agent commits only with the human's approval, or as the orchestrator when `autonomy` is "auto"/]);
 });
 
-// Taken from `git show HEAD:scripts/schemas/constitution.json` before this plan.
+// Taken from `git show HEAD:scripts/schemas/constitution.json` before this plan. R-043 to R-046: C-02 of docs/specs/2026-12-25-autonomy-full.
 const PINNED = `R-001 FG E_NO_EVIDENCE cli:close
 R-004 FG E_TEST_GLOB_IN_BUILDER cli:plan check|cli:start
 R-005 FG E_REVIEW_INVALID cli:close
@@ -231,7 +231,11 @@ R-035 CORR E_PAUSED cli:*mutating
 R-036 CORR E_BAD_TASK_STATE cli:task *
 R-040 STUCK E_ATTEMPTS_EXHAUSTED cli:task start|cli:task reopen|cli:review start
 R-041 STUCK - cli:abort|cli:status
-R-042 STUCK - cli:resume`;
+R-042 STUCK - cli:resume
+R-043 STUCK E_BASELINE_CHANGED cli:start|cli:settle|cli:finish
+R-044 STUCK E_SPEC_HALTED cli:start|cli:settle|cli:finish
+R-045 STUCK E_PLAN_PARKED cli:start
+R-046 STUCK E_UNATTENDED_BLOCKED cli:finish|cli:auto`;
 
 test("TC-05 rule ids, classes, codes and enforce lists are unchanged", () => {
   assert.deepEqual(constitution.rules.map((r) => `${r.id} ${r.class} ${r.code} ${r.enforce.join("|")}`), PINNED.split("\n"));
