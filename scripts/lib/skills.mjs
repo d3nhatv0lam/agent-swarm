@@ -22,6 +22,7 @@ export const SKILLS_NOTE =
 export const WORKER_SKILLS_NOTE =
   "The workers of this run were told to follow these skills, listed per role. What a skill asks of its own role is not unrequested or out of scope, unless the plan or a contract says otherwise. Read one when a change looks unexplained, and review the result like any other code.";
 
+// git names a retargeted symlink, a submodule or an untracked nested repo only by its own path, so parents of `dir` count too.
 function folderChanged(changed, dir) {
   if (dir === null) return false;
   if (dir === "") return changed.length > 0;
