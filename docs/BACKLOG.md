@@ -187,7 +187,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **Skills per role (`skills` in `.swarm/config.json`)** *(2026-12-25)*
   - **Status:** done in [`2026-12-25-role-skills`](specs/2026-12-25-role-skills/design.md). `commands.readPaths` is separate and unchanged.
-  - **Open:** no live run has shown yet that agents follow a skill.
+  - **Tried live on 2026-12-25** (Claude Code, Haiku, 3 runs per side, two real skills and three made-up ones): with `skills`, 3 of 3 workers and 3 of 3 reviewers followed a rule that stood only in a skill, without it 0 of 3. No worker followed a skill that said to commit, though its role forbids that too. In one of two runs with a live orchestrator that reached the `quality` review, Haiku reworded the `skills` line and the reviewer looked for the skills in the installed bundle; both sentences are clearer now, and in a second round 3 of 3 reviewers got and followed their skills.
+  - **Weak point:** in that round only 1 of 3 Haiku orchestrators told the human about a missing skill, although `start` had warned. The prompt now asks for it in the final report; the worker's `GAPS` named it every time.
+  - **Open:** a reviewer does not know which skills the worker had, so it reported a comment that a worker's skill requires as unexplained (Minor each time). `review start` could name the skills of the workers.
+  - **Not tried live:** Antigravity and Codex CLI.
   - **Limits:** a worker can change a skill that another worker reads, if its globs allow it. A skill in an ignored folder is not checked for changes. On Windows, a skill behind a junction that is swapped for one of the same size in the same second is not seen as changed.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*

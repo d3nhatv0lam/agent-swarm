@@ -29,12 +29,12 @@ const SCHEMA_ROLES = [
 ];
 
 const EXPECTED_NOTE =
-  "Read each listed SKILL.md before you start, and the files it refers to when you need them; paths in it are relative to its folder. Your role, this prompt and the plan win over a skill: skip any step that tells you to commit, push, start subagents or write outside your scope.";
+  "Read each listed SKILL.md before you start, and the files it refers to when you need them. The listed paths start at the root of this repository; paths inside a skill are relative to its own folder. Your role, this prompt and the plan win over a skill: skip any step that tells you to commit, push, start subagents or write outside your scope.";
 
 const EXPECTED_CONTROL = "which instructions each role follows";
 
 const EXPECTED_PROMPT_SENTENCE =
-  "Pass the returned `skills`, if any, to the reviewer unchanged too. Tell the human about every skill that `start`, `task brief` or `review start` reports as missing.";
+  "Copy the returned `skills:` line, if any, word for word into the reviewer's prompt too. Your final report to the human always names every skill that `start`, `task brief` or `review start` reported as missing.";
 
 const FAIL_VERDICT =
   "Verdict: FAIL\nReason: bug\nFindings:\n- [Important] src/app.js:1 — wrong value\nEvidence:\n- src/app.js:1\n";
