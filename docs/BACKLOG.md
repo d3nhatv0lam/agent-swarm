@@ -255,7 +255,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The prompt tests in `tests/v3/` each have their own copy of `section()`, `read` and `count`; they could move to `tests/v3/helpers.mjs`.
 
 - **Hands-off runs that never wait (`autonomy: "full"`)** *(2026-12-25, asked by the user; next design, planned for 0.8.0, before `skill add`)*
-  - **Status:** design drafted in [`2026-12-25-autonomy-full`](specs/2026-12-25-autonomy-full/design.md), waiting for approval.
+  - **Status:** design approved on 2026-12-25 in [`2026-12-25-autonomy-full`](specs/2026-12-25-autonomy-full/design.md); plans come next.
   - **Problem:** `auto` still stops for a human at every exhausted cap, risky amendment or stuck plan, and nothing continues when the orchestrator itself runs out of quota.
   - **Idea, plan 1 (never wait):** one more round with a stronger model, then park the plan and continue with those that do not need it; an independent reviewer approves amendments that do not lower a requirement; the draft PR says what is unfinished. `plan amend --reset-task` needs no human today, so an agent can reset a blocked task without limit: give it a budget here.
   - **Idea, plan 2 (watcher):** a small process without a model, for example `d3n-swarm auto <specDir>`, starts the orchestrator, waits while the quota is used up and starts a new session. `resume --as` already works without a human for the same harness; `takeover` to another one does not.

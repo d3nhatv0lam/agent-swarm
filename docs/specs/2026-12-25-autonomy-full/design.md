@@ -1,6 +1,6 @@
 # Design: `autonomy: "full"`, runs that finish without a human
 
-> Status: DRAFT. Not approved yet. Planned for 0.8.0.
+> Status: APPROVED by the user on 2026-12-25. Planned for 0.8.0. The fixes after the third design challenge were not challenged again.
 
 ## Context
 
@@ -326,7 +326,7 @@ check -> session -> read the repo state -> all plans settled? -> finish -> repor
 - **Decision:** The hook treats it as `"pr-only"` for agents.
 - **Trade-off:** In an interactive session with `"full"`, the hook asks before a publish that it allows with `"auto"`.
 
-### ADR-11: The watcher starts with Claude Code only (proposed, needs the user's decision)
+### ADR-11: The watcher starts with Claude Code only (user decision)
 - **Context:** In `--mode auto`, agy keeps `.git` read-only, so `settle` and group worktrees cannot work there.
 - **Decision:** `--as claude` only in 0.8.0. Every other value is refused with this reason.
 - **Trade-off:** The quota of agy is not used for hands-off runs. The alternative is `--mode accept-edits` with a list of allowed commands for each repo, which the user rejected for Claude Code in ADR-02 and which was not tried here.
