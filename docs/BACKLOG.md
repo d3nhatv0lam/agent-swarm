@@ -150,6 +150,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 - **Left open after the PowerShell tool** *(2026-12-24, plan `01-powershell-tool`)*
   - **Not seen live:** no real PowerShell ran. The `tool_name` value `PowerShell` comes from the documented matcher. Not checked: that Claude Code ignores `PowerShell` in an agent's tools where the tool is off, and how it starts the hook on Windows without Git Bash.
   - **Deep folders:** a worker command with hundreds of writes thousands of levels deep outlasts the 10 s hook timeout (`resolveRealPath` in `glob.mjs` walks level by level), and a timed-out command is not blocked. The task-folder check does the same walk before the publish rules. Only a deliberate command does this, but the act in front of it is then not blocked. 0.5.1 is as slow in the lane check.
+  - **Many files on Windows:** the lane check looks up each file on disk. In the Windows CI job, checking two worker commands with 9,000 files each did not finish in 10 s (under 1 s on Linux). A hook that times out does not block, so such a command would run without the lane check. The test uses 1,000 files on Windows. Hard to reach in real use.
   - **Hidden commands, not blocked:** text after `$(Get-Location)\C#;` or `$a.b# don't` (a comment with no space before it). Also not judged: a literal piped into `iex`, `powershell "text"` without `-Command`, `\\?\` and `FileSystem::` paths, `` `u{…} ``, `Set-Alias`, `-EncodedCommand`, `Start-Process`, `iex $x`, and paths computed by `-f`, `-replace` or another operator.
   - **False refusals in a lane:** `Get-Item a | Rename-Item -NewName b`, and splatting (`Set-Content @x`).
   - **Size limit:** up to about 1,024 characters that a `cd` adds to each path are not counted, so a command can be somewhat larger than the limit says.
@@ -157,6 +158,12 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Readability:** `isUpdate` is in the scanner only because `hook-rules.mjs` may have 300 lines; the comment of `workLimit` says "before the path is built", but `join` builds it first.
 
 ## Reviewer & Worker Commands
+
+- **Let reviewers run plain reading commands** *(2026-12-25, counted in local Claude Code transcripts of 2026-12-23 and 24)*
+  - **Problem:** 112 of 147 hook refusals in real work (76%) were a reviewer running a command that only reads: `cat` 52, `git grep` 38, then `ls`, `grep`, `tail`. Nearly all of the data comes from this repository, and only from Claude Code.
+  - The command lists in `agents/*.md` are shared by all harnesses. Claude Code reviewers can use `Read` and `Grep` instead. Codex CLI probably reads files mainly through the shell, so its reviewers may not be able to read the code at all (not tried).
+  - **Idea:** allow `cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail` and `wc`, and the matching cmdlets such as `Get-Content` and `Select-String`, only inside the repo. Keep refusing redirects and options that run a program (`rg --pre`, `git grep -O`). Leave out `sed` and `find`, which can write or delete.
+  - **Try first without code:** list them under `commands.readOnly` in `.swarm/config.json`, do a few runs and count the refusals again.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
