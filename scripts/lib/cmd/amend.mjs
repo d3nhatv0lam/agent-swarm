@@ -120,6 +120,11 @@ function canonical(v) {
   return JSON.stringify(canonicalize(v));
 }
 
+// Keyed by task id, so moving a list to another task is a change too.
+function packagesByTask(plan) {
+  return canonical(Object.fromEntries((plan.tasks ?? []).filter((t) => t.packages).map((t) => [t.id, t.packages])));
+}
+
 function detectRisk(run, snapshot, planObj, newContracts) {
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
     return true;
@@ -136,6 +141,7 @@ function detectRisk(run, snapshot, planObj, newContracts) {
   }
 
   if (canonical(oldPlan.acs) !== canonical(planObj.acs)) return true;
+  if (packagesByTask(oldPlan) !== packagesByTask(planObj)) return true;
   if (canonical(oldPlan.invariants ?? null) !== canonical(planObj.invariants ?? null)) return true;
   if (canonical(oldPlan.reviews ?? ["spec", "quality"]) !== canonical(planObj.reviews ?? ["spec", "quality"])) {
     return true;
@@ -282,6 +288,7 @@ export async function amend(args = [], ctx = {}) {
           id: pt.id,
           role: pt.role,
           globs: pt.globs,
+          ...(pt.packages ? { packages: pt.packages } : {}),
           weight: pt.weight,
           deps: pt.deps ?? [],
           state: prev.state,
@@ -308,6 +315,7 @@ export async function amend(args = [], ctx = {}) {
         id: pt.id,
         role: pt.role,
         globs: pt.globs,
+        ...(pt.packages ? { packages: pt.packages } : {}),
         weight: pt.weight,
         deps: pt.deps ?? [],
         state: "pending",

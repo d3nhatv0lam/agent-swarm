@@ -8,6 +8,14 @@ import { loadSchemas, readConfig, validate } from "./schema.mjs";
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const MAX_GLOB_LENGTH = 256;
 
+/** The lockfile of each program that may install the `packages` of a task. */
+export const LOCKFILES = Object.freeze({
+  npm: "package-lock.json",
+  pnpm: "pnpm-lock.yaml",
+  yarn: "yarn.lock",
+  bun: "bun.lock"
+});
+
 const ERROR_KIND_ORDER = [
   "schema",
   "missing",
@@ -20,6 +28,8 @@ const ERROR_KIND_ORDER = [
   "test-glob",
   "contract",
   "glob-too-long",
+  "packages-role",
+  "packages-files",
   "open-questions"
 ];
 
@@ -83,6 +93,9 @@ function errorKeyTuple(err) {
       return [err.path ?? "", err.message ?? ""];
     case "glob-too-long":
       return [err.task ?? "", err.glob ?? ""];
+    case "packages-role":
+    case "packages-files":
+      return [err.task ?? ""];
     case "open-questions":
       return [err.message ?? ""];
     default:
@@ -492,6 +505,21 @@ function checkPlanInternal(planDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, f
           }
         }
       }
+    }
+
+    for (const t of tasks) {
+      if (typeof t?.id !== "string" || t.packages === undefined) continue;
+      if (t.role !== "code-agent" && t.role !== "test-agent") {
+        errors.push({ kind: "packages-role", task: t.id, role: t.role });
+      }
+      const globs = (Array.isArray(t.globs) ? t.globs : []).filter(
+        (g) => typeof g === "string" && g.length <= MAX_GLOB_LENGTH
+      );
+      const writes = (file) => globs.some((g) => matchesGlob(file, g));
+      const missing = [];
+      if (!writes("package.json")) missing.push("package.json");
+      if (!Object.values(LOCKFILES).some(writes)) missing.push("lockfile");
+      if (missing.length > 0) errors.push({ kind: "packages-files", task: t.id, missing });
     }
 
     for (let i = 0; i < tasks.length; i++) {

@@ -249,6 +249,9 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Problem:** `detectRisk` in `scripts/lib/cmd/amend.mjs` does not compare tasks, so an amendment that only adds a task needs the token but no human, and every amendment empties `reviews`, which also resets the count for `maxReviewStarts`. README and `spec/SWARM_SPEC.md` say that a cap holds until a human acts.
   - **Idea:** keep the review counts in an amendment that no human confirmed. To decide: whether a new task alone should need a human.
 
+- **Show what a risky `plan amend` changes** *(2026-12-25, Minor finding of a quality review)*
+  - The question asks only for the plan id. With `packages` in a plan, the answer also permits installs, so it should list what makes the amendment risky, for example the old and the new packages of a task. Add a test for an amendment that only reorders them.
+
 - **Use skills without copying them by hand (`d3n-swarm skill add`)** *(2026-12-25, asked by the user; start after the live run on the new web app is finished, planned for 0.8.0)*
   - **Problem:** for each project someone has to clone a repo, copy the folder, edit `.swarm/config.json` and commit.
   - **What every project needs goes into the bundle instead.** The UI checks above become part of `d3n-ui-audit`, so nobody has to configure anything. The command is for skills that are a matter of taste.

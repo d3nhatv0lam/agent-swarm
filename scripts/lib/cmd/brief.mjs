@@ -87,6 +87,15 @@ export function formatBrief(result) {
   const deps = Array.isArray(result?.deps) ? result.deps : [];
   const globs = Array.isArray(result?.globs) ? result.globs : [];
   const acs = Array.isArray(result?.acs) ? result.acs : [];
+  const packages = Array.isArray(result?.packages) ? result.packages : [];
+  const packageLines = packages.length
+    ? [
+        "## packages",
+        ...packages.map((p) => `- ${oneLine(p)}`),
+        `Install them from the repo root, spelled exactly like this, for example: npm install "${oneLine(packages[0])}". Nothing else may be installed.`,
+        ""
+      ]
+    : [];
   const contracts = Array.isArray(result?.contracts) ? result.contracts : [];
   const testFiles = Array.isArray(result?.testFiles) ? result.testFiles : [];
   const contractNotes = typeof result?.contractNotes === "string" ? result.contractNotes.trim() : "";
@@ -122,6 +131,7 @@ export function formatBrief(result) {
     "## globs",
     ...(globs.length ? globs.map((g) => `- ${oneLine(g)}`) : ["(none)"]),
     "",
+    ...packageLines,
     "## acs",
     ...(acs.length ? acs.map((ac) => `- ${oneLine(ac?.id)}: ${oneLine(ac?.ears)}`) : ["(none)"]),
     "",
@@ -194,6 +204,7 @@ export async function run(args = [], ctx = {}) {
         state: task.state,
         deps: Array.isArray(task.deps) ? [...task.deps] : [],
         globs: Array.isArray(task.globs) ? [...task.globs] : [],
+        ...(task.packages ? { packages: [...task.packages] } : {}),
         acs,
         contracts,
         contractNotes,
