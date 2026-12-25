@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-25
+
 ### Added
 - A risky `plan amend` lists what changes, for example the old and new packages of a task, in the confirmation question, in the refusal and in `details.changes`.
 - `plan amend` without `--token` in a terminal asks you to confirm any amendment. That clears the reviews and resets the review and reopen counts.
