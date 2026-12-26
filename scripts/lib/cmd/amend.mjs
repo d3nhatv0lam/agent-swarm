@@ -14,9 +14,11 @@ import {
   readJsonCapped
 } from "./common.mjs";
 import { snapshotPlan } from "./guards.mjs";
+import { approveTexts, contractName, isFull } from "../baseline.mjs";
 import { changesBetween, show } from "../config-edit.mjs";
 import { confirmHuman } from "../human.mjs";
 import { checkPlan, loadTestGlobs } from "../plancheck.mjs";
+import { specDirOf } from "../perm.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
 import { loadSchemas, readConfig } from "../schema.mjs";
 
@@ -97,7 +99,7 @@ function hashPlanContents(rawPlanJson, rawPlanMd, contractPaths, contractsMap) {
   return `sha256:${hash.digest("hex")}`;
 }
 
-function lf(s) {
+export function lf(s) {
   return String(s ?? "").replace(/\r\n/g, "\n");
 }
 
@@ -137,37 +139,80 @@ function listChanges(before, after, label) {
 // Keyed by task id, so moving a list to another task is a change too.
 const packagesByTask = (plan) => byId((plan.tasks ?? []).filter((t) => t.packages), (t) => t.packages);
 
-/** What needs a human in this amendment, one line per change; empty when nothing does. */
-function riskyChanges(run, snapshot, planObj, newContracts) {
-  const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+export const STALE_COPY = "the stored copy of the approved plan is missing or out of date, so the changes cannot be compared; read the whole plan";
+
+/** Whether the text in `plan.snapshot.json` has this fingerprint. `start` stores no `planFp`, only `plan amend` does. */
+export function storedFits(snapshot, fp) {
+  const plan = isMap(snapshot) ? snapshotPlan(snapshot) : null;
+  if (!plan || (snapshot.planFp !== undefined && snapshot.planFp !== fp)) return false;
+  return hashPlanContents(snapshot.planJson, snapshot.planMd, plan.contracts, snapshot.contracts ?? {}) === fp;
+}
+
+/** The files of a plan, named as in the baseline: `{ "plans/<id>/plan.json": text, ... }`. */
+export const planTexts = (planId, { planJson, planMd, contracts }, planObj) => ({
+  [`plans/${planId}/plan.json`]: planJson,
+  [`plans/${planId}/plan.md`]: planMd,
+  ...Object.fromEntries((planObj.contracts ?? []).map((cp) => [contractName(cp), contracts[cp]]))
+});
+
+/** The changes of the entries that were there before, without the new ones. */
+const lostFrom = (before, after, label) => {
+  const ids = new Set((before ?? []).map((x) => x.id));
+  return listChanges(before, (after ?? []).filter((x) => ids.has(x.id)), label);
+};
+
+/**
+ * One line per change: `changes` need a human, or with autonomy "full" a reviewer; `forbidden` always need a human.
+ * Whether another plan uses a changed contract is not checked here.
+ */
+export function riskyChanges(run, snapshot, planObj, newContracts, { fits } = {}) {
   const oldPlan = isMap(snapshot) ? snapshotPlan(snapshot) : null;
   const amendedBefore = Array.isArray(run.amendments) && run.amendments.length > 0;
-  const fpFits = typeof snapshot?.planFp === "string" ? snapshot.planFp === run.planFp : !amendedBefore;
+  const fpFits = fits ?? (typeof snapshot?.planFp === "string" ? snapshot.planFp === run.planFp : !amendedBefore);
   if (!oldPlan || !fpFits) {
-    return [
-      "the stored copy of the approved plan is missing or out of date, so the changes cannot be compared; read the whole plan",
-      ...Object.entries(packagesByTask(planObj)).map(([id, list]) => `packages.${id} ${show(list)}`)
-    ];
+    return {
+      changes: [STALE_COPY, ...Object.entries(packagesByTask(planObj)).map(([id, list]) => `packages.${id} ${show(list)}`)],
+      forbidden: [STALE_COPY]
+    };
   }
 
   const between = (a, b, label) => changesBetween(canonicalize(a), canonicalize(b), label);
   const oldContracts = isMap(snapshot.contracts) ? snapshot.contracts : {};
   const oldList = oldPlan.contracts ?? [];
-  return [
-    ...listChanges(oldPlan.acs, planObj.acs, "acs"),
-    ...between(packagesByTask(oldPlan), packagesByTask(planObj), "packages"),
-    ...listChanges(oldPlan.invariants, planObj.invariants, "invariants"),
-    ...between(oldPlan.reviews ?? ["spec", "quality"], planObj.reviews ?? ["spec", "quality"], "reviews"),
-    ...between(oldPlan.verify, planObj.verify, "verify"),
-    ...between(oldPlan.models, planObj.models, "models"),
-    ...between(oldList, planObj.contracts ?? [], "contracts"),
-    ...(planObj.contracts ?? [])
-      .filter((cp) => oldList.includes(cp) && (!Object.hasOwn(oldContracts, cp) || lf(oldContracts[cp]) !== lf(newContracts[cp])))
-      .map((cp) => `contract ${show(cp)}: content changed`)
-  ];
+  const newList = planObj.contracts ?? [];
+  const [oldReviews, newReviews] = [oldPlan, planObj].map((p) => p.reviews ?? ["spec", "quality"]);
+  const packages = between(packagesByTask(oldPlan), packagesByTask(planObj), "packages");
+  const verify = between(oldPlan.verify, planObj.verify, "verify");
+  const models = between(oldPlan.models, planObj.models, "models");
+  const newNames = newList.map(contractName);
+  return {
+    changes: [
+      ...listChanges(oldPlan.acs, planObj.acs, "acs"),
+      ...packages,
+      ...listChanges(oldPlan.invariants, planObj.invariants, "invariants"),
+      ...between(oldReviews, newReviews, "reviews"),
+      ...verify,
+      ...models,
+      ...between(oldList, newList, "contracts"),
+      ...newList
+        .filter((cp) => oldList.includes(cp) && (!Object.hasOwn(oldContracts, cp) || lf(oldContracts[cp]) !== lf(newContracts[cp])))
+        .map((cp) => `contract ${show(cp)}: content changed`)
+    ],
+    forbidden: [
+      ...lostFrom(oldPlan.acs, planObj.acs, "acs"),
+      ...packages,
+      ...lostFrom(oldPlan.invariants, planObj.invariants, "invariants"),
+      ...oldReviews.filter((k) => !newReviews.includes(k)).map((k) => `reviews: ${show(k)} removed`),
+      ...verify,
+      ...models,
+      ...oldList.filter((cp) => !newNames.includes(contractName(cp))).map((cp) => `contract ${show(cp)}: removed`)
+    ]
+  };
 }
 
-function writeSnapshotAtomic(fsImpl, snapshotPath, snapshotObj) {
+export function writeSnapshotAtomic(fsImpl, snapshotPath, snapshotObj) {
   const tmpPath = `${snapshotPath}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
   const content = `${JSON.stringify(snapshotObj, null, 2)}\n`;
   try {
@@ -187,6 +232,135 @@ function writeSnapshotAtomic(fsImpl, snapshotPath, snapshotObj) {
   }
 }
 
+/** Reads and checks the plan files, each once. With `checkTasks`, the plan must keep every task that has started. */
+export function readPlan(paths, run, { bundleRoot, fs: fsImpl, checkTasks = true }) {
+  const absPlanDir = planDirAbs(paths, run, fsImpl);
+  const schemas = loadSchemas(bundleRoot);
+  const testGlobs = loadTestGlobs(paths, { schemas, fs: fsImpl });
+  const cachedFs = makeReadCacheFs(fsImpl);
+
+  const checkRes = checkPlan(absPlanDir, { schemas, testGlobs, fs: cachedFs });
+  if (checkRes.errors.some((e) => e.kind === "schema" || e.kind === "missing")) {
+    fail("E_PLAN_INVALID", { errors: checkRes.errors }, "Plan validation failed");
+  }
+
+  const planJson = cachedFs.readFileSync(path.join(absPlanDir, "plan.json"), "utf8");
+  const planObj = JSON.parse(planJson);
+  if (checkTasks) assertTasksKept(run, planObj);
+  if (checkRes.errors.length > 0) {
+    fail("E_PLAN_INVALID", { errors: checkRes.errors }, "Plan validation failed");
+  }
+
+  const planMd = cachedFs.readFileSync(path.join(absPlanDir, "plan.md"), "utf8");
+  const contractPaths = Array.isArray(planObj.contracts) ? planObj.contracts : [];
+  const contracts = {};
+  if (contractPaths.length > 0) {
+    const specReal = cachedFs.realpathSync(path.resolve(absPlanDir, "..", ".."));
+    for (const cp of contractPaths) {
+      const real = cachedFs.realpathSync(path.resolve(specReal, cp));
+      try {
+        contracts[cp] = cachedFs.readFileSync(real, "utf8");
+      } catch {
+        fail(
+          "E_PLAN_INVALID",
+          { errors: [{ kind: "contract", path: cp, message: "contract file unreadable" }] },
+          "Plan validation failed"
+        );
+      }
+    }
+  }
+
+  return { planObj, planJson, planMd, contracts, fp: hashPlanContents(planJson, planMd, contractPaths, contracts) };
+}
+
+export function assertTasksKept(run, planObj) {
+  const newIdSet = new Set(planObj.tasks.map((t) => t.id));
+  for (const oldTask of run.tasks) {
+    if (!newIdSet.has(oldTask.id) && oldTask.state !== "pending") {
+      fail("E_BAD_TASK_STATE", { task: oldTask.id, state: oldTask.state }, "Cannot remove non-pending task");
+    }
+  }
+}
+
+/** The tasks of the new plan with the state that they have in the run. */
+export function mergeTasks(run, planObj, { resetReopens = false } = {}) {
+  const oldById = new Map(run.tasks.map((t) => [t.id, t]));
+
+  return planObj.tasks.map((pt) => {
+    if (oldById.has(pt.id)) {
+      const prev = oldById.get(pt.id);
+      const merged = {
+        id: pt.id,
+        role: pt.role,
+        globs: pt.globs,
+        ...(pt.packages ? { packages: pt.packages } : {}),
+        weight: pt.weight,
+        deps: pt.deps ?? [],
+        state: prev.state,
+        attempts: prev.attempts,
+        quotaRetries: prev.quotaRetries,
+        model: prev.model,
+        history: Array.isArray(prev.history) ? [...prev.history] : []
+      };
+      if (prev.reopens !== undefined) {
+        merged.reopens = resetReopens ? 0 : prev.reopens;
+      }
+      if (prev.effort !== undefined) {
+        merged.effort = prev.effort;
+      }
+      if (prev.files !== undefined) {
+        merged.files = prev.files;
+      }
+      if (prev.leftover !== undefined) {
+        merged.leftover = prev.leftover;
+      }
+      return merged;
+    }
+    return {
+      id: pt.id,
+      role: pt.role,
+      globs: pt.globs,
+      ...(pt.packages ? { packages: pt.packages } : {}),
+      weight: pt.weight,
+      deps: pt.deps ?? [],
+      state: "pending",
+      attempts: 0,
+      quotaRetries: 0,
+      model: null,
+      history: []
+    };
+  });
+}
+
+/** The next `plan.snapshot.json`. */
+export function storedCopy({ planJson, planMd, contracts, fp }) {
+  const snapshot = { planJson, planMd, contracts, planFp: fp };
+  const snapshotBytes = Buffer.byteLength(`${JSON.stringify(snapshot, null, 2)}\n`, "utf8");
+  if (snapshotBytes > MAX_FILE_BYTES) {
+    fail(
+      "E_PLAN_INVALID",
+      { errors: [{ path: "plan.snapshot.json", message: `plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes` }] },
+      `Serialized plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes`
+    );
+  }
+  return snapshot;
+}
+
+/** The run with the new plan in force. `entry` is `{ at, reason, human }` and goes to `amendments`. */
+export function amendedRun(run, { planObj, fp }, tasks, config, entry) {
+  return {
+    ...run,
+    planFp: fp,
+    requiredReviews: planObj.reviews ?? ["spec", "quality"],
+    verifyCmd: planObj.verify?.test ?? config?.verify?.test ?? run.verifyCmd,
+    tasks,
+    amendments: [...run.amendments, { at: entry.at, oldFp: run.planFp, newFp: fp, ...entry }]
+  };
+}
+
+const PROPOSE_HINT =
+  "with autonomy full a reviewer must approve changed plan text: run d3n-swarm plan amend --propose --reason <text> --model <model> --token <token>, or --discard to drop the change";
+
 export async function amend(args = [], ctx = {}) {
   const {
     cwd = process.cwd(),
@@ -194,6 +368,7 @@ export async function amend(args = [], ctx = {}) {
     now = () => new Date(),
     bundleRoot = DEFAULT_BUNDLE_ROOT,
     fs: fsOverride,
+    sleep,
     spawn
   } = ctx;
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
@@ -209,68 +384,25 @@ export async function amend(args = [], ctx = {}) {
       fail("E_PAUSED", {}, "Run is PAUSED");
     }
 
-    // Re-validate current plan.json, plan.md, and referenced contracts (single-read via cache)
-    const absPlanDir = planDirAbs(paths, run, fsImpl);
-    const schemas = loadSchemas(bundleRoot);
-    const testGlobs = loadTestGlobs(paths, { schemas, fs: fsImpl });
-    const cachedFs = makeReadCacheFs(fsImpl);
-
-    const checkRes = checkPlan(absPlanDir, { schemas, testGlobs, fs: cachedFs });
-    if (checkRes.errors.some((e) => e.kind === "schema" || e.kind === "missing")) {
-      fail("E_PLAN_INVALID", { errors: checkRes.errors }, "Plan validation failed");
-    }
-
-    const rawPlanJson = cachedFs.readFileSync(path.join(absPlanDir, "plan.json"), "utf8");
-    const planObj = JSON.parse(rawPlanJson);
-
-    const newIdSet = new Set(planObj.tasks.map((t) => t.id));
-    for (const oldTask of run.tasks) {
-      if (!newIdSet.has(oldTask.id) && oldTask.state !== "pending") {
-        fail(
-          "E_BAD_TASK_STATE",
-          { task: oldTask.id, state: oldTask.state },
-          "Cannot remove non-pending task"
-        );
-      }
-    }
-
-    if (checkRes.errors.length > 0) {
-      fail("E_PLAN_INVALID", { errors: checkRes.errors }, "Plan validation failed");
-    }
-
-    const rawPlanMd = cachedFs.readFileSync(path.join(absPlanDir, "plan.md"), "utf8");
-
-    const contractPaths = Array.isArray(planObj.contracts) ? planObj.contracts : [];
-    const newContracts = {};
-    if (contractPaths.length > 0) {
-      const specReal = cachedFs.realpathSync(path.resolve(absPlanDir, "..", ".."));
-      for (const cp of contractPaths) {
-        const real = cachedFs.realpathSync(path.resolve(specReal, cp));
-        try {
-          newContracts[cp] = cachedFs.readFileSync(real, "utf8");
-        } catch {
-          fail(
-            "E_PLAN_INVALID",
-            { errors: [{ kind: "contract", path: cp, message: "contract file unreadable" }] },
-            "Plan validation failed"
-          );
-        }
-      }
-    }
-
-    const newFp = hashPlanContents(rawPlanJson, rawPlanMd, contractPaths, newContracts);
+    // Re-validate current plan.json, plan.md, and referenced contracts
+    const plan = readPlan(paths, run, { bundleRoot, fs: fsImpl });
+    const { planObj, fp: newFp } = plan;
+    const { config } = readConfig(paths, { bundleRoot, fs: fsImpl });
+    const full = isFull(config);
+    const textChanged = newFp !== run.planFp;
 
     // Risk detection against plan.snapshot.json
     const snapshotPath = path.join(paths.currentDir, "plan.snapshot.json");
     const snapshot = readJsonCapped(fsImpl, snapshotPath);
-    const changes = riskyChanges(run, snapshot, planObj, newContracts);
+    const { changes } = riskyChanges(run, snapshot, planObj, plan.contracts);
     const isRisky = changes.length > 0;
     // Agents always pass the token; without it, someone at a terminal can confirm any amendment to reset the retry counts.
-    const byHuman = isRisky || (token === undefined && io?.isTTY === true);
+    const needsReview = full && textChanged;
+    const byHuman = isRisky || needsReview || (token === undefined && io?.isTTY === true);
 
     // Approval
     if (byHuman) {
-      const ok = await confirmHuman({
+      const ok = !(needsReview && token !== undefined) && await confirmHuman({
         expect: run.planId,
         io,
         prompt: `${
@@ -282,7 +414,7 @@ export async function amend(args = [], ctx = {}) {
       if (!ok) {
         fail(
           "E_AMEND_NEEDS_HUMAN",
-          { planId: run.planId, changes },
+          { planId: run.planId, changes, ...(needsReview ? { hint: PROPOSE_HINT } : {}) },
           "This plan amendment requires human TTY confirmation"
         );
       }
@@ -290,53 +422,7 @@ export async function amend(args = [], ctx = {}) {
       checkToken(run, token);
     }
 
-    // Task merge by id
-    const oldById = new Map(run.tasks.map((t) => [t.id, t]));
-
-    const mergedTasks = planObj.tasks.map((pt) => {
-      if (oldById.has(pt.id)) {
-        const prev = oldById.get(pt.id);
-        const merged = {
-          id: pt.id,
-          role: pt.role,
-          globs: pt.globs,
-          ...(pt.packages ? { packages: pt.packages } : {}),
-          weight: pt.weight,
-          deps: pt.deps ?? [],
-          state: prev.state,
-          attempts: prev.attempts,
-          quotaRetries: prev.quotaRetries,
-          model: prev.model,
-          history: Array.isArray(prev.history) ? [...prev.history] : []
-        };
-        if (prev.reopens !== undefined) {
-          merged.reopens = byHuman ? 0 : prev.reopens;
-        }
-        if (prev.effort !== undefined) {
-          merged.effort = prev.effort;
-        }
-        if (prev.files !== undefined) {
-          merged.files = prev.files;
-        }
-        if (prev.leftover !== undefined) {
-          merged.leftover = prev.leftover;
-        }
-        return merged;
-      }
-      return {
-        id: pt.id,
-        role: pt.role,
-        globs: pt.globs,
-        ...(pt.packages ? { packages: pt.packages } : {}),
-        weight: pt.weight,
-        deps: pt.deps ?? [],
-        state: "pending",
-        attempts: 0,
-        quotaRetries: 0,
-        model: null,
-        history: []
-      };
-    });
+    const mergedTasks = mergeTasks(run, planObj, { resetReopens: byHuman });
 
     // --reset-task handling
     const iso = now().toISOString();
@@ -365,52 +451,27 @@ export async function amend(args = [], ctx = {}) {
       resetIds.push(tid);
     }
 
-    const requiredReviews = planObj.reviews ?? ["spec", "quality"];
-    const cfgRes = readConfig(paths, { schemas, fs: fsImpl });
-    const configObj = cfgRes.status === "ok" ? cfgRes.config : null;
-    const verifyCmd = planObj.verify?.test ?? configObj?.verify?.test ?? run.verifyCmd;
-
-    const nextSnapshot = {
-      planJson: rawPlanJson,
-      planMd: rawPlanMd,
-      contracts: newContracts,
-      planFp: newFp
-    };
-    const snapshotBytes = Buffer.byteLength(`${JSON.stringify(nextSnapshot, null, 2)}\n`, "utf8");
-    if (snapshotBytes > MAX_FILE_BYTES) {
-      fail(
-        "E_PLAN_INVALID",
-        { errors: [{ path: "plan.snapshot.json", message: `plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes` }] },
-        `Serialized plan.snapshot.json exceeds ${MAX_FILE_BYTES} bytes`
-      );
-    }
-
-    // Writes in exact AC-7 order:
-    // 1. writeRun
+    const nextSnapshot = storedCopy(plan);
+    const amended = amendedRun(run, plan, mergedTasks, config, { at: iso, reason, human: byHuman });
     const nextRun = {
-      ...run,
-      planFp: newFp,
-      requiredReviews,
-      verifyCmd,
-      tasks: mergedTasks,
+      ...amended,
       // Kept for the retry count: once the plan changed, their planFp no longer fits, so close and the next review ignore the verdict.
       reviews: byHuman ? {} : run.reviews,
       // A result of another test command proves nothing about this one.
-      verify: isRisky || canonical(verifyCmd) !== canonical(run.verifyCmd) ? null : (run.verify ?? null),
-      amendments: [
-        ...run.amendments,
-        {
-          at: iso,
-          oldFp: run.planFp,
-          newFp,
-          reason,
-          human: byHuman
-        }
-      ]
+      verify: isRisky || canonical(amended.verifyCmd) !== canonical(run.verifyCmd) ? null : (run.verify ?? null)
     };
-    writeRun(paths, nextRun, run.rev, { bundleRoot });
+    if (byHuman) delete nextRun.proposal; // the human decided; its counts stay
 
-    // 2. Atomically write plan.snapshot.json
+    // With "full" the baseline comes first: after a kill here, the same command finishes.
+    if (full && byHuman) {
+      await approveTexts({ paths, bundleRoot, fs: fsImpl, gitOpts, now, sleep }, path.join(paths.repoRoot, specDirOf(run)), {
+        planId: run.planId,
+        planFp: run.planFp,
+        texts: planTexts(run.planId, plan, planObj),
+        entry: textChanged ? { newFp, reason } : null
+      });
+    }
+    writeRun(paths, nextRun, run.rev, { bundleRoot });
     writeSnapshotAtomic(fsImpl, snapshotPath, nextSnapshot);
 
     return {

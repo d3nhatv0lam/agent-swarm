@@ -102,12 +102,27 @@ describe("AC-4 / TC-11: v3 seams, source scans, git hardening, and schema valida
     const runSchema = JSON.parse(fs.readFileSync(path.join(shippedDir, "run.schema.json"), "utf8"));
     assert.ok(runSchema.properties.tasks.items.properties.history.items.properties.event.enum.includes("reopen"));
     assert.deepEqual(runSchema.properties.verify.type, ["object", "null"]);
+    // A run.json of an older version has none of these fields (autonomy full, C-06).
+    for (const name of ["proposal", "proposals", "proposalInterrupts"]) {
+      assert.ok(Object.hasOwn(runSchema.properties, name), `run.schema.json must know ${name}`);
+      assert.equal(runSchema.required.includes(name), false, `${name} must be optional`);
+    }
+    const amendment = runSchema.properties.amendments.items;
+    assert.equal(amendment.properties.reviewed?.type, "boolean");
+    assert.equal(amendment.required.includes("reviewed"), false);
 
     const constitution = JSON.parse(fs.readFileSync(path.join(shippedDir, "constitution.json"), "utf8"));
     const ruleIds = new Set(constitution.rules.map((r) => r.id));
     for (const removed of ["R-002", "R-003", "R-007"]) {
       assert.equal(ruleIds.has(removed), false, `${removed} must be removed in v3.1`);
     }
+    assert.match(constitution.rules.find((r) => r.id === "R-006").rule, /\bfull\b.*\breview/i, "R-006 names the reviewed amendment of autonomy full");
+  });
+
+  test("AC-2: the model rules of a reviewer exist once, for review start and plan amend --propose", () => {
+    const sources = listFilesRecursive(path.join(REPO_ROOT, "scripts", "lib")).filter((f) => f.endsWith(".mjs") && !f.endsWith("errors.mjs"));
+    const throwing = sources.map((f) => stripJsComments(fs.readFileSync(f, "utf8")).match(/fail\(\s*"E_MODEL_DIVERSITY"/g)?.length ?? 0);
+    assert.equal(throwing.reduce((a, b) => a + b, 0), 1);
   });
 
   test("INV-03: git() injects hardened flags and GIT_CONFIG_NOSYSTEM=1, plus --no-textconv --no-ext-diff on diff/log/show", () => {

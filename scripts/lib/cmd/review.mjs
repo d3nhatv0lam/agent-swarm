@@ -25,7 +25,7 @@ import { reviewSkills } from "../skills.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 /** How often per kind a start that a dead session left costs no attempt. */
-const MAX_INTERRUPTED = 6;
+export const MAX_INTERRUPTED = 6;
 const VALID_KINDS = new Set(["spec", "quality", "ui", "security"]);
 const REVIEW_KIND_TO_ROLE = Object.fromEntries(
   Object.entries(ROLE_TO_REVIEW_KIND).map(([role, kind]) => [kind, role])
@@ -77,6 +77,53 @@ function reviewScope(fsImpl, { repoRoot, currentDir }, kind, prevReview, planFp,
   if (changed.length === 0) return fullScope("no-changes");
   const previous = toPosix(path.relative(repoRoot, path.join(currentDir, "reviews", `${kind}.prev.md`)));
   return { mode: "delta", changed, previous };
+}
+
+/** Checks the model of a reviewer; also used by `plan amend --propose`. */
+export function pickReviewer({ paths, run, snapshot, model, effort, bundleRoot, fs: fsImpl }) {
+  // Model allowlist (AC-6)
+  const models = loadModels(bundleRoot);
+  const list = modelList("reviewer", { plan: snapshotPlan(snapshot), models, paths, bundleRoot, fs: fsImpl });
+  const entry = pickEntry(list, model, effort);
+  if (entry === null) {
+    fail(
+      "E_MODEL_NOT_ALLOWED",
+      { allowed: Array.isArray(list) ? list.map((e) => e.model) : [] },
+      `Model "${model}" is not allowed for reviewer`
+    );
+  }
+
+  // Smart model diversity (R-024): block if an unused reviewer model for the owner harness exists; else warn
+  const builderSet = new Set();
+  for (const t of Array.isArray(run.tasks) ? run.tasks : []) {
+    if (
+      t &&
+      (t.role === "code-agent" || t.role === "docs-agent") &&
+      t.state === "done" &&
+      typeof t.model === "string"
+    ) {
+      builderSet.add(t.model);
+    }
+  }
+  const builders = Array.from(builderSet);
+  const warnings = [];
+  const family = list.filter((e) => matchesModel(e, model));
+  if (builders.some((b) => family.some((e) => matchesModel(e, b)))) {
+    const harnessPrefix = `${run.owner?.harness ?? ""}:`;
+    const unused = list.filter((e) => e.model.startsWith(harnessPrefix) && !builders.some((b) => matchesModel(e, b)));
+    // The list names more models than one agy account may have, so ask agy before refusing.
+    const available = unused.length > 0 && harnessPrefix === "agy:" ? agyModels() : null;
+    const hasUnusedSameHarness = unused.some((e) => !available || available.some((m) => matchesModel(e, m)));
+    if (hasUnusedSameHarness) {
+      fail(
+        "E_MODEL_DIVERSITY",
+        { builders },
+        "Reviewer model must differ from builder models"
+      );
+    }
+    warnings.push({ kind: "model-diversity", builders });
+  }
+  return { effort: entry.effort ?? null, dispatch: dispatchFor(entry, { agySubagent: models.agySubagent }), warnings };
 }
 
 export async function start(args = [], ctx = {}) {
@@ -133,50 +180,8 @@ export async function start(args = [], ctx = {}) {
       );
     }
 
-    // 3. Model allowlist (AC-6)
-    const models = loadModels(bundleRoot);
-    const list = modelList("reviewer", { plan: snapshotPlan(snapshot), models, paths, bundleRoot, fs: fsImpl });
-    const entry = pickEntry(list, model, effort);
-    if (entry === null) {
-      fail(
-        "E_MODEL_NOT_ALLOWED",
-        { allowed: Array.isArray(list) ? list.map((e) => e.model) : [] },
-        `Model "${model}" is not allowed for reviewer`
-      );
-    }
-    const nextEffort = entry.effort ?? null;
-    const dispatch = dispatchFor(entry, { agySubagent: models.agySubagent });
-
-    // 4. Smart model diversity (R-024): block if an unused reviewer model for the owner harness exists; else warn
-    const builderSet = new Set();
-    for (const t of Array.isArray(run.tasks) ? run.tasks : []) {
-      if (
-        t &&
-        (t.role === "code-agent" || t.role === "docs-agent") &&
-        t.state === "done" &&
-        typeof t.model === "string"
-      ) {
-        builderSet.add(t.model);
-      }
-    }
-    const builders = Array.from(builderSet);
-    const warnings = [];
-    const family = list.filter((e) => matchesModel(e, model));
-    if (builders.some((b) => family.some((e) => matchesModel(e, b)))) {
-      const harnessPrefix = `${run.owner?.harness ?? ""}:`;
-      const unused = list.filter((e) => e.model.startsWith(harnessPrefix) && !builders.some((b) => matchesModel(e, b)));
-      // The list names more models than one agy account may have, so ask agy before refusing.
-      const available = unused.length > 0 && harnessPrefix === "agy:" ? agyModels() : null;
-      const hasUnusedSameHarness = unused.some((e) => !available || available.some((m) => matchesModel(e, m)));
-      if (hasUnusedSameHarness) {
-        fail(
-          "E_MODEL_DIVERSITY",
-          { builders },
-          "Reviewer model must differ from builder models"
-        );
-      }
-      warnings.push({ kind: "model-diversity", builders });
-    }
+    // 3. and 4. Model allowlist (AC-6) and diversity (R-024)
+    const { effort: nextEffort, dispatch, warnings } = pickReviewer({ paths, run, snapshot, model, effort, bundleRoot, fs: fsImpl });
 
     // Snapshot & reset review file
     const files = hashFiles(paths.repoRoot, {

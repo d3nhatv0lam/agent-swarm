@@ -47,6 +47,12 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **No PR follow-up:** the agent does not watch CI or answer review comments.
   - **GitHub only:** the PR step needs `gh`; on other hosts the PR is opened by hand.
 
+- **Reviewed amendments: accepted limits and small gaps** *(2026-12-26, plan [`03-reviewed-amend`](specs/2026-12-25-autonomy-full/plans/03-reviewed-amend/handover.md), all rated unlikely)*
+  - **Edit committed before `start`** *(accepted)*: `contractUsers()` should refuse when `spec.json`, another `plan.json` or its `handover.md` at `run.base` does not match `baseline.files`. Fix it at the latest before `finish` may merge on its own.
+  - **`--discard` rewrites baseline entries** *(accepted)*: call `approveTexts()` only when the last amendment of this plan has another `newFp` than `run.planFp`.
+  - **Late PASS of an older proposal** *(accepted)*: let the reviewer quote `newFp` in `amend.md` and compare it.
+  - **Small ones:** resolve contract names of other plans before comparing; filter `compare()` by name instead of position; fence `--reason` in `amend.diff.md`; do not follow a linked file in `--discard`.
+
 ## Design Quality
 
 - **Order of the next work** *(2026-12-23, agreed with the user)*

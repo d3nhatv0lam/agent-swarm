@@ -14,7 +14,7 @@ import { withRunLock } from "./lock.mjs";
 import { isClosed, validateSpecObject } from "./plancheck.mjs";
 import { writeFileAtomicSync } from "./run.mjs";
 import { readConfig, validate } from "./schema.mjs";
-import { branchExists, resolvePrimaryWorktree } from "./worktree.mjs";
+import { branchExists, isPlanClosedOnBranch, resolvePrimaryWorktree, worktreeBranchFor } from "./worktree.mjs";
 
 const LOCK_WAIT_MS = 10_000;
 const LOCK_RETRY_MS = 50;
@@ -44,6 +44,10 @@ const BASELINE_SCHEMA = record({
 export const isFull = (config) => config?.autonomy === "full";
 
 const sha256 = (text) => `sha256:${crypto.createHash("sha256").update(text, "utf8").digest("hex")}`;
+/** The hash of a file as `files` of the baseline holds it. */
+export const hashText = (text) => sha256(text.replace(/\r\n/g, "\n"));
+/** The name of a contract as `files` of the baseline holds it: `./a.md` is `a.md`. */
+export const contractName = (contract) => path.posix.normalize(toPosix(contract));
 
 /** The spec folder relative to its checkout, in POSIX form. */
 export function specRelOf(ctx, specDir) {
@@ -185,8 +189,59 @@ export function assertSinglePlan(ctx, specDir) {
 const contractsOf = (plan) =>
   (Array.isArray(plan?.contracts) ? plan.contracts : [])
     .filter((c) => typeof c === "string" && c && !path.isAbsolute(c))
-    .map((c) => path.posix.normalize(toPosix(c)))
+    .map(contractName)
     .filter((c) => c !== ".." && !c.startsWith("../"));
+
+/**
+ * Whether a contract is named by the real path of its file, in POSIX form; only a leading `./` may be added. Otherwise
+ * one file has several names, and a change of it could pass under a name that nobody checks.
+ */
+export const isRealName = (specDir, contract) =>
+  toPosix(path.relative(resolveRealPath(specDir), resolveRealPath(path.resolve(specDir, contract)))) === contract.replace(/^\.\//, "");
+
+/**
+ * What else rests on this contract of the run: plans that are closed or in its group, or the approved spec itself.
+ * Reads the approved text from the commit `run.base`, because an agent can edit the working files.
+ */
+export function contractUsers(ctx, specDir, run, contract, baseline) {
+  const { planId, base } = run;
+  // Otherwise naming such a file as a contract would let a reviewer approve a change of it.
+  if (["spec.json", "design.md"].includes(contract) || (contract.startsWith("plans/") && !contract.startsWith(`plans/${planId}/`))) return ["the approved spec"];
+  const specRel = specRelOf(ctx, specDir);
+  const read = (name) => {
+    const res = git(ctx.paths.repoRoot, ["show", `${base}:${path.posix.join(specRel, name)}`], ctx.gitOpts);
+    return res.error || res.status !== 0 ? null : res.stdout;
+  };
+  const specText = read("spec.json");
+  const { plans, errors } = plansOf(ctx, specDir, specText);
+  if (errors.length > 0) return ["unknown plans, because the approved spec.json cannot be read"];
+  const group = plans.find((p) => p.id === planId)?.group;
+  const isClosedPlan = ({ id, group: other }) => {
+    if (baseline?.settled.includes(id) || /^Outcome: closed\r?$/.test(read(`plans/${id}/handover.md`)?.split("\n", 1)[0] ?? "")) return true;
+    if (other === undefined) return false;
+    return isPlanClosedOnBranch(ctx.paths.repoRoot, worktreeBranchFor(parseJson(specText).id, id), path.posix.join(specRel, "plans", id, "handover.md"), ctx.gitOpts);
+  };
+  return plans
+    .filter((p) => p.id !== planId && contractsOf(parseJson(read(`plans/${p.id}/plan.json`))).includes(contract))
+    .filter((p) => (group !== undefined && p.group === group) || isClosedPlan(p))
+    .map((p) => p.id);
+}
+
+/**
+ * Makes `texts`, `{ "plans/<id>/plan.json": text, ... }`, the approved text of one plan and adds `entry`, if any, to
+ * `amendments`. `planFp` is the fingerprint that the run still has.
+ */
+export async function approveTexts(ctx, specDir, { planId, planFp, texts, entry }) {
+  // Without a baseline (autonomy became "full" during the run), the next start makes one from the files of then.
+  if (!readBaseline(ctx, specDir)) return;
+  await updateBaseline(ctx, specDir, (baseline) => {
+    for (const [name, text] of Object.entries(texts)) baseline.files[name] = hashText(text);
+    // When the last entry of this plan is not what the run has, a kill came before it was applied.
+    const last = baseline.amendments.findLastIndex((a) => a.planId === planId);
+    if (last !== -1 && baseline.amendments[last].newFp !== planFp) baseline.amendments.splice(last, 1);
+    if (entry) baseline.amendments.push({ planId, ...entry });
+  });
+}
 
 /** Files, closed plans, config and commits as they are now; with `planId` only what that plan needs. */
 function readState(ctx, specDir, baseline, planId) {
@@ -196,7 +251,7 @@ function readState(ctx, specDir, baseline, planId) {
     try {
       text = ctx.fs.readFileSync(path.join(specDir, name), "utf8");
     } catch {} // null: missing, or not a file
-    files[name] = text === null ? null : sha256(text.replace(/\r\n/g, "\n"));
+    files[name] = text === null ? null : hashText(text);
     return text;
   };
   const { plans, errors } = plansOf(ctx, specDir, take("spec.json"));

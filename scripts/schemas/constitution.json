@@ -48,7 +48,7 @@
         "cli:plan amend"
       ],
       "plan": "P2",
-      "rule": "An amendment that changes acs, invariants, reviews, verify, models or a referenced contract file's hash needs a human TTY confirmation."
+      "rule": "An amendment that changes acs, invariants, reviews, verify, models or a referenced contract file's hash needs a human TTY confirmation. With autonomy `full`, every changed text of the plan or a contract needs a reviewed proposal (`--propose`, a spec-reviewer's PASS, `--reviewed`) or a human; a weaker or removed criterion, invariant, review or contract, any change of verify, models or packages, and a changed contract of a closed plan or a group member always need a human."
     },
     {
       "id": "R-008",

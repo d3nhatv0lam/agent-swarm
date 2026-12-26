@@ -1,9 +1,11 @@
 import fs from "node:fs";
+import path from "node:path";
 import { readReviewVerdict } from "../evidence.mjs";
 import { head } from "../git.mjs";
 import { confirmHuman, createDefaultIo } from "../human.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
-import { SwarmError, envelope, exitFor, fail, generateToken, hashToken } from "./common.mjs";
+import { SwarmError, envelope, exitFor, fail, generateToken, hashToken, readJsonCapped } from "./common.mjs";
+import { assertPlanUnchanged } from "./guards.mjs";
 
 const VALID_HARNESSES = new Set(["claude", "agy", "codex", "generic"]);
 
@@ -59,9 +61,23 @@ async function requireHuman(expect, io, action) {
   }
 }
 
-/** Kinds that were started and have no verdict. */
-const openReviews = (paths, run, fsImpl) =>
-  Object.keys(run.reviews).filter((kind) => readReviewVerdict(fsImpl, paths.currentDir, kind) === null);
+/** What a new session must know: `reviews` are the kinds that were started and have no verdict. */
+function openWork(paths, run, fsImpl) {
+  const verdictOf = (kind) => readReviewVerdict(fsImpl, paths.currentDir, kind)?.verdict ?? null;
+  let planChanged = false;
+  try {
+    assertPlanUnchanged(paths, run, readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json")), { fs: fsImpl });
+  } catch (err) {
+    if (!(err instanceof SwarmError)) throw err;
+    planChanged = true;
+  }
+  return {
+    running: run.tasks.filter((t) => t.state === "running").map((t) => t.id),
+    reviews: Object.keys(run.reviews).filter((kind) => verdictOf(kind) === null),
+    proposal: run.proposal ? { verdict: verdictOf("amend") } : null,
+    planChanged
+  };
+}
 
 export async function pause(args = [], ctx = {}) {
   const {
@@ -137,7 +153,6 @@ export async function resume(args = [], ctx = {}) {
     const { harness } = parseOwnerArgs(args, { allowAs: true, requireAs: false });
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
-    const running = run.tasks.filter((t) => t.state === "running").map((t) => t.id);
 
     if (run.status === "ACTIVE") {
       if (!harness) {
@@ -156,8 +171,9 @@ export async function resume(args = [], ctx = {}) {
         tokenHash: hashToken(token),
         since: now().toISOString()
       };
+      const open = openWork(paths, run, fsImpl); // before the write: an error after it would lose the token
       writeRun(paths, { ...run, owner: nextOwner }, run.rev, { bundleRoot });
-      return { exitCode: 0, result: envelope({ token, running, reviews: openReviews(paths, run, fsImpl) }) };
+      return { exitCode: 0, result: envelope({ token, ...open }) };
     }
 
     if (harness && harness !== run.owner.harness) {
@@ -202,8 +218,9 @@ export async function resume(args = [], ctx = {}) {
       tokenHash: hashToken(token),
       since: now().toISOString()
     };
+    const open = openWork(paths, nextRun, fsImpl);
     writeRun(paths, nextRun, run.rev, { bundleRoot });
-    return { exitCode: 0, result: envelope({ token, running, reviews: openReviews(paths, nextRun, fsImpl) }) };
+    return { exitCode: 0, result: envelope({ token, ...open }) };
   } catch (err) {
     if (err instanceof SwarmError) {
       return { exitCode: exitFor(err.code), result: envelope(err) };

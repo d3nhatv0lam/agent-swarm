@@ -51,6 +51,8 @@ The shared contracts are in `docs/specs/2026-12-25-autonomy-full/contracts.md`; 
 - `agents/orchestrator.md` has exactly 90 lines, the limit in `tests/templates.test.mjs`, and the skill has 74 of 80. So the text lives in `spec/AUTONOMY_FULL.md`, and the two files get the pointer inside existing lines. The path is the one in the installed bundle: `close` returns such a path for `spec/DISTILL.md`; do the same for `"full"` in `start` and `resume` (field `guide`), so that no prompt has to guess it.
 - The section "After Close" must be the same in both files; a test pins that. The sentence that a missing value means `manual` stays.
 - AC-6 has no test of its own on purpose: the spec reviewer compares the docs with the CLI help.
+- README.md (list of `plan amend`, and `retries`) and `spec/SWARM_SPEC.md` ("Escalation Caps") still say that `--reset-task` needs only the token. Since plan 02 an agent can reset each task once per run, in every mode.
+- `orchestrator.md` and the skill say: never run `plan amend --propose` again while a reviewer of an earlier proposal still works (C-06, accepted limit 3).
 - Walk through the text as a new session once for each point where the old one can die (LESSONS, `[Plan]`): during a task, a review, a proposal, after `close`, during and after `park`, in a half-open group, in a half-made merge.
 - Until plan 07, a session with `"full"` ends with the push and draft PR steps of `"auto"`; the title starts with `[incomplete]` when a plan is parked, and the body lists parked and blocked plans with reasons.
 - `tests/sync-adapters.test.mjs` and `tests/v3/autonomy-prompts.test.mjs` pin present sentences; list in the handover which ones changed and why.

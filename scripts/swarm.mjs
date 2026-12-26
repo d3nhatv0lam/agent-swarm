@@ -34,6 +34,9 @@ function formatCliHelp() {
     "Commands:",
     "  plan check <plan-dir>                                   Validate plan schema, globs, DAG, and open questions",
     "  plan amend --reason <text> [--reset-task <id>...]       Amend an active plan (TTY required for risky edits)",
+    "  plan amend --propose --reason <text> --model <m>        Ask a reviewer to approve changed plan files (autonomy full)",
+    "    [--effort <lvl>] --token <t>",
+    "  plan amend --reviewed|--discard --token <t>             Apply the approved proposal, or restore the plan files",
     "  spec check <spec-dir>                                   Validate spec.json and all member plans",
     "  spec status <spec-dir>                                  Show plan waves and live runs across linked worktrees",
     "  spec approve <spec-dir>                                 Accept what differs from the baseline and clear a halt (TTY required)",
@@ -105,6 +108,10 @@ async function runReview(rest, ctx) {
 
 async function runPlan(rest, ctx) {
   const sub = rest[0];
+  if (sub === "amend" && rest.some((a) => ["--propose", "--reviewed", "--discard"].includes(a))) {
+    const mod = await import("./lib/cmd/amend-review.mjs");
+    return mod.run(rest.slice(1), ctx);
+  }
   if (sub === "amend") {
     const mod = await import("./lib/cmd/amend.mjs");
     return mod.amend(rest.slice(1), ctx);
@@ -211,7 +218,8 @@ async function formatHumanSuccess(subcmd, rest, result) {
       const running = Array.isArray(result.running) && result.running.length > 0
         ? result.running.join(", ")
         : "none";
-      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\n`;
+      const proposal = result.proposal ? (result.proposal.verdict ?? "no verdict") : "none";
+      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\nproposal: ${proposal}\nplanChanged: ${result.planChanged}\n`;
     }
     case "escalate":
       return `escalated: ${result.escalated}\nunblocked: ${result.unblocked.join(", ") || "none"}\n`;
@@ -258,6 +266,13 @@ async function formatHumanSuccess(subcmd, rest, result) {
     case "plan": {
       const lines = [];
       if (result.planFp !== undefined) lines.push(`planFp: ${result.planFp}`);
+      if (result.reviewed !== undefined) lines.push(`reviewed: ${result.reviewed}`);
+      if (result.proposal !== undefined) {
+        lines.push(`proposal: ${result.proposal}`, `newFp: ${result.newFp}`, ...result.changes.map((c) => `change: ${sanitizeLine(c)}`), `dispatch: ${JSON.stringify(result.dispatch)}`);
+      }
+      if (result.discarded !== undefined) {
+        lines.push(...(result.discarded.length > 0 ? result.discarded : ["none"]).map((f) => `discarded: ${f}`), `saved: ${result.saved ?? "none"}`);
+      }
       if (result.rev !== undefined) lines.push(`rev: ${result.rev}`);
       if (result.planId !== undefined) lines.push(`planId: ${result.planId}`);
       if (Array.isArray(result.warnings)) lines.push(...warningLines(result.warnings));
@@ -410,6 +425,9 @@ function formatHumanFailure(subcmd, rest, result) {
   if (result.code === "E_USAGE" && result.details?.specDir) lines.push(result.message);
   if (["E_AMEND_NEEDS_HUMAN", "E_BASELINE_CHANGED"].includes(result.code) && Array.isArray(result.details?.changes)) {
     lines.push(...result.details.changes.map((c) => `change: ${sanitizeLine(c)}`));
+  }
+  if (result.code === "E_AMEND_NEEDS_HUMAN" && Array.isArray(result.details?.forbidden)) {
+    lines.push(...result.details.forbidden.map((c) => `forbidden: ${sanitizeLine(c)}`));
   }
   if (result.code === "E_SPEC_HALTED") lines.push(`reason: ${sanitizeLine(result.details?.reason)}`);
   if (result.code === "E_PLAN_PARKED") lines.push(`branch: ${result.details?.branch ?? "none"}`);

@@ -79,10 +79,11 @@ function unresolvable(p, isPs) {
   return p.includes("{") && /[{,][/~]|(^|[{,/}])\.\.($|[{,/}])/.test(p);
 }
 
-/** Where a role may read through a reading command: the repo and the bundle, but of the reviews only its own earlier verdict. */
-function readScope(owns, repoReal, stateReal, bundleReal) {
+/** Where a role may read through a reading command: the repo and the bundle; of the reviews its own earlier verdict and, for the spec-reviewer, the proposed amendment. */
+function readScope({ role, owns }, repoReal, stateReal, bundleReal) {
   const reviews = normAbs(path.join(stateReal, "current", "reviews"));
-  const earlier = (owns ?? []).map((o) => normAbs(path.join(reviews, `${path.basename(o, ".md")}.prev.md`)));
+  const open = (owns ?? []).map((o) => normAbs(path.join(reviews, `${path.basename(o, ".md")}.prev.md`)));
+  if (role === "spec-reviewer") open.push(normAbs(path.join(reviews, "amend.diff.md")));
   const inRepo = (abs) => isSameOrInside(normAbs(abs), repoReal);
   return {
     inRepo,
@@ -95,7 +96,7 @@ function readScope(owns, repoReal, stateReal, bundleReal) {
     mayRead(p, from, isPs) {
       if (unresolvable(p, isPs)) return false;
       const real = normAbs(resolveFrom(from, p));
-      if (isSameOrInside(real, reviews)) return real === reviews || earlier.includes(real);
+      if (isSameOrInside(real, reviews)) return real === reviews || open.includes(real);
       return isSameOrInside(real, repoReal) || isSameOrInside(real, bundleReal);
     }
   };
@@ -120,7 +121,7 @@ function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, w
     : null;
   const declared = (roleEntry.declared ?? []).map((e) => e.split(" ")); // commands.readOnly in the repo config
   if (!allow && !roleEntry.readOnly) return null;
-  const scope = readScope(roleEntry.owns, repoReal, stateReal, bundleReal);
+  const scope = readScope(roleEntry, repoReal, stateReal, bundleReal);
 
   for (let idx = 0; idx < entries.length; idx++) {
     const cmd = entries[idx].command;

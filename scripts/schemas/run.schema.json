@@ -117,6 +117,57 @@
       },
       "description": "Set by escalate: every retry cap of this run is one higher."
     },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "oldFp",
+        "newFp",
+        "reason",
+        "model",
+        "effort"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "oldFp": {
+          "$ref": "#/$defs/sha256"
+        },
+        "newFp": {
+          "$ref": "#/$defs/sha256"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            null
+          ]
+        }
+      },
+      "description": "An amendment that waits for the verdict in reviews/amend.md (autonomy full)."
+    },
+    "proposals": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Counts plan amend --propose in this run; limited by maxReviewStarts."
+    },
+    "proposalInterrupts": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "description": "Proposals that did not count, because the session died during the review."
+    },
     "tasks": {
       "type": "array",
       "items": {
@@ -387,6 +438,10 @@
           "human": {
             "type": "boolean",
             "description": "true when ACs/contracts/invariants changed (R-006)."
+          },
+          "reviewed": {
+            "type": "boolean",
+            "description": "true when a reviewer approved it instead of a human (autonomy full)."
           },
           "rebasedFrom": {
             "type": "string",

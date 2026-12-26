@@ -90,6 +90,12 @@ Source of the decisions: [`design.md`](design.md). A later plan may rely on ever
 - Forbidden, always `E_AMEND_NEEDS_HUMAN` with `details.forbidden: string[]`: a changed, removed or reordered existing criterion or invariant; a removed review or contract; any change of `verify`, `models` or `packages`; a changed contract that a closed plan, or another plan of the same group, names; a stored copy of the plan that is missing or out of date.
 - An accepted amendment, by a human or a reviewer, updates `files` and `amendments` of the baseline.
 - `resume` also returns `proposal: null | { verdict: "PASS" | "FAIL" | "INCONCLUSIVE" | null }` and `planChanged: boolean`.
+- Also forbidden: a changed `spec.json`, `design.md` or file below `plans/<another plan>/` that the plan names as a contract; and every contract name that is not the real path of its file relative to the spec folder in POSIX form (only a leading `./` is allowed). Which plans use a contract is read from the commit `run.base`, not from the working files.
+- An amendment that a human confirms removes an open proposal and keeps `proposals` and `proposalInterrupts`.
+- Accepted limits (they narrow INV-02 and this section, only for exactly these sequences):
+  1. A change of another plan's `plan.json` that is committed before `start` can hide that this plan uses a contract, so a reviewer alone can approve a weaker text of it. The commit stays unknown to the baseline, and `finish` (plan 07) then stops at a draft PR. Until plan 07 exists, nothing reports it.
+  2. `--discard` writes the texts of the run into the baseline also when `--reviewed` was not half done, and can undo a newer `spec approve`.
+  3. A reviewer who still works on an older proposal can write a PASS that then counts for a newer one. Weaker text of `plan.md` or of a contract that only this plan uses can get through that way; a changed or removed criterion, invariant, review or contract entry cannot. The orchestrator does not propose again while a reviewer works.
 
 ### C-07 — Park and settle (plan 04)
 - `git()` in `scripts/lib/git.mjs` turns off the repo's git hooks and removes `GIT_INDEX_FILE`. It gets two options: `indexFile` sets that variable, and `hooks: true` keeps the repo's hooks. `add`, `commit`, `reset`, `checkout` and `restore` join `EOL_SUBCOMMANDS`, or a system-wide `core.autocrlf` is ignored and whole files change their line endings.
