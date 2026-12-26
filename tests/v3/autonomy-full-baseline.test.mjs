@@ -863,6 +863,8 @@ describe("AC-10: verify-merge with full", () => {
   test("AC-10 (TC-12): without a policy it merges; a manual policy still asks", async (t) => {
     const group = (groups) => specObject({ plans: [{ id: "02-next", group: "g" }, { id: "03-last", group: "g" }], ...(groups ? { groups } : {}) });
     const { repoRoot } = makeRepo(t, { spec: group() });
+    // The merge commits with the identity of the repo, which a CI machine does not have.
+    for (const [k, v] of [["user.name", "Swarm Test"], ["user.email", "test@example.com"]]) gitRun(repoRoot, ["config", k, v]);
     for (const id of ["02-next", "03-last"]) {
       gitRun(repoRoot, ["checkout", "-q", "-b", `swarm/${SPEC}/${id}`, "feat/test"]);
       fs.writeFileSync(path.join(repoRoot, "src", `${id}.js`), "export {};\n");

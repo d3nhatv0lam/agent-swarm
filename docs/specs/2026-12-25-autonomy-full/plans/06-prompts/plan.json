@@ -30,6 +30,10 @@
     {
       "id": "AC-7",
       "ears": "The prompt text for manual and auto SHALL keep its meaning."
+    },
+    {
+      "id": "AC-8",
+      "ears": "The tests of plans 01, 04 and 05 SHALL pass on a machine without a global git identity and on Windows, without a weaker assertion about the product."
     }
   ],
   "contracts": [
@@ -54,6 +58,21 @@
         "AC-4",
         "AC-5",
         "AC-7"
+      ]
+    },
+    {
+      "id": "ci-tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-baseline.test.mjs",
+        "tests/v3/autonomy-full-groups.test.mjs",
+        "tests/v3/autonomy-full-park.test.mjs"
+      ],
+      "weight": "light",
+      "weightReason": "Test setup only; the patch exists.",
+      "deps": [],
+      "acs": [
+        "AC-8"
       ]
     },
     {

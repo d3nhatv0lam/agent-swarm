@@ -79,7 +79,7 @@
         "hook:shell"
       ],
       "plan": "P1",
-      "rule": "No push, merge, release, publish, deploy or mutating package install while a run exists. When idle, an agent publish command requires `AGENT_SWARM_ALLOW_PUBLISH=1`, `config.publish.mode = \"allow\"`, or interactive human confirmation (`pr-only` default protects `protectedBranches`, undeterminable push targets, merges, publishes, and deploys). After close, a feature-branch push or draft PR also needs the human's approval or `autonomy: \"auto\"` (orchestrator only; the hook does not check this); `autonomy` never covers a merge, release, publish, deploy or protected push. Binds agent tool calls only; a human terminal is unaffected."
+      "rule": "No push, merge, release, publish, deploy or mutating package install while a run exists. When idle, an agent publish command requires `AGENT_SWARM_ALLOW_PUBLISH=1`, `config.publish.mode = \"allow\"`, or interactive human confirmation (`pr-only` default protects `protectedBranches`, undeterminable push targets, merges, publishes, and deploys). After close, a feature-branch push or draft PR also needs the human's approval or `autonomy: \"auto\"` or `\"full\"` (orchestrator only; the hook does not check this); `autonomy` never covers a merge, release, publish, deploy or protected push. Binds agent tool calls only; a human terminal is unaffected."
     },
     {
       "id": "R-011",
@@ -91,7 +91,7 @@
         "cli:close"
       ],
       "plan": "P1",
-      "rule": "Agents never commit or rewrite history during a run; HEAD must still equal the run's base at done/close. This holds whatever `autonomy` says. After close an agent commits only with the human's approval, or as the orchestrator when `autonomy` is \"auto\"; otherwise the human commits."
+      "rule": "Agents never commit or rewrite history during a run; HEAD must still equal the run's base at done/close. This holds whatever `autonomy` says. After close an agent commits only with the human's approval, or as the orchestrator when `autonomy` is \"auto\" or \"full\"; otherwise the human commits."
     },
     {
       "id": "R-012",

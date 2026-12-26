@@ -151,7 +151,11 @@ function copyTo(kind, outer) {
   // The links between a repo and its worktrees are absolute paths.
   const admin = path.join(outer, "repo/.git/worktrees");
   for (const name of fs.existsSync(admin) ? fs.readdirSync(admin) : []) {
-    const move = (file) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(toPosix(from), toPosix(outer)));
+    const move = (file) => {
+      const text = fs.readFileSync(file, "utf8").replace(toPosix(from), toPosix(outer));
+      fs.rmSync(file); // git hides .git on Windows, and a hidden file cannot be overwritten
+      fs.writeFileSync(file, text);
+    };
     move(path.join(admin, name, "gitdir"));
     move(path.join(fs.readFileSync(path.join(admin, name, "gitdir"), "utf8").trim()));
   }
@@ -1276,11 +1280,15 @@ describe("AC-8: spec approve --retry for a member of a group", () => {
 });
 
 describe('TC-10, INV-01: with "auto" nothing is different', () => {
-  /** Measured with the code before this plan. */
-  const OPEN_CALLS = 13;
-  const MERGE_CALLS = 33;
+  /** Measured with the code before this plan, without `git config`. */
+  const OPEN_CALLS = 12;
+  const MERGE_CALLS = 31;
   const spawnCounter = () => {
-    const spawn = (...a) => (spawn.calls++, spawnSync(...a));
+    // Not `git config`: Git for Windows sets core.autocrlf for the system, and then git.mjs asks once more.
+    const spawn = (...a) => {
+      if (!a[1].includes("config")) spawn.calls++;
+      return spawnSync(...a);
+    };
     spawn.calls = 0;
     return spawn;
   };

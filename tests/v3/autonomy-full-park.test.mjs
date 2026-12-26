@@ -95,7 +95,7 @@ function build(t, { config = {}, packages = false, trackSwarm = false, start = t
     withSpecJson: makeSpecObject({ id: SPEC, plans: [{ id: PLAN }, { id: "02-b", deps: [PLAN] }, { id: "03-c" }, { id: "04-d", deps: ["02-b"] }] }),
     contracts: { "shared.md": "# Shared\n\nlimit 10\n", ...otherPlan("02-b"), ...otherPlan("03-c", { contracts: ["shared.md"] }), ...otherPlan("04-d") }
   });
-  for (const [key, value] of [["user.name", "Swarm Test"], ["user.email", "test@example.com"], ["core.autocrlf", "false"]]) gitRun(root, ["config", key, value]);
+  for (const [key, value] of [["user.name", "Swarm Test"], ["user.email", "test@example.com"], ["core.autocrlf", "false"], ["core.symlinks", String(hasLinks)]]) gitRun(root, ["config", key, value]);
   for (const [rel, content] of Object.entries(TRACKED)) put(root, rel, content);
   if (hasLinks) fs.symlinkSync("app.js", path.join(root, "src/link"));
   if (trackSwarm) {
@@ -287,7 +287,7 @@ const MOVED = "Files that git ignores at HEAD, now only in this branch:";
 /** The files that the commit holds, read by a clone. */
 function savedFiles(t, r) {
   const dir = path.join(makeTempDir(t), "clone");
-  gitRun(r.root, ["clone", "-q", "-c", "core.autocrlf=false", "-b", r.branch, r.root, dir]);
+  gitRun(r.root, ["clone", "-q", "-c", "core.autocrlf=false", "-c", `core.symlinks=${hasLinks}`, "-b", r.branch, r.root, dir]);
   return filesOf(dir);
 }
 

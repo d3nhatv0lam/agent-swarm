@@ -957,6 +957,22 @@ test("d3n-plan-intake and test-agent point to an existing d3n-test-audit after e
   }
 });
 
+test("the orchestrator and the agent-swarm skill point to an existing spec/AUTONOMY_FULL.md after export", (t) => {
+  for (const [target, files] of [
+    ["claude", [".claude/skills/agent-swarm/SKILL.md", ".claude/agents/orchestrator.md"]],
+    ["codex", [".agents/skills/agent-swarm/SKILL.md", ".codex/agents/orchestrator.toml"]],
+    ["generic", [".agent-swarm/agent-swarm.md", ".agent-swarm/roles/orchestrator.md"]]
+  ]) {
+    const outDir = tempOut(t);
+    exportAdapters({ target, outDir, bundleRoot, preferAbsolute: true });
+    for (const rel of files) {
+      const refs = fs.readFileSync(path.join(outDir, rel), "utf8").match(/[^\s`"(]*spec\/AUTONOMY_FULL\.md/g) ?? [];
+      assert.ok(refs.length > 0, `${target}: ${rel} must name spec/AUTONOMY_FULL.md`);
+      for (const ref of refs) assert.ok(path.isAbsolute(ref) && fs.existsSync(ref), `${target}: ${rel} -> ${ref}`);
+    }
+  }
+});
+
 test("claude agent bodies use Claude tool names; codex, generic and the agent-swarm skill keep the shared names", (t) => {
   const readAll = (dir) => fs.readdirSync(dir).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]);
 

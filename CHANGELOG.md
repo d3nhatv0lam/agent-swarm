@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `autonomy: "full"`: like `"auto"`, but a stuck plan does not stop the run. The orchestrator escalates once, lets a `spec-reviewer` judge plan changes, parks what it cannot finish, goes on with the other plans and ends with a draft PR, or halts the spec. No agent can lower criteria, remove reviews or contracts, change `verify`, `models` or `packages`, merge, release, publish or deploy. **Code that nobody has read leaves your machine** as a pushed feature branch and a draft PR. The steps are in `spec/AUTONOMY_FULL.md`; `start` and `resume` return its path as `guide`. Tried with live Claude Code sessions on Linux in small temporary repositories (a plan at its retry cap, a session that died inside a task, a rejected amendment, a half-open parallel group). Not tried: Windows, macOS, Codex CLI, Antigravity, a real GitHub draft PR at the end of a `"full"` run, and large specs. A `finish` command and a watcher are planned, not included.
+- Commands for `"full"`: `escalate`, `plan amend --propose|--reviewed|--discard`, `park` (with a run or for a plan folder, `--needs-human`), `settle` (`--message`), `halt`, and for you `spec approve <specDir> [--retry <planId>]` in a terminal. Parked work is kept in the local branch `swarm-parked/<specId>/<runId>`.
+- Error codes `E_BASELINE_CHANGED` (R-043), `E_SPEC_HALTED` (R-044), `E_PLAN_PARKED` (R-045) and `E_UNATTENDED_BLOCKED` (R-046, not returned by any command yet).
+- `spec status` shows `PARKED`. With `"full"`, `spec worktree open` and `verify-merge` skip parked and blocked group members, and `verify-merge --apply` also commits their handovers and the lessons of the merged plans.
+- `resume` returns `reviews`, `proposal`, `planChanged` and `parking`, and `status` returns `parking`, in every mode.
+
+### Changed
+- `plan amend --reset-task` without a human works once per task and run, in every `autonomy` mode, including `"manual"` and `"auto"`. Before, it had no limit. A reset that a human confirms does not count.
+- The hook refuses writes to `.swarm/auto` of any checkout, and with `SWARM_UNATTENDED=1` denies what it would ask.
+- With `"full"`, the hook treats `publish.mode: "allow"` as `"pr-only"` and denies a forced `git clean`.
+
+### Upgrade note
+- Versions up to 0.7.2 refuse a `.swarm/config.json` with `"autonomy": "full"`, so update every install (`d3n-swarm update`) before setting it.
+
 ## [0.7.2] - 2026-12-25
 
 ### Added

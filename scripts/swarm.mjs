@@ -39,7 +39,7 @@ function formatCliHelp() {
     "  plan amend --reviewed|--discard --token <t>             Apply the approved proposal, or restore the plan files",
     "  spec check <spec-dir>                                   Validate spec.json and all member plans",
     "  spec status <spec-dir>                                  Show plan waves and live runs across linked worktrees",
-    "  spec approve <spec-dir>                                 Accept what differs from the baseline and clear a halt (TTY required)",
+    "  spec approve <spec-dir> [--retry <plan-id>]             Accept what differs from the baseline, clear a halt, and let a parked plan start again (TTY required)",
     "  spec worktree open|list|verify-merge|clean <spec-dir>   Manage parallel worktrees and group merges",
     "  start <plan-dir> --as <agy|claude|codex|generic>        Start a run and emit a one-time --token",
     "  status                                                  Show active run state, headMoved, and planChanged",
@@ -201,12 +201,13 @@ function warningLines(warnings) {
   return [`warnings: ${warnings.length}`, ...warnings.map((w) => `warning: ${formatErrorEntry(w)}`)];
 }
 
+const guideLines = (guide) => (guide ? [`guide: ${guide}`] : []);
 const parkingText = (parking) => (parking ? sanitizeLine(parking.reason) : "none");
 
 async function formatHumanSuccess(subcmd, rest, result) {
   switch (subcmd) {
     case "start": {
-      const lines = [`runId: ${result.runId}`, `token: ${result.token}`];
+      const lines = [`runId: ${result.runId}`, `token: ${result.token}`, ...guideLines(result.guide)];
       if (result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
       return `${lines.join("\n")}\n`;
     }
@@ -237,7 +238,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
         ? result.running.join(", ")
         : "none";
       const proposal = result.proposal ? (result.proposal.verdict ?? "no verdict") : "none";
-      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\nproposal: ${proposal}\nplanChanged: ${result.planChanged}\nparking: ${parkingText(result.parking)}\n`;
+      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\nproposal: ${proposal}\nplanChanged: ${result.planChanged}\nparking: ${parkingText(result.parking)}\n${guideLines(result.guide).map((l) => `${l}\n`).join("")}`;
     }
     case "escalate":
       return `escalated: ${result.escalated}\nunblocked: ${result.unblocked.join(", ") || "none"}\n`;

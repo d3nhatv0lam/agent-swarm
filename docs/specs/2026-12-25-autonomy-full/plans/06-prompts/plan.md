@@ -20,12 +20,16 @@ The orchestrator and the reviewers learn the new steps, so that a session with `
 - [ ] [MODIFIED] AC-5: The rule text SHALL keep the bans on commits during a run, on merges, releases and deploys by agents for every value of autonomy.
 - [ ] [MODIFIED] AC-6: README.md and SWARM_SPEC.md SHALL document full, its hard limits, the new commands with their options, the error codes and the way back with spec approve, and SHALL warn that unread code leaves the machine.
 - [ ] [MODIFIED] AC-7: The prompt text for manual and auto SHALL keep its meaning.
+- [ ] [ADDED] AC-8: The tests of plans 01, 04 and 05 SHALL pass on a machine without a global git identity and on Windows, without a weaker assertion about the product.
 
 ## Scope / Lanes
 
 - `tests/v3/autonomy-full-prompts.test.mjs` — test-agent (`tests`)
 - `tests/v3/autonomy-prompts.test.mjs` — test-agent (`tests`)
 - `tests/sync-adapters.test.mjs` — test-agent (`tests`)
+- `tests/v3/autonomy-full-baseline.test.mjs` — test-agent (`ci-tests`)
+- `tests/v3/autonomy-full-groups.test.mjs` — test-agent (`ci-tests`)
+- `tests/v3/autonomy-full-park.test.mjs` — test-agent (`ci-tests`)
 - `spec/AUTONOMY_FULL.md` — code-agent (`prompts`)
 - `agents/orchestrator.md` — code-agent (`prompts`)
 - `agents/spec-reviewer.md` — code-agent (`prompts`)
@@ -58,6 +62,8 @@ The shared contracts are in `docs/specs/2026-12-25-autonomy-full/contracts.md`; 
 - `tests/sync-adapters.test.mjs` and `tests/v3/autonomy-prompts.test.mjs` pin present sentences; list in the handover which ones changed and why.
 - Live check after the reviews, before a PR (orchestrator, throwaway repo, build of this branch): a plan that cannot succeed is escalated once and parked, and the next plan runs; a session killed inside a task is continued. At least three runs each, also on the weakest model that is used as orchestrator.
 
+- AC-8 (added during the run, user decision 2026-12-26): CI of PR #61 is red on Ubuntu and Windows. Only the test setup changes: git identity, `core.symlinks`, the hidden `.git` file, and call counts that leave out `git config`, because Git for Windows causes one more such call. No production code.
+
 ## Test Matrix
 
 Each oracle comes from `contracts.md`, not from the code. See every new test fail before the code exists.
@@ -69,6 +75,7 @@ Each oracle comes from `contracts.md`, not from the code. See every new test fai
 - TC-05: the bans stand without a condition on `autonomy` in all rule files (AC-5)
 - TC-06: the tests for `manual` and `auto` stay green (AC-7)
 - TC-07: every new command and error code of C-02 and C-04 to C-08 occurs in README.md; checked by the spec reviewer (AC-6)
+- TC-08: the three files pass without a global git identity; the Windows part is proven only by CI after the push (AC-8)
 
 ## NFR & Performance Budget
 

@@ -460,7 +460,7 @@ export async function run(args = [], ctx = {}) {
     }
     return {
       exitCode: 0,
-      result: envelope({ runId: runObj.runId, token, warnings })
+      result: envelope({ runId: runObj.runId, token, warnings, ...(full ? { guide: path.resolve(bundleRoot, "spec", "AUTONOMY_FULL.md") } : {}) })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

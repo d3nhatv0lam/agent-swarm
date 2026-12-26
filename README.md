@@ -141,7 +141,7 @@ Inside Antigravity, Claude Code, or Codex CLI, run the bundled skills in sequenc
 
 When a `design.md` exists, `/d3n-plan-intake` writes plans from it only if its status is `APPROVED`. With a `DRAFT` it goes back to `/d3n-brainstorm`, unless you say that you approve the design. When the status is missing or unknown, it asks you once.
 
-The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes (by default, code tasks wait for the tests of their criteria), checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"`. Once `docs/LESSONS.md` has 40 lessons, `close` also prints a reminder with the path of [`spec/DISTILL.md`](spec/DISTILL.md). It never blocks: the agent passes it on and distills only when you ask, and you approve the table of proposed actions before any edit.
+The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes (by default, code tasks wait for the tests of their criteria), checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"` or `"full"`. Once `docs/LESSONS.md` has 40 lessons, `close` also prints a reminder with the path of [`spec/DISTILL.md`](spec/DISTILL.md). It never blocks: the agent passes it on and distills only when you ask, and you approve the table of proposed actions before any edit.
 
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
 
@@ -175,7 +175,7 @@ d3n-swarm close --token <token>
 
 ### 3. Parallel Multi-Plan Worktrees (`spec worktree`)
 
-For multi-plan specs that define parallel `groups` in `spec.json`. Plans of a group keep their lessons in `handover.md`; add them to `docs/LESSONS.md` after the merge, because `verify-merge` refuses a file that two plans changed.
+For multi-plan specs that define parallel `groups` in `spec.json`. Plans of a group keep their lessons in `handover.md`; add them to `docs/LESSONS.md` after the merge, because `verify-merge` refuses a file that two plans changed. With [`autonomy: "full"`](#full-the-run-does-not-stop-for-you), `verify-merge --apply` adds them itself, and both commands skip parked plans and the plans that wait for them.
 
 ```bash
 # Create linked git worktrees outside the repo (default: ../.swarm-worktrees/...)
@@ -198,7 +198,7 @@ d3n-swarm spec worktree clean <spec-dir> --group <group>
 
 1. If that file is missing or does not match the schema, lists a plan twice, or `groups` has a leftover or misspelled name that no plan uses, the policy is `manual`.
 2. Otherwise `groups.<name>.merge` wins: `"manual"` asks you to type a confirmation in a terminal, `"auto"` merges without asking.
-3. If the group sets no `merge`, [`autonomy`](#hands-off-runs-autonomy) in `.swarm/config.json` decides (default `manual`).
+3. If the group sets no `merge`, [`autonomy`](#hands-off-runs-autonomy) in `.swarm/config.json` decides (default `manual`; `"auto"` and `"full"` merge without asking).
 
 A typo in a plan's own `group` cannot be detected. It makes a separate group with no policy of its own, so `autonomy` decides for it. `--apply` into a protected branch is always refused.
 
@@ -212,8 +212,9 @@ Run these directly from your terminal when you need to intervene in an active ru
 
 - `d3n-swarm pause` and `d3n-swarm resume [--as <harness>]`: pause a run to do side-work as the root orchestrator, then resume (`--as` is required when resuming an `ACTIVE` run).
 - `d3n-swarm takeover --as <harness>`: rotate the ownership token to another harness or session.
-- `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>`: apply plan changes. Risky edits need your confirmation in a terminal, and the question lists what changes. `--reset-task` resets the retry counters of a blocked task and needs no human. Run it without `--token` in a terminal to confirm any amendment yourself: that also resets the review and reopen counts, which an amendment by the agent keeps.
+- `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>`: apply plan changes. Risky edits need your confirmation in a terminal, and the question lists what changes. `--reset-task` resets the retry counters of a blocked task. Without a human it works once per task and run, in every `autonomy` mode; a reset that you confirm does not count. Run it without `--token` in a terminal to confirm any amendment yourself: that also resets the review and reopen counts, which an amendment by the agent keeps.
 - `d3n-swarm abort`: end and archive the active run.
+- `d3n-swarm spec approve <spec-dir> [--retry <plan-id>]`: go on after an [`autonomy: "full"`](#full-the-run-does-not-stop-for-you) run halted or parked a plan.
 
 ### 5. New packages in a plan
 
@@ -266,24 +267,33 @@ flowchart LR
 | `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
 | `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers, and (`code-before-tests`) about code tasks that do not wait for the tests of their criteria. For a task with `packages`, fails when its role is not `code-agent` or `test-agent` (`packages-role`), or its globs miss `package.json` or every lockfile (`packages-files`) |
 | `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
+| `d3n-swarm plan amend --propose --reason "<text>" --model <model> [--effort <level>] --token <token>` | `full` only. Store the changed plan files as a proposal and return the `dispatch` for a `spec-reviewer` |
+| `d3n-swarm plan amend --reviewed --token <token>` | `full` only. Apply the proposal after the reviewer wrote `PASS` with evidence |
+| `d3n-swarm plan amend --discard --token <token>` | `full` only. Restore the approved plan files; the dropped text is saved in `.swarm/current/reviews/` |
+| `d3n-swarm escalate --reason "<text>" --token <token>` | `full` only. Once per run: every retry cap rises by one, and blocked tasks can start again |
+| `d3n-swarm halt <spec-dir> --reason "<text>"` | `full` only. Stop the spec until a human runs `spec approve` |
+| `d3n-swarm park --reason "<text>" [--needs-human] --token <token>` | `full` only. Put a stuck plan aside: its files go to a local branch and the tree goes back to `HEAD`. Needs an `escalate` first, or `--needs-human`, and no running task |
+| `d3n-swarm park <plan-dir> --reason "<text>"` | `full` only. Put aside a plan that has no run |
+| `d3n-swarm settle <spec-dir> [--message "<text>"]` | `full` only. Commit a closed or parked plan when the files are provably the right ones; otherwise halt |
+| `d3n-swarm spec approve <spec-dir> [--retry <plan-id>]` | Terminal only. Accept what differs from the baseline and clear a halt; `--retry` also un-parks a plan |
 | `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans. Warns (`group-unused`) about a name in `groups` that no plan uses, because every group then needs a human to merge it |
-| `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees |
-| `d3n-swarm spec worktree open <spec-dir> --group <group> [--base <ref>] [--dir <path>]` | Create linked worktrees for a parallel `spec.json` group |
+| `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees. A parked plan shows as `PARKED`, and the plans that need it as `BLOCKED` |
+| `d3n-swarm spec worktree open <spec-dir> --group <group> [--base <ref>] [--dir <path>]` | Create linked worktrees for a parallel `spec.json` group. With `full`, it skips parked and blocked members (listed in `skipped`), makes only the missing worktrees and returns only those |
 | `d3n-swarm spec worktree list <spec-dir> [--group <group>]` | List worktrees, branches, run status, and dirty state for a spec |
-| `d3n-swarm spec worktree verify-merge <spec-dir> --group <group> [--into <branch>] [--apply]` | Check merge conflicts and cross-plan overlaps; optionally merge (under the [merge policy](#3-parallel-multi-plan-worktrees-spec-worktree)) and run tests |
+| `d3n-swarm spec worktree verify-merge <spec-dir> --group <group> [--into <branch>] [--apply]` | Check merge conflicts and cross-plan overlaps; optionally merge (under the [merge policy](#3-parallel-multi-plan-worktrees-spec-worktree)) and run tests. With `full`, it skips parked and blocked members, and `--apply` also commits their parked handovers and the lessons of the merged plans |
 | `d3n-swarm spec worktree clean <spec-dir> --group <group>\|--plan <id> [--delete-branches]` | Remove clean, closed worktrees (and optionally delete their branches) |
-| `d3n-swarm start <plan-dir> --as <harness> [--json]` | Create `.swarm/current/run.json` and return a one-time `--token` |
+| `d3n-swarm start <plan-dir> --as <harness> [--json]` | Create `.swarm/current/run.json` and return a one-time `--token`. With `full`, also `guide`, the path of [`spec/AUTONOMY_FULL.md`](spec/AUTONOMY_FULL.md) |
 | `d3n-swarm status [--json]` | Show active run state, `headMoved`, and `planChanged` |
-| `d3n-swarm task start <id> --model <model> [--effort <level>] --token <token>` | Mark a task `running` and check its dependency and retry gates |
+| `d3n-swarm task start <id> --model <model> [--effort <level>] --token <token>` | Mark a task `running` and check its dependency and retry gates. With `full`, after `escalate`, it can warn `model-reused` |
 | `d3n-swarm task brief <id>` | Print the task brief with `contractNotes`, completed `testFiles`, and any configured `skills` |
 | `d3n-swarm task done <id> --token <token>` | Lock `task.files` and unlock dependent tasks |
-| `d3n-swarm task fail <id> --exit <quota\|model-unavailable\|error> --token <token>` | Record a task failure (quota/model-unavailable and error exits use separate caps) |
+| `d3n-swarm task fail <id> --exit <quota\|model-unavailable\|error> --token <token>` | Record a task failure (quota/model-unavailable and error exits use separate caps). With `full`, a task that becomes `blocked` gets a `hint` with the next command |
 | `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`) |
 | `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
 | `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort), `scope` (a repeated review lists only the files changed since the last one, unless `--full` is given), and any configured `skills` |
 | `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy` and `lessons` (the number of lessons), plus from 40 up `distill`, the path of `spec/DISTILL.md`, which never blocks. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
 | `d3n-swarm update` | [Update](#updating) the CLI, hooks and skills to the latest npm version. Refused while a run exists |
-| `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Interactive TTY controls for pausing, resuming, transferring, or aborting a run |
+| `d3n-swarm pause` / `resume [--as <harness>]` / `takeover --as <harness>` / `abort` | Controls for pausing, resuming, transferring, or aborting a run. They ask in a terminal, except `resume --as` of an active run by the same harness. `resume` returns a new token, `running`, `reviews` (started, no verdict), `proposal`, `planChanged`, `parking`, and with `full` also `guide` |
 
 #### Installer Options
 
@@ -353,10 +363,10 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 }
 ```
 
-- `autonomy`: `"manual"` (default) or `"auto"`. See [Hands-off runs](#hands-off-runs-autonomy).
-- `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
-- `publish.protectedBranches`: branch names or patterns such as `release/*` (`*` stops at `/`, `**` does not). The hook guards pushes to them, and `start`, `spec worktree open` and `verify-merge --apply` refuse them, also with `autonomy: "auto"`: hands-off runs work on a feature branch. For the hook, your list replaces the default `main` and `master`, so repeat them; `defaultBranch` is always protected.
-- `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` without `--token` (review and reopen caps) or `abort`. A blocked task (`maxAttempts`, `maxQuotaRetries`) also needs `--reset-task <id>`, which the orchestrator can run without you.
+- `autonomy`: `"manual"` (default), `"auto"` or `"full"`. See [Hands-off runs](#hands-off-runs-autonomy). Versions up to 0.7.2 refuse a config with `"full"`.
+- `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass, but with `autonomy: "full"` it counts as `"pr-only"`. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
+- `publish.protectedBranches`: branch names or patterns such as `release/*` (`*` stops at `/`, `**` does not). The hook guards pushes to them, and `start`, `spec worktree open` and `verify-merge --apply` refuse them, also with `autonomy: "auto"` or `"full"`: hands-off runs work on a feature branch. For the hook, your list replaces the default `main` and `master`, so repeat them; `defaultBranch` is always protected.
+- `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` without `--token` (review and reopen caps) or `abort`. A blocked task (`maxAttempts`, `maxQuotaRetries`) also needs `--reset-task <id>`, which the orchestrator can run without you once per task and run. With `autonomy: "full"` it first uses `escalate` (once per run), then parks the plan.
 - `models`: your own lists for `light`, `normal`, `heavy` and `reviewer`. Each list you give replaces that list in the bundle's [`models.json`](models.json); `models` in a `plan.json` wins over both. See [Model lists](#model-lists).
 - `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped, and it must be followed by one plain command. Characters such as `|`, `;`, `>` and `$` are refused there even in quotes (`abc rg "a|b"`), because some wrappers pass the text to a shell. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
 - `commands.readOnly`: extra commands for `spec-reviewer`, `quality-reviewer`, `security-agent` or `ui-agent`, matched by whole words. **The hook cannot tell whether a program it does not know writes files:** adding `node` or `npm test` lets that reviewer change the repo. Reviewers can run these commands only inside the repo and outside `.swarm/`. The four read-only roles can already run plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc` and [a few more](spec/TOOL_POLICY.md)) inside the repo and the installed bundle, so add only other commands. An entry such as `cat` here lifts that path limit for the role.
@@ -392,6 +402,7 @@ Limits to keep in mind:
 `autonomy` says what the orchestrator does after a successful `close`. `close` reads it each time, so switching back to `"manual"` takes effect at the next `close`.
 
 - **`"manual"`** (default, also when the key is missing): the agent hands over to you. You commit, push and open the PR.
+- **`"full"`**: like `"auto"`, but the run also does not stop for you when a plan is stuck. See [`full`](#full-the-run-does-not-stop-for-you).
 - **`"auto"`**: the orchestrator does this without asking:
   1. Commits everything outside `.swarm/` after each plan. This includes edits you make in that checkout while it runs.
   2. Given a spec directory, runs every `READY` plan. It merges parallel groups with `verify-merge --apply` and then adds their lessons to `docs/LESSONS.md`. Given a plan directory, it runs only that plan, and stops after the commit if the plan is in a parallel group.
@@ -404,7 +415,7 @@ It has been tried live on Claude Code only, with very small plans and a fake `gh
 
 **What `auto` never does:**
 - Commit or push in a worktree while a run exists there. In a parallel group, one plan can be committed while another still runs in its own worktree. Workers and reviewers never commit or push.
-- Merge a PR, create a release, publish, deploy, or push to a protected branch. `publish.mode` alone controls what the hook does with these; `autonomy` never changes it.
+- Merge a PR, create a release, publish, deploy, or push to a protected branch. `publish.mode` controls what the hook does with these; `"auto"` does not change it (`"full"` does).
 - Force-push, commit with `--no-verify`, or open a ready PR.
 - Skip a review, `verify`, scope check or retry cap.
 
@@ -421,7 +432,57 @@ It has been tried live on Claude Code only, with very small plans and a fake `gh
 - **Code you have not read leaves your machine.** Reviews do not guarantee that a secret is caught.
 - On a public repository, the pushed branch and the draft PR are public.
 - A whole spec can use much quota before you look. The only limits are the retry caps.
-- **On Antigravity with `--dangerously-skip-permissions`, an agent could turn `auto` on without you seeing the question** (see [below](#changing-the-config-through-an-agent)).
+- **On Antigravity with `--dangerously-skip-permissions`, an agent could turn `auto` on without you seeing the question**, and the same holds for `full` (see [below](#changing-the-config-through-an-agent)).
+
+#### `full`: the run does not stop for you
+
+> **Warning: code that nobody has read leaves your machine**, as a pushed feature branch and a draft PR. On a public repository both are public. The risks listed above for `auto` apply too.
+
+`"full"` is new. It was tried with live Claude Code sessions on Linux in small temporary repositories: a plan at its retry cap, a session that died inside a task, a rejected amendment and a half-open parallel group. Not tried: Windows, macOS, Codex CLI, Antigravity, a real GitHub draft PR at the end of a `full` run, and large specs.
+
+The agent follows [`spec/AUTONOMY_FULL.md`](spec/AUTONOMY_FULL.md). Where `"auto"` would stop and ask you, it does this:
+
+| Problem | Next step |
+| :--- | :--- |
+| A retry cap is reached, or `close` keeps refusing | `escalate`: one more round, once per run. If that fails, park the plan |
+| A plan or contract must change | A `spec-reviewer` judges the change (`plan amend --propose`, then `--reviewed` or `--discard`) |
+| Only a human can help | Park the plan and go on with the plans that do not need it |
+| A plan is closed or parked | `settle` commits it |
+| Going on could lose work, or later plans would build on a problem | `halt` the spec and report |
+
+At the end it pushes the feature branch and opens a draft PR, as `auto` does. The title starts with `[incomplete]` when a plan is parked. When no plan is closed, nothing is pushed.
+
+These are instructions to the agent, and nothing restarts a session that dies or runs out of quota (a watcher for that is planned). The harness or the hook can still ask you a question; then the run waits.
+
+**Hard limits.** No agent or reviewer may:
+
+- change or remove an acceptance criterion or invariant (adding one is allowed);
+- remove a required review or a contract, or change a contract that a closed plan or another plan of the same group uses;
+- change `verify`, `models` or `packages` of an approved plan;
+- merge into a protected branch, merge a PR, create a release, publish or deploy.
+
+The CLI and the hook check these, but they are not a sandbox, and there are [known gaps](docs/BACKLOG.md). `AGENT_SWARM_ALLOW_PUBLISH=1` in your shell still lets publish commands pass between runs.
+
+**Do not edit while it runs.** The first `start` of a spec saves a baseline of the spec, its plans and contracts in `.swarm/auto/` of the primary checkout. A later change that did not go through an accepted amendment halts the spec. A spec with several plans needs a `spec.json`.
+
+**Coming back.** Read the report and the draft PR.
+
+- A parked plan has its reason in `plans/<id>/handover.md`. Its files are in the local branch `swarm-parked/<specId>/<runId>` (a plan that never ran has none). The agent is told never to push that branch. Do not push it blindly: it can hold files that the run stopped ignoring, such as `.env`.
+- After a halt, or to try a parked plan again, run this in a terminal. It lists what differs, and you type the spec folder name to accept it:
+
+```bash
+d3n-swarm spec approve <spec-dir>                      # accept the differences and clear the halt
+d3n-swarm spec approve <spec-dir> --retry <plan-id>    # also make a parked plan READY again
+```
+
+`--retry` removes the parked handover in a commit; the old work stays in the parked branch. For a plan of a group, it also removes that plan's worktree and branch, including ignored files in the worktree, and refuses when they hold more than the handover. Then start the agent again.
+
+| Error | Rule | Meaning |
+| :--- | :--- | :--- |
+| `E_BASELINE_CHANGED` | R-043 | The spec, a plan, a contract or a plan outcome differs from the baseline. The spec is halted |
+| `E_SPEC_HALTED` | R-044 | The spec waits for a human |
+| `E_PLAN_PARKED` | R-045 | The plan is parked; take another one, or use `spec approve --retry` |
+| `E_UNATTENDED_BLOCKED` | R-046 | Reserved for the planned `finish` and watcher commands; no command returns it yet |
 
 ### Model lists
 
@@ -440,7 +501,7 @@ Ask the agent for the change. When no run is active, the hook checks the new con
 | Harness | What happens |
 | :--- | :--- |
 | Claude Code | You approve or refuse in the prompt. Denied in `bypassPermissions` and `dontAsk` modes. |
-| Antigravity | Same prompt, but not yet checked in an interactive session. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode`, or set `autonomy` to `"auto"`, unseen. |
+| Antigravity | Same prompt, but not yet checked in an interactive session. **With `--dangerously-skip-permissions`, Antigravity approves it without showing it,** and the hook cannot detect that, so an agent could change `publish.mode`, or set `autonomy` to `"auto"` or `"full"`, unseen. |
 | Codex CLI | Its hooks cannot ask, so the edit is denied and the agent prints the JSON for you to paste. |
 | Generic | No hooks, so nothing is blocked or asked. |
 
@@ -479,8 +540,8 @@ Agents cannot change the config during a run, through a shell command, from a su
 1. **Single Owner per Lane:** Edit only paths matching your active task globs. During a run, a worker installs only the [`packages` of its task](#5-new-packages-in-a-plan).
 2. **Strict Tool & Bundle Scope:** Enforce `readOnly` roles, `commandAllowlist`, and write protection on the bundle and host hook configs.
 3. **Verifiable Proof & Test Integrity:** Report verified outputs and file lines. Never delete, weaken, or skip existing test assertions.
-4. **No Commits During Run & Retry Cap:** Block history-rewriting and work-losing git commands during active runs, and stop when retry caps run out. After `close`, you commit, unless you approve the agent doing it or [`autonomy`](#hands-off-runs-autonomy) is `"auto"` (orchestrator only).
-5. **No Auto-Deploy (Human Gate):** Never push to protected branches, merge PRs, publish packages, or deploy without explicit human confirmation. `autonomy: "auto"` is not that confirmation.
+4. **No Commits During Run & Retry Cap:** Block history-rewriting and work-losing git commands during active runs, and stop when retry caps run out. After `close`, you commit, unless you approve the agent doing it or [`autonomy`](#hands-off-runs-autonomy) is `"auto"` or `"full"` (orchestrator only; with `"full"` it commits with `settle`).
+5. **No Auto-Deploy (Human Gate):** Never push to protected branches, merge PRs, publish packages, or deploy without explicit human confirmation. `autonomy: "auto"` or `"full"` is not that confirmation.
 
 ---
 

@@ -168,10 +168,11 @@ test("TC-02 'After Close' is the same in the orchestrator and the skill", () => 
   assert.equal(after(read("skills/agent-swarm/SKILL.md")).trim(), after(read("agents/orchestrator.md")).trim());
 });
 
-const RULE_BAN = /No Commits During Run & No Auto-Deploy:\*\* Never run `git commit` or `git push` during a run, whatever `autonomy` says\. After `close`,.*explicit human approval, or, as the orchestrator, when `autonomy` is `"auto"`\. Never run `gh pr merge`.*`autonomy` never covers these/;
+const RULE_BAN = /No Commits During Run & No Auto-Deploy:\*\* Never run `git commit` or `git push` during a run, whatever `autonomy` says\. After `close`,.*explicit human approval, or, as the orchestrator, when `autonomy` is `"auto"` or `"full"`\. Never run `gh pr merge`.*`autonomy` never covers these/;
 const PROMPT_BAN = /Never run `git commit` or `git push`, or change history, during a run/;
 const PROMPT_AUTO = /\*\*`auto`:\*\* follow the steps below\. Only the orchestrator acts/;
-const PROMPT = [PROMPT_BAN, PROMPT_AUTO];
+const PROMPT_FULL = /^(?![\s\S]*<bundle>\/spec\/AUTONOMY_FULL\.md)[\s\S]*`"full"`[^\n]*\/spec\/AUTONOMY_FULL\.md/; // a real path: the export replaces <bundle>
+const PROMPT = [PROMPT_BAN, PROMPT_AUTO, PROMPT_FULL];
 
 const EXPORTS = {
   claude: [[".claude/agents/orchestrator.md", PROMPT], [".claude/skills/agent-swarm/SKILL.md", PROMPT]],
@@ -191,17 +192,17 @@ test("AC-4 rules/AGENTS.md laws 4 and 5", () => {
   const rules = read("rules/AGENTS.md");
   has(line(rules, /^4\. \*\*No Commits/), [
     /during a run, whatever `autonomy` says/,
-    /After `close`, the human commits, unless .*`autonomy: "auto"` or the human explicitly approves; then only the orchestrator may commit, push the feature branch and open a draft PR/
+    /After `close`, the human commits, unless .*`autonomy: "auto"` or `"full"`,? or the human explicitly approves; then only the orchestrator may commit, push the feature branch and open a draft PR/
   ]);
-  has(line(rules, /^5\. \*\*No Auto-Deploy/), [/push` \(to protected branches\), `gh pr merge`/, /`autonomy: "auto"` is not that confirmation/]);
+  has(line(rules, /^5\. \*\*No Auto-Deploy/), [/push` \(to protected branches\), `gh pr merge`/, /(Neither `autonomy: "auto"` nor `"full"` is|`autonomy: "auto"` (or|and) `"full"` (is|are) not) that confirmation/]);
 });
 
 const constitution = JSON.parse(read("scripts/schemas/constitution.json"));
 const rule = (id) => constitution.rules.find((r) => r.id === id).rule;
 
 test("AC-4 R-010 and R-011 allow the flow only after close, with approval or auto", () => {
-  has(rule("R-010"), [/while a run exists/, /After close, .*feature-branch push or draft PR .*human's approval or `autonomy: "auto"` \(orchestrator only/, /`autonomy` never covers a merge, release, publish, deploy or protected push/]);
-  has(rule("R-011"), [/never commit or rewrite history during a run/, /whatever `autonomy` says/, /After close an agent commits only with the human's approval, or as the orchestrator when `autonomy` is "auto"/]);
+  has(rule("R-010"), [/while a run exists/, /After close, .*feature-branch push or draft PR .*human's approval or `autonomy: "auto"` or `"full"` \(orchestrator only/, /`autonomy` never covers a merge, release, publish, deploy or protected push/]);
+  has(rule("R-011"), [/never commit or rewrite history during a run/, /whatever `autonomy` says/, /After close an agent commits only with the human's approval, or as the orchestrator when `autonomy` is "auto" or "full"/]);
 });
 
 // Taken from `git show HEAD:scripts/schemas/constitution.json` before this plan. R-043 to R-046: C-02 of docs/specs/2026-12-25-autonomy-full.

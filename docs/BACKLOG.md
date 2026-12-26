@@ -61,6 +61,15 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **`merging` should hold the target branch,** and be cleared after a failure that is no cut-off. Otherwise a merge can go on in another branch, or a later undo can revert an uncommitted edit.
   - **`perf-p2.test.mjs` misses its 150 ms p95 on a busy machine,** with and without the new group tests. `powershell-tool.test.mjs` had the same problem and now measures up to three times with the same limit. Do not raise the limits.
 
+- **A worker can run on another model than the record names** *(2026-12-26)*
+  - **Problem:** in `"manual"` and `"auto"` the prompts do not tell the orchestrator to pass the model of `dispatch` to a worker subagent.
+  - **Seen:** in two live sessions with a Haiku orchestrator, 14 of 14 subagent calls had no model, so all ran on the session's own model while the run record named Sonnet and Opus. Both sessions ran with `"full"`, before the fix; `"manual"` and `"auto"` were not measured.
+  - **Status:** fixed for `"full"` in [`spec/AUTONOMY_FULL.md`](../spec/AUTONOMY_FULL.md); open for the other two values.
+
+- **Autonomy "full": two small gaps** *(2026-12-26)*
+  - **TC-10 in `tests/v3/autonomy-full-groups.test.mjs`:** its call counter no longer counts `git config`, so an extra call of that kind under `"auto"` would pass unnoticed.
+  - **`park <planDir>`** writes the handover before the baseline, so a kill between the two makes the next `settle` halt (very short window).
+
 ## Design Quality
 
 - **Order of the next work** *(2026-12-23, agreed with the user)*
@@ -269,7 +278,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The prompt tests in `tests/v3/` each have their own copy of `section()`, `read` and `count`; they could move to `tests/v3/helpers.mjs`.
 
 - **Hands-off runs that never wait (`autonomy: "full"`)** *(2026-12-25, asked by the user; next design, planned for 0.8.0, before `skill add`)*
-  - **Status:** design approved on 2026-12-25 in [`2026-12-25-autonomy-full`](specs/2026-12-25-autonomy-full/design.md); eight plans are written and audited, nothing is built yet.
+  - **Status:** design approved on 2026-12-25 in [`2026-12-25-autonomy-full`](specs/2026-12-25-autonomy-full/design.md); eight plans are written and audited. Plans 01 to 05 are built (2026-12-26), 06 (prompts and docs) is in the current run; 07 (`finish`) and 08 (watcher) are open. Tried with live Claude Code sessions on Linux in small temporary repositories (a plan at its retry cap, a session that died inside a task, a rejected amendment, a half-open parallel group). Not tried: Windows, macOS, Codex CLI, Antigravity, a real GitHub draft PR at the end of a `"full"` run, and large specs.
   - **Problem:** `auto` still stops for a human at every exhausted cap, risky amendment or stuck plan, and nothing continues when the orchestrator itself runs out of quota.
   - **Idea, plan 1 (never wait):** one more round with a stronger model, then park the plan and continue with those that do not need it; an independent reviewer approves amendments that do not lower a requirement; the draft PR says what is unfinished. `plan amend --reset-task` needs no human today, so an agent can reset a blocked task without limit: give it a budget here.
   - **Idea, plan 2 (watcher):** a small process without a model, for example `d3n-swarm auto <specDir>`, starts the orchestrator, waits while the quota is used up and starts a new session. `resume --as` already works without a human for the same harness; `takeover` to another one does not.
