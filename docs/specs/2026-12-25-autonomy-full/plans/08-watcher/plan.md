@@ -30,10 +30,12 @@
 - `tests/v3/fixtures/claude-stream/**` — test-agent (`tests-rules`)
 - `tests/v3/auto.test.mjs` — test-agent (`tests-auto`)
 - `tests/v3/fixtures/fake-claude.mjs` — test-agent (`tests-auto`)
+- `tests/v3/finish-pr.test.mjs` — test-agent (`tests-auto`)
 - `scripts/lib/watch-rules.mjs` — code-agent (`rules`)
 - `scripts/lib/cmd/auto.mjs` — code-agent (`watcher`)
 - `scripts/lib/session.mjs` — code-agent (`watcher`)
 - `scripts/swarm.mjs` — code-agent (`watcher`)
+- `scripts/lib/github.mjs` — code-agent (`watcher`)
 - `README.md` — docs-agent (`docs`)
 - `spec/SWARM_SPEC.md` — docs-agent (`docs`)
 - `CHANGELOG.md` — docs-agent (`docs`)
@@ -51,6 +53,8 @@ The shared contracts are in `docs/specs/2026-12-25-autonomy-full/contracts.md`; 
 - Finding processes: Linux reads `/proc/<pid>/environ`; macOS uses `ps eww` (UNVERIFIED, no Mac here). Some own processes cannot be read (seen on Linux); skip them. When the start check cannot find a marked test process, `auto` refuses to start.
 - End a process with SIGTERM, after 10 seconds with SIGKILL.
 - Wait in steps of at most one minute and compare clock times. Clock, sleep and spawn are passed in, so that no test waits.
+- From plan 07: `git` must not wait for a person when the watcher calls `finish`. `GIT_TERMINAL_PROMPT=0` does not stop ssh from asking for a passphrase or a host key, so `gitEnv` in `github.mjs` also sets `GIT_SSH_COMMAND` with `-o BatchMode=yes` for the watcher, unless the user has set it or `core.sshCommand`.
+- The start summary names the base branch into which `finish` may merge. `finish` can wait for more than an hour.
 - Lock: `withRunLockAsync` with `watch.lock`. It takes over the lock of a dead owner, whose session may still run; that is why `session.json` exists.
 - Progress: number of plans closed or parked, tasks done, and verdicts, over all worktrees of the spec, compared before and after a session.
 - The session does not get the owner token; each new one calls `resume --as claude`.
@@ -75,6 +79,7 @@ Each oracle comes from `contracts.md`, not from the code. See every new test fai
 - TC-12: all plans settled → `finish` called once with `watcher: true`; deadline during a release → release ends first (AC-8)
 - TC-13: SIGINT, SIGTERM, SIGHUP during a session and during the final test, an exception, a full disk → report or message, no process left, lock free; SIGINT during a release → release ends first; start again → continues (AC-9)
 - TC-14: a second watcher at the same time → exit 73 (AC-9)
+- TC-16: `finish` called by the watcher → push and fetches cannot ask through ssh; a `GIT_SSH_COMMAND` or `core.sshCommand` of the user stays (AC-8)
 - TC-15: 200 MB of events, a line of 5 MB, half a line at the end, unknown types → memory stays below 200 MB more than at the start (AC-10)
 
 ## NFR & Performance Budget
