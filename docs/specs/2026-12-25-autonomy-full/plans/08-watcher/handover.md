@@ -12,15 +12,16 @@ Base: 85b1932e1d282b3c3ac5a06add6907d0d2f3af6b
 ## Evidence
 - `d3n-swarm verify`: 4508 tests, 0 failures, 1 skipped (Windows only).
 - The test authors planted 125 faults in throwaway implementations of the rules and the loop; 122 were caught, one of the other three changes nothing.
-- Two live runs with real Claude Code sessions (Linux, Haiku as orchestrator, two small plans, private GitHub repo with Actions). Both ended with a merged PR and one harmless release command:
+- Three live runs with real Claude Code sessions (Linux, Haiku as orchestrator, two small plans, private GitHub repo with Actions). Each ended with a merged PR and one harmless release command:
 
 | Session killed | Then |
 |---|---|
 | after both plans were closed, while it called `finish` | the watcher called `finish` itself; 5 minutes in all |
 | during the review of the first plan | a new session resumed the run at that review and closed both plans; 7 minutes in all |
+| in the code task, right after its files were written, before anyone had checked them (third run, after `close`, with the final code) | a new session resumed the run, failed the task as `quota`, gave it to a new worker that kept the files, and closed both plans; 6 minutes in all |
 
 - A scan disabled each condition and each call of the watcher and of `finish`, one at a time (about 300 places), and ran their tests. 93 stayed green. Most only change a text or have a second check behind them; about 24 got a test, among them the stop check of the watcher, the restart after a crash, and `finish.level: "merge"` with release commands present. Reading had found 3 of them.
-- The second run used the code before the last fixes (signals, old sessions of other specs, log modes of `finish`). These are covered by tests, the signals with a real SIGTERM.
+- The first two runs used older code. No live run was stopped by a signal; tests do that with a real SIGTERM.
 - Reviews found and we fixed: a release that started after the human had stopped the work; two watchers in one checkout; no warning for an API key that is billed; an old session that was ended only after the confirmation.
 
 Docs: README.md, spec/SWARM_SPEC.md, CHANGELOG.md, docs/BACKLOG.md.
@@ -35,7 +36,7 @@ Docs: README.md, spec/SWARM_SPEC.md, CHANGELOG.md, docs/BACKLOG.md.
 
 ## Known Gaps & Deferred
 - The events of a real quota refusal were never seen; the fixtures for them are built by hand.
-- Not tried live: a session that dies while a worker writes code, parallel groups under the watcher, macOS (`ps`), large specs.
+- Not tried live: a file that is only half written when the session dies, parallel groups under the watcher, macOS (`ps`), large specs.
 - Ctrl-C during the commit of `settle` can stop that commit too and halt the spec; `spec approve` continues it.
 - A session that ends before its first event ends the whole work with `permission-mode` (AC-2 says so), also when Claude Code only failed to start once.
 - SIGTERM or SIGHUP at the question ends the process without exit code 130; the next start takes over the lock.

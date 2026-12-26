@@ -344,6 +344,25 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Tests:** a local git repo as the source, so no network; a link that leaves the repo; a skill name twice in one repo; an existing folder with the same name; a source without `SKILL.md`; one skill for each of the three levels; a reference to a skill that exists, one that does not, and two skills that refer to each other; an edited copy on `update`; `remove` with a helper that is still needed, one that is not, one that is also assigned to a role, and two that only refer to each other; a run in another worktree; no terminal; Windows paths. The hook must refuse `skill add`, `update` and `remove` for agents (`spec/TOOL_POLICY.md` and the "never run" lists too).
   - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
 
+- **`close` refuses `- Lessons: none — <reason>` as a list item** *(2026-12-26, seen twice in one live run)*
+  - It wants the line without the dash, so the session repairs the handover and calls `close` again. Accept the dash too.
+
+- **Set up a new project (`d3n-swarm init`)** *(2026-12-26, asked by the user; same round as `skill add`, after `autonomy: "full"` is released)*
+  - **Problem:** the installer brings the CLI, the hooks and the bundled skills, but nobody prepares the project itself. By hand today:
+    - write `.swarm/config.json` (`verify.test`, `autonomy`, protected branches). Without `verify.test`, a group merge runs `npm test`, which a project without npm does not have.
+    - create `.swarm/`. Before the first run the publish gate does not work there.
+    - after a global install, add `.swarm/` to `.gitignore`; only a local install does it.
+    - check git, a first commit, `origin` and the login of `gh`. Hands-off runs notice a missing one late.
+  - **Idea:** one command that
+    1. finds the test command (npm, pytest, cargo, go) and asks the human to confirm it;
+    2. asks for `autonomy`, default `manual`;
+    3. writes the config and the line in `.gitignore`, and never overwrites a file or a value that exists;
+    4. checks git, `origin`, `gh` and the hooks, and lists what is missing with the command for it;
+    5. offers the favorite skills, once `skill add` has them.
+  - **Not:** installing the CLI or a harness, creating a remote, committing.
+  - **To decide:** how it treats an agent without a terminal (the config needs the approval of a human), and whether `.swarm/config.json` should be committed although `.swarm/` is ignored.
+  - **Before the design,** install agent-swarm in an empty project once and write down each place where a new user gets stuck.
+
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
   - The hook refuses `cat > .swarm/current/tasks/<id>/exit.md` and allows the `Write` tool. Most workers then used `Write`; some gave up, and the record was missing. `close` does not need it.
