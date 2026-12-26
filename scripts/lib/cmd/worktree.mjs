@@ -4,10 +4,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertNotHalted, ensureBaseline, isFull, readBaseline, updateBaseline, writeHalt } from "../baseline.mjs";
 import { git, isClean } from "../git.mjs";
 import { relativeTo, toPosix } from "../glob.mjs";
+import { LESSONS_FILE, addLessons } from "../group-lessons.mjs";
 import { confirmHuman } from "../human.mjs";
-import { checkSpec, loadTestGlobs, specStatus as computeSpecStatus, validateSpecObject } from "../plancheck.mjs";
+import { blockedByParked, checkSpec, isClosed, loadTestGlobs, parkedOutcome, specStatus as computeSpecStatus, validateSpecObject } from "../plancheck.mjs";
 import { runArgv } from "../proc.mjs";
 import { readRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig } from "../schema.mjs";
@@ -19,17 +21,24 @@ import {
   currentBranch,
   defaultWorktreeRoot,
   dryRunMergeGroup,
+  findMemberWorktree,
+  gitOrFail,
+  handoverOnBranch,
   isPlanClosedOnBranch,
+  isPlanParkedOnBranch,
   isProtectedBranch,
   listWorktrees,
   markMergeUnverified,
   protectedBranchSet,
   readCommittedJson,
+  removeHalfMade,
   removeWorktree,
   resolvePrimaryWorktree,
+  undoGroupMerge,
   worktreeBranchFor
 } from "../worktree.mjs";
 import { SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
+import { foreignText } from "./settle.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -50,6 +59,92 @@ function loadSpecAndConfig(rawSpecDir, { cwd, bundleRoot, fsImpl, gitOpts }) {
   }
   const specObj = JSON.parse(fsImpl.readFileSync(specJsonPath, "utf8"));
   return { paths, primaryRoot, schemas, config, testGlobs, absSpecDir, specObj };
+}
+
+/** The context of baseline.mjs for the primary checkout; null unless autonomy is "full", when nothing here may differ from before. */
+function fullContext(config, primaryRoot, { now = () => new Date(), sleep }, { bundleRoot, fsImpl, gitOpts }) {
+  if (!isFull(config)) return null;
+  return { paths: resolveRun(primaryRoot, gitOpts), bundleRoot, fs: fsImpl, gitOpts, now, sleep };
+}
+
+const handoverRelOf = (specRel, planId) => toPosix(path.posix.join(specRel, "plans", planId, "handover.md"));
+
+/**
+ * The plans that are parked, says the baseline or a handover here or on the branch of a member, and those that wait for
+ * them: a map from id to "PARKED" or "BLOCKED". Closed plans are not in it.
+ */
+function stuckPlans(full, baseline, { specObj, absSpecDir, specRel, group }) {
+  const { gitOpts, fs: fsImpl } = full;
+  const isParked = ({ id, group: other }) =>
+    Object.hasOwn(baseline?.parked ?? {}, id) ||
+    parkedOutcome(absSpecDir, id, fsImpl) ||
+    (other === group && isPlanParkedOnBranch(full.paths.repoRoot, worktreeBranchFor(specObj.id, id), handoverRelOf(specRel, id), gitOpts));
+  const open = specObj.plans.filter((p) => !isClosed(absSpecDir, p.id, fsImpl));
+  const parked = open.filter(isParked).map((p) => p.id);
+  return new Map([...parked.map((id) => [id, "PARKED"]), ...blockedByParked(open, parked).map((id) => [id, "BLOCKED"])]);
+}
+
+/** Adds a member to `opening` of the baseline, or takes it out. */
+const noteOpening = (full, specDir, planId, on) =>
+  updateBaseline(full, specDir, (baseline) => {
+    baseline.opening = baseline.opening.filter((id) => id !== planId);
+    if (on) baseline.opening.push(planId);
+  });
+
+const groupCommitMessage = (group) => `chore(swarm): lessons and parked plans of group ${group}`;
+const mergeMessage = (specId, planId, group) => `merge(swarm): ${specId}/${planId} (group ${group})`;
+
+/** Brings the parked handovers and the lessons of the merged plans to the target branch, in one commit if there is anything new. */
+function commitGroupFiles(full, baseline, { absSpecDir, specRel, specId, group, merged, parked }) {
+  const { gitOpts, fs: fsImpl } = full;
+  const { repoRoot } = full.paths;
+  const changed = [];
+  for (const id of parked) {
+    const rel = handoverRelOf(specRel, id);
+    const br = worktreeBranchFor(specId, id);
+    if (parkedOutcome(absSpecDir, id, fsImpl) || !isPlanParkedOnBranch(repoRoot, br, rel, gitOpts)) continue;
+    gitOrFail(repoRoot, ["--literal-pathspecs", "checkout", "-q", `refs/heads/${br}`, "--", rel], gitOpts);
+    changed.push(rel);
+  }
+
+  // Lessons of an earlier, finished merge are in the file, or somebody took them out on purpose.
+  const plans = merged
+    .filter(({ planId }) => !baseline.ledger.some((e) => e.kind === "merge" && e.planId === planId))
+    .map(({ planId, branch }) => ({ planId, handover: handoverOnBranch(repoRoot, branch, handoverRelOf(specRel, planId), gitOpts) }));
+  const file = path.join(repoRoot, LESSONS_FILE);
+  const before = fsImpl.existsSync(file) ? fsImpl.readFileSync(file, "utf8") : "";
+  const after = addLessons(before, plans);
+  if (after !== before) {
+    fsImpl.mkdirSync(path.dirname(file), { recursive: true });
+    fsImpl.writeFileSync(file, after);
+    gitOrFail(repoRoot, ["add", "-f", "--", LESSONS_FILE], gitOpts);
+    changed.push(LESSONS_FILE);
+  }
+  if (changed.length > 0) gitOrFail(repoRoot, ["--literal-pathspecs", "commit", "-q", "-m", groupCommitMessage(group), "--", ...changed], gitOpts);
+}
+
+/** The commits of `verify-merge` for this group on HEAD that the ledger lacks, also those of an earlier call that was cut off. */
+function unknownGroupCommits(full, baseline, { specRel, specId, group, merged, parked }) {
+  const { gitOpts } = full;
+  const { repoRoot } = full.paths;
+  const tips = new Map(merged.map((e) => [gitOrFail(repoRoot, ["rev-parse", "--verify", e.ref], gitOpts).trim(), e.planId]));
+  const allowed = [LESSONS_FILE, ...parked.map((id) => handoverRelOf(specRel, id))];
+  const known = new Set(baseline.ledger.map((e) => e.commit));
+  return gitOrFail(repoRoot, ["log", "--first-parent", "--reverse", "--format=%H%x00%P%x00%s", `${baseline.startCommit}..HEAD`], gitOpts)
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split("\0"))
+    .filter(([commit]) => !known.has(commit))
+    .flatMap(([commit, parents, subject]) => {
+      const [, second, ...more] = parents.split(" ");
+      if (second !== undefined) {
+        const planId = tips.get(second);
+        return more.length === 0 && planId !== undefined && subject === mergeMessage(specId, planId, group) ? [{ commit, kind: "merge", planId }] : [];
+      }
+      if (subject !== groupCommitMessage(group)) return [];
+      const files = gitOrFail(repoRoot, ["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit], gitOpts).split("\0").filter(Boolean);
+      return files.every((f) => allowed.includes(f)) ? [{ commit, kind: "merge", planId: null }] : [];
+    });
 }
 
 /** The spec folder relative to the primary checkout. A linked worktree has its own copy, on its own branch, so it is refused. */
@@ -110,9 +205,12 @@ export async function open(args = [], ctx = {}) {
     });
 
     const specRelFromPrimary = specRelInPrimary(absSpecDir, primaryRoot, { gitOpts, fsImpl });
+    const full = fullContext(config, primaryRoot, ctx, { bundleRoot, fsImpl, gitOpts });
+    let baseline = full && readBaseline(full, absSpecDir);
+    const parkedIds = Object.keys(baseline?.parked ?? {});
 
     // 1. Validate spec (including cross-plan overlap check in group)
-    const specCheck = checkSpec(absSpecDir, { schemas, testGlobs, fs: fsImpl });
+    const specCheck = checkSpec(absSpecDir, { schemas, testGlobs, fs: fsImpl, parked: parkedIds });
     const allErrors = [...specCheck.errors, ...specCheck.plans.flatMap((p) => p.errors ?? [])];
     if (allErrors.length > 0) {
       fail("E_PLAN_INVALID", { specId: specCheck.specId, errors: specCheck.errors, plans: specCheck.plans }, "Spec check failed");
@@ -132,20 +230,22 @@ export async function open(args = [], ctx = {}) {
       fail("E_BAD_BASE", { repoRoot: primaryRoot }, "Integration worktree has uncommitted changes");
     }
 
-    // 3. Ensure every plan in group is READY (or skip CLOSED; fail if BLOCKED/INVALID/ACTIVE)
-    const statusObj = computeSpecStatus(absSpecDir, { schemas, testGlobs, fs: fsImpl });
+    // 3. Ensure every plan in group is READY (or skip CLOSED; fail if BLOCKED/INVALID/ACTIVE). With "full", skip and list the stuck ones
+    const statusObj = computeSpecStatus(absSpecDir, { schemas, testGlobs, fs: fsImpl, parked: parkedIds });
     const statusById = new Map(statusObj.plans.map((p) => [p.id, p]));
     const members = resolveGroupPlans(specObj, group);
-    const toOpen = [];
+    const stuck = full ? stuckPlans(full, baseline, { specObj, absSpecDir, specRel: specRelFromPrimary, group }) : new Map();
+    const skipped = members.filter((m) => stuck.has(m.id)).map((m) => ({ planId: m.id, status: stuck.get(m.id) }));
+    let toOpen = [];
     for (const m of members) {
       const st = statusById.get(m.id)?.status;
-      if (st === "CLOSED") continue;
+      if (st === "CLOSED" || stuck.has(m.id)) continue;
       if (st !== "READY") {
         fail("E_DEPS_OPEN", { plan: m.id, status: st }, `Plan "${m.id}" in group "${group}" is ${st}, expected READY`);
       }
       toOpen.push(m);
     }
-    if (toOpen.length === 0) {
+    if (toOpen.length === 0 && !full) {
       fail("E_USAGE", { group }, `All plans in group "${group}" are already CLOSED`);
     }
 
@@ -153,12 +253,31 @@ export async function open(args = [], ctx = {}) {
     const baseCommitish = flags.base ?? `refs/heads/${curBranch}`; // the bare name would mean a tag of the same name
     assertMergeVerified(primaryRoot, baseCommitish, gitOpts);
     const wtRoot = flags.dir ? path.resolve(cwd, flags.dir) : defaultWorktreeRoot(primaryRoot, config?.worktree?.dir);
-    // 4. Create worktrees atomically (rollback all created if any fails)
+    const targetOf = (id) => path.join(wtRoot, specCheck.specId, id);
+
+    const halfMade = new Map();
+    if (full) {
+      const noted = new Set(baseline?.opening);
+      const kept = [];
+      // Look at every member before anything changes, because one of them can refuse.
+      for (const m of toOpen) {
+        const found = findMemberWorktree(primaryRoot, { planId: m.id, targetDir: targetOf(m.id), branchName: worktreeBranchFor(specCheck.specId, m.id), opening: noted.has(m.id), baseRef: baseCommitish, gitOpts, fsImpl });
+        if (found === "kept") kept.push(m.id);
+        else if (found !== "missing") halfMade.set(m.id, found);
+      }
+      for (const id of kept.filter((k) => noted.has(k))) await noteOpening(full, absSpecDir, id, false); // it is in use, not half made
+      toOpen = toOpen.filter((m) => !kept.includes(m.id));
+      if (toOpen.length > 0) baseline = await ensureBaseline(full, absSpecDir);
+    }
+
+    // 4. Create worktrees atomically (rollback all created if any fails). With "full" the finished ones stay: the next call makes only the missing ones
     const created = [];
     try {
       for (const m of toOpen) {
         const branchName = worktreeBranchFor(specCheck.specId, m.id);
-        const targetDir = path.join(wtRoot, specCheck.specId, m.id);
+        const targetDir = targetOf(m.id);
+        if (full) await noteOpening(full, absSpecDir, m.id, true);
+        if (halfMade.has(m.id)) removeHalfMade(primaryRoot, { ...halfMade.get(m.id), targetDir, branchName, gitOpts, fsImpl });
         const res = await addWorktree(primaryRoot, {
           targetDir,
           branchName,
@@ -167,7 +286,12 @@ export async function open(args = [], ctx = {}) {
           env,
           gitOpts,
           fsImpl
+        }).catch(async (err) => {
+          // When the rollback left something, the note stays, so that the next call removes it.
+          if (full && !fsImpl.existsSync(targetDir) && !branchExists(primaryRoot, branchName, gitOpts)) await noteOpening(full, absSpecDir, m.id, false);
+          throw err;
         });
+        if (full) await noteOpening(full, absSpecDir, m.id, false);
         const planRel = toPosix(path.posix.join(specRelFromPrimary, "plans", m.id));
         created.push({
           planId: m.id,
@@ -180,7 +304,7 @@ export async function open(args = [], ctx = {}) {
         });
       }
     } catch (err) {
-      for (const item of created) {
+      for (const item of full ? [] : created) {
         try {
           git(primaryRoot, ["worktree", "remove", "--force", item.path], gitOpts);
         } catch {}
@@ -197,7 +321,8 @@ export async function open(args = [], ctx = {}) {
         specId: specCheck.specId,
         group,
         base: baseRef,
-        worktrees: created
+        worktrees: created,
+        ...(full ? { skipped } : {})
       })
     };
   } catch (err) {
@@ -337,6 +462,25 @@ export async function verifyMerge(args = [], ctx = {}) {
       );
     }
 
+    const full = fullContext(config, primaryRoot, ctx, { bundleRoot, fsImpl, gitOpts });
+    let baseline = full && readBaseline(full, absSpecDir);
+    if (full && flags.apply) {
+      assertNotHalted(full, absSpecDir);
+      const other = baseline?.merging?.group;
+      if (other !== undefined && other !== group) {
+        const text = `The merge of the group "${other}" is not finished; first run d3n-swarm spec worktree verify-merge ${specRelFromPrimary} --group ${other} --apply`;
+        fail("E_BAD_BASE", { merging: other, hint: text }, text);
+      }
+      // On another branch, the check below refuses.
+      if (other !== undefined && currentBranch(primaryRoot, gitOpts) === targetBranch) {
+        const foreign = undoGroupMerge(full, baseline);
+        if (foreign.length > 0) {
+          const stored = await writeHalt(full, absSpecDir, `verify-merge: ${foreignText(baseline, foreign)}`);
+          fail("E_SPEC_HALTED", stored, `verify-merge stopped: ${stored.reason}`);
+        }
+      }
+    }
+
     // Read mergePolicy strictly from COMMITTED spec.json on targetBranch (anti-spoof)
     const specJsonRel = toPosix(path.posix.join(specRelFromPrimary, "spec.json"));
     const targetRef = `refs/heads/${targetBranch}`; // the bare name would mean a tag of the same name
@@ -353,10 +497,15 @@ export async function verifyMerge(args = [], ctx = {}) {
     const wtByBranch = new Map(allWts.filter((w) => w.branch).map((w) => [w.branch, w]));
     const branchEntries = [];
     const notReady = [];
+    const stuck = full ? stuckPlans(full, baseline, { specObj, absSpecDir, specRel: specRelFromPrimary, group }) : new Map();
+    const skipped = [];
 
     for (const m of members) {
       const br = worktreeBranchFor(specId, m.id);
+      const status = stuck.get(m.id);
       if (!branchExists(primaryRoot, br, gitOpts)) {
+        if (status) skipped.push({ planId: m.id, status });
+        if (status || (full && isClosed(absSpecDir, m.id, fsImpl))) continue; // closed: merged before, and its branch is removed
         notReady.push({ planId: m.id, branch: br, reason: "branch-missing" });
         continue;
       }
@@ -372,9 +521,14 @@ export async function verifyMerge(args = [], ctx = {}) {
           continue;
         }
       }
-      const handoverRel = toPosix(path.posix.join(specRelFromPrimary, "plans", m.id, "handover.md"));
+      const handoverRel = handoverRelOf(specRelFromPrimary, m.id);
+      if (status === "PARKED") {
+        skipped.push({ planId: m.id, status });
+        continue;
+      }
       if (!isPlanClosedOnBranch(primaryRoot, br, handoverRel, gitOpts)) {
-        notReady.push({ planId: m.id, branch: br, reason: "not-closed-on-branch" });
+        if (status) skipped.push({ planId: m.id, status });
+        else notReady.push({ planId: m.id, branch: br, reason: "not-closed-on-branch" });
         continue;
       }
       branchEntries.push({ planId: m.id, branch: br, ref: `refs/heads/${br}` });
@@ -417,7 +571,8 @@ export async function verifyMerge(args = [], ctx = {}) {
           conflicts: [],
           overlaps: [],
           filesByPlan: dry.filesByPlan,
-          mergeCommands
+          mergeCommands,
+          ...(full ? { skipped } : {})
         })
       };
     }
@@ -432,9 +587,12 @@ export async function verifyMerge(args = [], ctx = {}) {
       );
     }
     const primaryPaths = resolveRun(primaryRoot, gitOpts);
-    if (!isClean(primaryRoot, { excludeDirs: [primaryPaths.swarmDir], ...gitOpts })) {
-      fail("E_BAD_BASE", { repoRoot: primaryRoot }, "Primary worktree has uncommitted changes");
-    }
+    const requireClean = () => {
+      if (!isClean(primaryRoot, { excludeDirs: [primaryPaths.swarmDir], ...gitOpts })) {
+        fail("E_BAD_BASE", { repoRoot: primaryRoot }, "Primary worktree has uncommitted changes");
+      }
+    };
+    requireClean();
 
     if (mergePolicy === "manual") {
       const expect = `${specId}/${group}`;
@@ -452,13 +610,21 @@ export async function verifyMerge(args = [], ctx = {}) {
       }
     }
 
+    if (full) {
+      requireClean(); // the question may have been open for long, and an undo relies on it
+      await ensureBaseline(full, absSpecDir);
+      baseline = await updateBaseline(full, absSpecDir, (b) => {
+        b.merging = { group, at: full.now().toISOString() };
+      });
+    }
+
     // Sequential --no-ff merges into targetBranch
     markMergeUnverified(primaryRoot, targetBranch, gitOpts);
     const merged = [];
     for (const entry of branchEntries) {
       const mRes = git(
         primaryRoot,
-        ["merge", "--no-ff", "-m", `merge(swarm): ${specId}/${entry.planId} (group ${group})`, entry.ref],
+        ["merge", "--no-ff", "-m", mergeMessage(specId, entry.planId, group), entry.ref],
         gitOpts
       );
       if (mRes.error || mRes.status !== 0) {
@@ -472,6 +638,18 @@ export async function verifyMerge(args = [], ctx = {}) {
         );
       }
       merged.push(entry.branch);
+    }
+
+    if (full) {
+      const parked = skipped.filter((s) => s.status === "PARKED").map((s) => s.planId);
+      const work = { absSpecDir, specRel: specRelFromPrimary, specId, group, merged: branchEntries, parked };
+      commitGroupFiles(full, baseline, work);
+      const commits = unknownGroupCommits(full, baseline, work);
+      await updateBaseline(full, absSpecDir, (b) => {
+        b.ledger.push(...commits);
+        for (const { planId } of branchEntries) if (!b.settled.includes(planId)) b.settled.push(planId);
+        b.merging = null;
+      });
     }
 
     // Post-merge integration verification (catches semantic conflicts!)
@@ -510,7 +688,8 @@ export async function verifyMerge(args = [], ctx = {}) {
         clean: true,
         merged,
         verifyPassed: true,
-        filesByPlan: dry.filesByPlan
+        filesByPlan: dry.filesByPlan,
+        ...(full ? { skipped } : {})
       })
     };
   } catch (err) {

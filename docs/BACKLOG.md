@@ -57,6 +57,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Can stop an unattended run:** `git check-ignore` in `park` should warn instead of halting; `node_modules/` that only the parked run ignored makes the next `start` refuse.
   - **Proof of `settle`:** it does not see an executable bit or a new file in the spec folder that no plan names.
 
+- **Parallel groups with "full": small gaps** *(2026-12-26, all in the [handover of `05-parallel-groups`](specs/2026-12-25-autonomy-full/plans/05-parallel-groups/handover.md))*
+  - **`merging` should hold the target branch,** and be cleared after a failure that is no cut-off. Otherwise a merge can go on in another branch, or a later undo can revert an uncommitted edit.
+  - **Time limits of the hook tests are missed on a busy machine** since `autonomy-full-groups.test.mjs` (45 s) runs beside them. Make that file lighter; do not raise the limits.
+
 ## Design Quality
 
 - **Order of the next work** *(2026-12-23, agreed with the user)*

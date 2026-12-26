@@ -321,6 +321,9 @@ async function formatHumanSuccess(subcmd, rest, result) {
             lines.push(`worktree: ${w.planId} branch=${w.branch} path=${w.path}${extra}`);
           }
         }
+        if (Array.isArray(result.skipped)) {
+          for (const s of result.skipped) lines.push(`skipped: ${s.planId} ${s.status}`);
+        }
         if (Array.isArray(result.mergeCommands)) {
           for (const c of result.mergeCommands) lines.push(`cmd: ${c}`);
         }

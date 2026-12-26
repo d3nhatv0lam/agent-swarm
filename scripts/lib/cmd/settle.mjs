@@ -9,21 +9,24 @@ import { assertNotHalted, baselineChanges, isFull, readBaseline, specRelOf, upda
 import { checkGreen } from "../evidence.mjs";
 import { branch, changedPaths, contentFp, git, head, isClean } from "../git.mjs";
 import { resolveRealPath } from "../glob.mjs";
+import { LESSONS_FILE as LESSONS } from "../group-lessons.mjs";
 import { specDirOf } from "../perm.mjs";
 import { parkedOutcome } from "../plancheck.mjs";
 import { readRun, resolveRun } from "../run.mjs";
 import { readConfig } from "../schema.mjs";
-import { resolvePrimaryWorktree } from "../worktree.mjs";
+import { hadRun, resolvePrimaryWorktree, undoGroupMerge } from "../worktree.mjs";
 import { SwarmError, envelope, exitFor, fail, parseFlags, readJsonCapped } from "./common.mjs";
 import { assertPlanUnchanged } from "./guards.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
-const LESSONS = "docs/LESSONS.md";
 const GITLINK = "160000";
 const MAX_NAMED = 10;
 const NOTHING = { committed: null, planId: null, kind: null, active: null, merging: null };
 
-const named = (list) => list.slice(0, MAX_NAMED).join(", ") + (list.length > MAX_NAMED ? ` and ${list.length - MAX_NAMED} more` : "");
+export const named = (list) => list.slice(0, MAX_NAMED).join(", ") + (list.length > MAX_NAMED ? ` and ${list.length - MAX_NAMED} more` : "");
+
+/** Why the unfinished group merge cannot be undone. */
+export const foreignText = (baseline, foreign) => `the merge of the group ${baseline.merging.group} was cut off, and files changed that are not from it: ${named(foreign)}`;
 
 export async function run(args = [], ctx = {}) {
   const { cwd = process.cwd(), now = () => new Date(), bundleRoot = DEFAULT_BUNDLE_ROOT, env = process.env, fs: fsOverride, sleep, spawn } = ctx;
@@ -60,15 +63,20 @@ async function settle(c, message) {
   if (active) return { active };
 
   const baseline = readBaseline(c, specDir);
-  // Files of an unfinished group merge have no proof; `verify-merge` goes on with them.
-  if (baseline?.merging && resolveRealPath(resolvePrimaryWorktree(repoRoot, c.gitOpts)) === resolveRealPath(repoRoot)) return { merging: baseline.merging.group };
   const own = branch(repoRoot, c.gitOpts);
-  if (baseline?.opening.some((id) => own?.startsWith("swarm/") && own.endsWith(`/${id}`))) return {};
+  if (baseline?.opening.some((id) => own?.startsWith("swarm/") && own.endsWith(`/${id}`) && !hadRun(repoRoot, id, c.fs))) return {}; // half made
 
   if (c.env.SWARM_UNATTENDED === "1") {
     // The watcher has ended every older process, so nobody holds the lock any more.
     const lock = gitOut(c, ["rev-parse", "--git-path", "index.lock"]).trim();
     c.fs.rmSync(path.resolve(repoRoot, lock), { force: true });
+  }
+  if (baseline?.merging && resolveRealPath(resolvePrimaryWorktree(repoRoot, c.gitOpts)) === resolveRealPath(repoRoot)) {
+    // Files of an unfinished group merge have no proof; `verify-merge` does the rest.
+    assertNotHalted(c, specDir);
+    const foreign = undoGroupMerge(c, baseline);
+    if (foreign.length > 0) await halt(c, foreignText(baseline, foreign));
+    return { merging: baseline.merging.group };
   }
   if (isClean(repoRoot, { excludeDirs: [paths.swarmDir], ...c.gitOpts })) return baseline ? repairLedger(c, baseline) : {};
 
