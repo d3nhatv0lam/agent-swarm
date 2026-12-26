@@ -48,6 +48,7 @@ function formatCliHelp() {
     "  verify --token <t>                                      Run configured test suite and record verification",
     "  review start <spec|quality|security|ui> --model <m>     Start an independent read-only review",
     "    [--effort <lvl>] [--full] --token <t>                 (a repeat covers only what changed, unless --full)",
+    "  escalate --reason <text> --token <t>                    One more round after a retry cap, once per run (autonomy full)",
     "  halt <spec-dir> --reason <text>                         Stop a spec until a human approves it (autonomy full)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
@@ -120,6 +121,11 @@ async function runPlan(rest, ctx) {
   return { exitCode: exitFor(err.code), result: envelope(err) };
 }
 
+async function runEscalate(rest, ctx) {
+  const mod = await import("./lib/cmd/escalate.mjs");
+  return mod.run(rest, ctx);
+}
+
 async function runHalt(rest, ctx) {
   const mod = await import("./lib/cmd/spec-control.mjs");
   return mod.halt(rest, ctx);
@@ -164,6 +170,7 @@ const COMMANDS = {
   plan: runPlan,
   spec: runSpec,
   halt: runHalt,
+  escalate: runEscalate,
   verify: runVerify,
   update: runUpdate
 };
@@ -204,8 +211,10 @@ async function formatHumanSuccess(subcmd, rest, result) {
       const running = Array.isArray(result.running) && result.running.length > 0
         ? result.running.join(", ")
         : "none";
-      return `token: ${result.token}\nrunning: ${running}\n`;
+      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\n`;
     }
+    case "escalate":
+      return `escalated: ${result.escalated}\nunblocked: ${result.unblocked.join(", ") || "none"}\n`;
     case "takeover":
       return `token: ${result.token}\n`;
     case "halt":
@@ -230,6 +239,9 @@ async function formatHumanSuccess(subcmd, rest, result) {
       } else if (result.files && typeof result.files === "object") {
         lines.push(`files: ${Object.keys(result.files).length}`);
       }
+      if (result.hint !== undefined) lines.push(`hint: ${result.hint}`);
+      // `task fail` has warnings too; its plain output stays as it was.
+      if (rest[0] === "start" && result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     case "review": {
@@ -464,8 +476,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|verify|update`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|verify|update"
     );
     const res = envelope(err);
     if (wantsJson) {

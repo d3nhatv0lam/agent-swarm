@@ -353,11 +353,15 @@ export async function amend(args = [], ctx = {}) {
           `Cannot reset task "${tid}" in state "${task.state}"; must be blocked`
         );
       }
+      // Without a human, one reset per task and run.
+      if (!byHuman && task.history.some((h) => h.event === "reset" && !h.human)) {
+        fail("E_ATTEMPTS_EXHAUSTED", { task: tid }, `Task "${tid}" was already reset once without a human`);
+      }
       task.state = "pending";
       task.attempts = 0;
       task.quotaRetries = 0;
       if (task.reopens !== undefined) task.reopens = 0;
-      task.history = [...task.history, { at: iso, event: "reset" }];
+      task.history = [...task.history, { at: iso, event: "reset", ...(byHuman ? { human: true } : {}) }];
       resetIds.push(tid);
     }
 

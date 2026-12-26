@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import { readReviewVerdict } from "../evidence.mjs";
 import { head } from "../git.mjs";
 import { confirmHuman, createDefaultIo } from "../human.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
@@ -56,6 +58,10 @@ async function requireHuman(expect, io, action) {
     fail("E_HUMAN_REQUIRED", { action }, `${action} requires an interactive TTY and typing "${expect}"`);
   }
 }
+
+/** Kinds that were started and have no verdict. */
+const openReviews = (paths, run, fsImpl) =>
+  Object.keys(run.reviews).filter((kind) => readReviewVerdict(fsImpl, paths.currentDir, kind) === null);
 
 export async function pause(args = [], ctx = {}) {
   const {
@@ -121,8 +127,10 @@ export async function resume(args = [], ctx = {}) {
     io = createDefaultIo(),
     now = () => new Date(),
     bundleRoot,
+    fs: fsOverride,
     spawn
   } = ctx;
+  const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const gitOpts = spawn ? { spawn } : {};
 
   try {
@@ -149,7 +157,7 @@ export async function resume(args = [], ctx = {}) {
         since: now().toISOString()
       };
       writeRun(paths, { ...run, owner: nextOwner }, run.rev, { bundleRoot });
-      return { exitCode: 0, result: envelope({ token, running }) };
+      return { exitCode: 0, result: envelope({ token, running, reviews: openReviews(paths, run, fsImpl) }) };
     }
 
     if (harness && harness !== run.owner.harness) {
@@ -195,7 +203,7 @@ export async function resume(args = [], ctx = {}) {
       since: now().toISOString()
     };
     writeRun(paths, nextRun, run.rev, { bundleRoot });
-    return { exitCode: 0, result: envelope({ token, running }) };
+    return { exitCode: 0, result: envelope({ token, running, reviews: openReviews(paths, nextRun, fsImpl) }) };
   } catch (err) {
     if (err instanceof SwarmError) {
       return { exitCode: exitFor(err.code), result: envelope(err) };

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   MAX_FILE_BYTES,
   SwarmError,
+  capHint,
   envelope,
   exitFor,
   fail,
@@ -12,15 +13,19 @@ import {
   readRetryCaps
 } from "./common.mjs";
 import { assertPlanUnchanged, loadActive, snapshotPlan } from "./guards.mjs";
+import { isFull } from "../baseline.mjs";
 import { readReviewVerdict } from "../evidence.mjs";
 import { fpOfFiles, hashFiles } from "../git.mjs";
 import { toPosix } from "../glob.mjs";
 import { agyModels, dispatchFor, loadModels, matchesModel, modelList, pickEntry } from "../models.mjs";
 import { ROLE_TO_REVIEW_KIND, specDirOf } from "../perm.mjs";
 import { resolveRun, writeRun } from "../run.mjs";
+import { readConfig } from "../schema.mjs";
 import { reviewSkills } from "../skills.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+/** How often per kind a start that a dead session left costs no attempt. */
+const MAX_INTERRUPTED = 6;
 const VALID_KINDS = new Set(["spec", "quality", "ui", "security"]);
 const REVIEW_KIND_TO_ROLE = Object.fromEntries(
   Object.entries(ROLE_TO_REVIEW_KIND).map(([role, kind]) => [kind, role])
@@ -104,7 +109,7 @@ export async function start(args = [], ctx = {}) {
     }
 
     // 2c. Per-review-kind retry cap (prevents infinite INCONCLUSIVE / reopen review loops)
-    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl });
+    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl, run });
     const prevReview = run.reviews?.[kind];
     const prevAttempts =
       typeof prevReview?.attempts === "number"
@@ -112,10 +117,18 @@ export async function start(args = [], ctx = {}) {
         : prevReview
           ? 1
           : 0;
-    if (prevAttempts >= caps.maxReviewStarts) {
+    const prevInterrupted = prevReview?.interrupted ?? 0;
+    // A resume after the last start, and no verdict: the session died during that review.
+    const wasInterrupted =
+      prevReview !== undefined &&
+      prevInterrupted < MAX_INTERRUPTED &&
+      Date.parse(run.owner.since) > Date.parse(prevReview.startedAt) &&
+      readReviewVerdict(fsImpl, paths.currentDir, kind) === null &&
+      isFull(readConfig(paths, { bundleRoot, fs: fsImpl }).config);
+    if (!wasInterrupted && prevAttempts >= caps.maxReviewStarts) {
       fail(
         "E_ATTEMPTS_EXHAUSTED",
-        { kind, attempts: prevAttempts, maxReviewStarts: caps.maxReviewStarts },
+        { kind, attempts: prevAttempts, maxReviewStarts: caps.maxReviewStarts, ...capHint(paths, run, { bundleRoot, fs: fsImpl }) },
         `Review "${kind}" reached start limit (${caps.maxReviewStarts}); ask the human to run plan amend without --token, or abort`
       );
     }
@@ -174,7 +187,8 @@ export async function start(args = [], ctx = {}) {
     const fp = fpOfFiles(files);
     const scope = reviewScope(fsImpl, paths, kind, prevReview, run.planFp, files, full);
     const startedAt = now().toISOString();
-    const nextAttempts = prevAttempts + 1;
+    const nextAttempts = wasInterrupted ? prevAttempts : prevAttempts + 1;
+    const interrupted = wasInterrupted ? prevInterrupted + 1 : prevInterrupted;
     const nextRun = {
       ...run,
       reviews: {
@@ -185,7 +199,8 @@ export async function start(args = [], ctx = {}) {
           model,
           effort: nextEffort,
           startedAt,
-          attempts: nextAttempts
+          attempts: nextAttempts,
+          ...(interrupted > 0 ? { interrupted } : {})
         }
       }
     };

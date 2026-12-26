@@ -99,6 +99,24 @@
       "type": "string",
       "format": "date-time"
     },
+    "escalated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "reason"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "description": "Set by escalate: every retry cap of this run is one higher."
+    },
     "tasks": {
       "type": "array",
       "items": {
@@ -210,6 +228,10 @@
                 },
                 "reason": {
                   "type": "string"
+                },
+                "human": {
+                  "type": "boolean",
+                  "description": "On a reset that a human confirmed; such a reset does not count."
                 }
               }
             }
@@ -292,6 +314,11 @@
               "type": "integer",
               "minimum": 1,
               "description": "Counts review start calls for this kind since start or the last plan amend that a human confirmed."
+            },
+            "interrupted": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Starts that did not count as an attempt, because the session died during the review (autonomy full)."
             }
           }
         }
