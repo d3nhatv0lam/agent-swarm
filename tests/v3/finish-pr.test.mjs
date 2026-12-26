@@ -92,6 +92,7 @@ const spawn = (program, argv, options) => {
   const res = spawnSync(program, argv, options);
   const network = program === "git" && argv.find((arg) => arg === "fetch" || arg === "push");
   if (network && gitLog) fs.appendFileSync(gitLog, JSON.stringify([network, (options.env ?? process.env).GIT_TERMINAL_PROMPT ?? null]) + "\\n");
+  if (network && gitLog) fs.appendFileSync(gitLog + ".ssh", JSON.stringify([network, (options.env ?? process.env).GIT_SSH_COMMAND ?? null, (options.env ?? process.env).GIT_SSH ?? null]) + "\\n");
   if (network === "fetch" && afterFetch) start(afterFetch);
   return res;
 };
@@ -262,12 +263,12 @@ function refused(r, act, code, { reason, silent = false, exit = 2, moves = false
   return res.json;
 }
 
-/** Finishes in a terminal. `prompts` has the name and GIT_TERMINAL_PROMPT of each git command that uses the network. */
+/** Finishes in a terminal. `prompts` has the name and GIT_TERMINAL_PROMPT of each git command that uses the network, `ssh` the name, GIT_SSH_COMMAND and GIT_SSH. */
 function prompted(r, options) {
   const gitLog = path.join(r.dir, "git.jsonl");
   const res = r.drive({ isTTY: true, gitLog, ...options });
-  const prompts = fs.existsSync(gitLog) ? fs.readFileSync(gitLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
-  return { res, prompts };
+  const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return { res, prompts: read(gitLog), ssh: read(`${gitLog}.ssh`) };
 }
 
 /** Checks a run that ended with one open draft PR for HEAD, and returns the result and the PR. */
@@ -289,6 +290,7 @@ function drafted(r, res, { lowered, before = {} } = {}) {
   assert.deepEqual([last?.head, last?.status], [sha(r.root), ""], "the final test ran on the last commit");
   assert.equal(r.git("status", "--porcelain", "-uall"), "", "the tree is clean");
   assert.equal(fs.existsSync(r.autoFile("finish.lock")), false, "the lock is free again");
+  assert.equal(r.git("for-each-ref", "refs/swarm-finish"), "", "the ref of the fetched base is gone");
   r.gh.calls(); // throws when gh was misused
   return { json, pr };
 }
@@ -553,6 +555,24 @@ describe("AC-2: what finish refuses before it asks gh or pushes", () => {
     refused(r, r.finish, "E_MERGE_UNVERIFIED", { silent });
     r.git("update-ref", "-d", `refs/swarm/unverified/${encodeURIComponent(BRANCH)}`);
     drafted(r, r.finish());
+  });
+
+  test("AC-2: a group merge that is not finished → E_MERGE_UNVERIFIED", (t) => {
+    const r = setup(t);
+    r.baseline((b) => (b.merging = { group: "g", at: "2026-12-20T12:00:00.000Z" }));
+    refused(r, r.finish, "E_MERGE_UNVERIFIED", { silent });
+  });
+
+  test("AC-2: no baseline → E_BASELINE_CHANGED, and the hint names spec approve", (t) => {
+    const r = setup(t);
+    fs.rmSync(r.autoFile("baseline.json"));
+    assert.match(refused(r, r.finish, "E_BASELINE_CHANGED", { silent }).details.hint, new RegExp(`spec approve ${SPEC_REL}`));
+  });
+
+  test("AC-2: a plan folder that spec.json does not name → E_USAGE", (t) => {
+    const r = setup(t);
+    r.commit(() => fs.cpSync(r.at(planRel(A)), r.at(planRel("09-x")), { recursive: true }));
+    refused(r, () => r.finish(planRel("09-x")), "E_USAGE", { exit: 64, silent });
   });
 
   test("AC-2: a halted spec, with its reason", (t) => {
@@ -884,6 +904,22 @@ describe("AC-2, AC-3: something changes while finish works", () => {
     assert.equal(r.tests().length, 1);
   });
 
+  test("AC-4: a human makes the draft ready, or closes the PR, during the final test → pr-ready or pr-closed, nothing pushed", (t) => {
+    for (const [patch, reason] of [[{ isDraft: false }, "pr-ready"], [{ state: "CLOSED" }, "pr-closed"]]) {
+      const r = setup(t);
+      const { pr } = drafted(r, r.finish());
+      r.commit(() => r.write("src/app.js", "// newer\n"));
+      const [refs, writes] = [r.refs(), written(r)];
+      const { prs } = r.gh.state();
+      const changed = [{ ...prs[0], ...patch }];
+      r.duringTest(writeFile(path.join(r.dir, "gh/state.json"), JSON.stringify({ ...r.gh.state(), prs: changed })));
+      const res = r.finish();
+      assert.deepEqual([res.status, res.json?.code, res.json?.details?.reason], [2, "E_UNATTENDED_BLOCKED", reason], why(res));
+      assert.deepEqual([r.refs(), written(r), r.gh.state().prs], [refs, writes, changed], `${reason}: ${pr.url} is as the human left it`);
+      assert.equal(r.tests().length, 2);
+    }
+  });
+
   const edits = { "a commit": () => COMMIT, "another branch": () => SWITCH, "a changed file": (r) => writeFile(r.at("src/app.js"), "changed\n"), "a new file": (r) => writeFile(r.at("src/new.js"), "new\n") };
   for (const [name, command] of Object.entries(edits)) {
     for (const [said, answer] of [["yes", SPEC], ["no", "no"]]) {
@@ -958,6 +994,26 @@ describe("AC-4: when there must be no push", () => {
     const { prs } = r.gh.state();
     assert.equal(prs.length, 1);
     for (const id of [A, B, C]) assert.ok(prs[0].body.includes(id), prs[0].body);
+  });
+
+  test("AC-4: finish had made the PR ready, a human made it a draft, and later ready again → pr-ready", (t) => {
+    const { r } = ready(t, { madeReady: true });
+    const isDraft = (value) => r.gh.set({ prs: [{ ...r.gh.state().prs[0], isDraft: value }] });
+    isDraft(true);
+    r.failTest({ config: 1 });
+    refused(r, r.finish, "E_UNATTENDED_BLOCKED", { reason: "test-failed" }); // this call has seen the draft
+    isDraft(false);
+    refused(r, r.finish, "E_UNATTENDED_BLOCKED", { reason: "pr-ready" });
+  });
+
+  test("AC-4: HEAD is newer than the PR that finish made ready, and the way back to a draft fails → gh-failed, nothing pushed", (t) => {
+    const { r } = ready(t, { madeReady: true });
+    r.gh.set({ fail: { "pr ready --undo": "HTTP 502: Bad Gateway" } });
+    const refs = r.refs();
+    const res = r.finish();
+    assert.deepEqual([res.status, res.json?.code, res.json?.details?.reason], [2, "E_UNATTENDED_BLOCKED", "gh-failed"], why(res));
+    assert.deepEqual([r.refs(), r.record().pushed, r.record().madeReady], [refs, r.start, true]);
+    assert.deepEqual(written(r), ["pr merge --disable-auto", "pr ready --undo"]);
   });
 
   /** The PR is ready at HEAD, because an earlier call was killed before the merge, or could not undo it. */
@@ -1120,6 +1176,14 @@ describe("AC-5: what keeps finish at the draft PR, although the watcher calls it
       assert.ok(pr.body.includes("pkgs/a/package.json"), pr.body);
     });
 
+    test("AC-5: the base branch cannot be fetched → gh-failed, nothing pushed", (t) => {
+      const r = setup(t, withGuard());
+      gitRun(r.remote, ["update-ref", "-d", "refs/heads/main"]);
+      refused(r, r.watched, "E_UNATTENDED_BLOCKED", { reason: "gh-failed" });
+      assert.equal(r.git("for-each-ref", "refs/swarm-finish"), "");
+      assert.deepEqual(r.tests(), [], "it is known before the final test");
+    });
+
     test("AC-5: a change since the start still counts when the PR brings none in the end", (t) => {
       const r = setup(t, withGuard());
       const original = fs.readFileSync(r.at(CI), "utf8");
@@ -1202,6 +1266,14 @@ describe("AC-5: what keeps finish at the draft PR, although the watcher calls it
       assert.equal(res.json.released, false);
       assert.ok(res.json.lowered.includes("fast-forwarded"), `the reason is named: ${res.json.lowered}`);
       assert.ok(!res.json.lowered.some((l) => l.startsWith("release-failed")), `it was not tried either: ${res.json.lowered}`);
+    });
+
+    test("AC-8: GitHub says merged, but names no merge commit → gh-failed, no release", (t) => {
+      const r = setup(t, { config: RELEASE });
+      const url = r.gh.addPr({ headRefName: BRANCH, state: "MERGED", isDraft: false, headRefOid: sha(r.root), statusCheckRollup: GREEN });
+      r.record({ pushed: sha(r.root), pr: url });
+      refused(r, r.watched, "E_UNATTENDED_BLOCKED", { reason: "gh-failed" });
+      assert.deepEqual([released(r), r.record().release, r.record().merged], [false, null, null]);
     });
 
     for (const level of ["merge", "release"]) {
@@ -1345,6 +1417,32 @@ describe("AC-10: above the draft PR a human or the watcher must be there", () =>
     drafted(r, res, { lowered: [] });
     assert.deepEqual(prompts, [["push", process.env.GIT_TERMINAL_PROMPT ?? null]], "git decides as usual");
   });
+
+  // Plan 08, C-11: GIT_TERMINAL_PROMPT does not keep ssh from asking for a passphrase or a host key.
+  const OWN = "ssh -i /keys/mine";
+  /** name: [who calls, GIT_SSH_COMMAND, GIT_SSH and core.sshCommand of the user, the GIT_SSH_COMMAND that each git command that uses the network gets] */
+  const callers = {
+    "the watcher → ssh may not ask": [{ watcher: true }, {}, /^ssh .*-o ?BatchMode=yes/],
+    "the watcher, and the user has a GIT_SSH_COMMAND → it stays": [{ watcher: true }, { env: OWN }, OWN],
+    "the watcher, and the user has a GIT_SSH → it stays, and nothing replaces it": [{ watcher: true }, { ssh: "/keys/ssh" }, null],
+    "the watcher, and the user has a core.sshCommand → nothing replaces it": [{ watcher: true }, { config: OWN }, null],
+    "a human in a terminal → ssh may ask": [{ answers: [SPEC] }, {}, null]
+  };
+  for (const [name, [caller, own, expected]] of Object.entries(callers)) {
+    test(`Plan 08, AC-8 (TC-16): ${name}`, (t) => {
+      const r = setup(t, { config: { ...MERGE, finish: { level: "merge" } } }); // no-checks: it stops at the draft PR, after a fetch and a push
+      Object.assign(r.env, { GIT_SSH_COMMAND: own.env, GIT_SSH: own.ssh }); // undefined: not that of this machine
+      if (own.config) r.git("config", "core.sshCommand", own.config);
+      const { res, ssh } = prompted(r, caller);
+      drafted(r, res, { lowered: ["no-checks"] });
+      assert.deepEqual([...new Set(ssh.map(([command]) => command))].sort(), ["fetch", "push"]);
+      for (const [command, value, program] of ssh) {
+        assert.equal(program, own.ssh ?? null, command);
+        if (expected instanceof RegExp) assert.match(String(value), expected, command);
+        else assert.equal(value, expected, command);
+      }
+    });
+  }
 
   /** The watcher finds a draft PR into `base`; `config` may name a default branch. */
   function intoBase(t, base, defaultBranch, config = {}) {

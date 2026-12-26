@@ -57,6 +57,8 @@ function formatCliHelp() {
     "  park <plan-dir> --reason <text>                         Put a plan aside that has no run (autonomy full)",
     "  settle <spec-dir> [--message <text>]                    Commit a closed or parked plan with proof (autonomy full)",
     "  finish <spec-dir|plan-dir>                              Final test, push and draft PR; merge and release if configured (autonomy full)",
+    "  auto <spec-dir> --as claude [--max-hours <n>]           Work on a spec without you until it is finished or a limit is reached:",
+    "    [--max-sessions <n>] [--max-stalled <n>]              24 hours, 10 sessions, 3 without progress (autonomy full, TTY required)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
     "  update                                                  Update the CLI, hooks and skills to the latest npm version",
@@ -157,6 +159,13 @@ async function runFinish(rest, ctx) {
   return mod.run(rest, { ...ctx, io: undefined }); // it chooses its own, which depends on --json
 }
 
+async function runAuto(rest, ctx) {
+  // When the terminal is closed, a failed write must not end the watcher before it has stopped its session.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+  const mod = await import("./lib/cmd/auto.mjs");
+  return mod.run(rest, { ...ctx, io: undefined }); // as for finish
+}
+
 async function runSpec(rest, ctx) {
   const sub = rest[0];
   if (sub === "approve") {
@@ -200,6 +209,7 @@ const COMMANDS = {
   park: runPark,
   settle: runSettle,
   finish: runFinish,
+  auto: runAuto,
   verify: runVerify,
   update: runUpdate
 };
@@ -209,6 +219,8 @@ function warningLines(warnings) {
 }
 
 const guideLines = (guide) => (guide ? [`guide: ${guide}`] : []);
+/** `auto` has shown its report already. */
+const autoLines = (result) => `reason: ${result.reason}\nreport: ${result.report ?? "none"}\n`;
 const parkingText = (parking) => (parking ? sanitizeLine(parking.reason) : "none");
 
 async function formatHumanSuccess(subcmd, rest, result) {
@@ -269,6 +281,8 @@ async function formatHumanSuccess(subcmd, rest, result) {
         `test: exit ${test.exit}${test.timedOut ? ", timed out" : ""}\n`
       ].join("\n");
     }
+    case "auto":
+      return autoLines(result);
     case "takeover":
       return `token: ${result.token}\n`;
     case "halt":
@@ -469,6 +483,7 @@ function formatErrorEntry(err) {
 }
 
 function formatHumanFailure(subcmd, rest, result) {
+  if (subcmd === "auto" && !result.code) return autoLines(result); // a limit or a signal, no refusal
   const lines = [formatRefusal(result)];
   if (subcmd === "update" && result.details?.path) lines.push(`the run is in ${result.details.path}`);
   if (result.code === "E_USAGE" && result.details?.specDir) lines.push(result.message);
@@ -480,10 +495,10 @@ function formatHumanFailure(subcmd, rest, result) {
   }
   if (result.code === "E_SPEC_HALTED") lines.push(`reason: ${sanitizeLine(result.details?.reason)}`);
   if (result.code === "E_PLAN_PARKED") lines.push(`branch: ${result.details?.branch ?? "none"}`);
-  if (subcmd === "finish" && result.code === "E_UNATTENDED_BLOCKED") lines.push(`reason: ${result.details.reason}`);
-  if (subcmd === "finish" && result.code === "E_TASKS_OPEN") lines.push(`open: ${result.details.open.join(", ")}`);
+  if (["finish", "auto"].includes(subcmd) && result.code === "E_UNATTENDED_BLOCKED") lines.push(`reason: ${result.details.reason}`);
+  if (["finish", "auto"].includes(subcmd) && result.code === "E_TASKS_OPEN") lines.push(`open: ${result.details.open.join(", ")}`);
   const showErrors =
-    subcmd === "start" ||
+    ["start", "auto"].includes(subcmd) ||
     (subcmd === "plan" && rest[0] === "check") ||
     (subcmd === "spec" && (rest[0] === "check" || rest[0] === "approve"));
   if (showErrors && result?.details && typeof result.details === "object") {
@@ -545,8 +560,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update"
     );
     const res = envelope(err);
     if (wantsJson) {

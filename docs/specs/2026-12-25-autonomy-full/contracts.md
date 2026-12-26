@@ -173,18 +173,19 @@ Source of the decisions: [`design.md`](design.md). A later plan may rely on ever
 
 ### C-11 — Watcher (plan 08)
 - `d3n-swarm auto <specDir> --as claude [--max-hours <n>] [--max-sessions <n>] [--max-stalled <n>]`, defaults 24, 10 and 3, each a whole number from 1; at most 168, 100 and 20.
-- Exit codes: `0` when `finish` ran, `3` when a limit or the quota ended the run, `2` for a halt or a refusal, `64` for wrong usage (also another `--as` and Windows), `73` when another watcher holds the lock, `130` after SIGINT, SIGTERM or SIGHUP.
-- Reasons of `E_UNATTENDED_BLOCKED`: `not-full`, `run-paused`, `foreign-owner`, `group-manual`, `tests-fail`, `gh-missing`, `gh-auth`, `process-scan`, `permission-mode`, `process-left`, `config-changed`. Without a terminal: `E_HUMAN_REQUIRED`. When there is a halt, the summary shows it and the typed confirmation removes it, but only if `baselineChanges()` holds no `file` or `outcome` line; otherwise `auto` refuses with `E_BASELINE_CHANGED` and names `spec approve`.
+- Exit codes: `0` when `finish` ran, `3` when a limit or the quota ended the run, `2` for a halt or a refusal, `64` for wrong usage (also another `--as` and Windows), `73` when another watcher holds the lock, `130` after SIGINT, SIGTERM or SIGHUP, `1` for an unexpected error, after the report. `73` also when a watcher works on another spec in the same checkout.
+- Reasons of `E_UNATTENDED_BLOCKED`: `not-full`, `run-paused`, `foreign-owner`, `group-manual`, `tests-fail`, `gh-missing`, `gh-auth`, `process-scan`, `permission-mode`, `process-left`, `config-changed`, `claude-missing`, `gh-failed`. Without a terminal: `E_HUMAN_REQUIRED`. `E_RUN_EXISTS` for a run of another spec in this checkout; `E_BAD_BASE` for a linked worktree, a protected or default branch, and a branch that changed since the confirmation. When there is a halt, the summary shows it and the typed confirmation removes it, but only if `baselineChanges()` holds no `file` or `outcome` line; otherwise `auto` refuses with `E_BASELINE_CHANGED` and names `spec approve`.
 - Session: `claude -p "/agent-swarm <specDir>" --permission-mode auto --permission-prompts none --output-format stream-json --verbose`, in its own process group.
 - Its environment: `SWARM_UNATTENDED=1`, `SWARM_SESSION_ID=<uuid>`, `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`; `AGENT_SWARM_ALLOW_PUBLISH`, `SWARM_ROLE` and `SWARM_TASK` are removed. A final test started by `finish` gets `SWARM_SESSION_ID` too; a release command does not, so that nothing ends it.
-- Files in the baseline folder: `watch.lock`, `session.json` (`{ "id", "startedAt" }`, written before the session starts), `session-<n>.ndjson`, `session-<n>.err`, `report.md`.
-- After it took the lock, and after each session, the watcher ends every process that carries the id in `session.json`. A process whose environment cannot be read is skipped.
+- Files in the baseline folder: `watch.lock`, `session.json` (`{ "id", "startedAt" }`, written before the session starts), `session-<n>.ndjson`, `session-<n>.err`, `start-test.log`, `report.md`; logs and report have mode 0600. One watcher per checkout: `.swarm/auto/checkout.lock`.
+- After it took the lock, and after each session, the watcher ends every process that carries the id in `session.json`; at the start, before the question, that of every spec folder in this checkout. A process whose environment cannot be read is skipped.
 - Exports: `watch-rules.mjs`: `readEvent(line, state): state`, `nextStep({ now, deadline, limits, counts, session, repo }): { do: "session" | "wait" | "finish" | "end", until?: number, exit?: number, reason: string }`. `session.mjs`: `runSession(ctx, { id, specDir, logFile }): Promise<state>`, `endSession(ctx, id): Promise<boolean>`.
   - `state`: `{ permissionMode, quota: null | { resetsAt: number | null }, overage: boolean, worked: boolean, denied: string[], lastEventAt }`, times in ms.
   - `counts`: `{ sessions, stalled, quotaRetries }`. `limits`: `{ maxSessions, maxStalled }`.
-  - `repo`: `{ halted: string | null, configChanged: boolean, allSettled: boolean, progress: boolean }`.
+  - `repo`: `{ halted: string | null, configChanged: boolean, allSettled: boolean }`.
   - `allSettled` is true only when, in the committed files of the primary checkout, every plan is closed, parked or blocked by a parked one, no checkout of the spec has a run, `merging` is `null`, `opening` is empty and no group merge is unverified. Otherwise another session starts.
   - `ctx` for tests: `{ now, sleep, spawn, io, finish, settle }`.
+- A signal or the deadline between the merge and the release record starts no release: level `merge`, `deadline` in `lowered`; a later call releases.
 - `report.md` has the sections `Result`, `Plans`, `Sessions`, `Waits`, `Denied actions` and `Next command`.
 
 ## Refinements of the design

@@ -90,6 +90,18 @@ process.exitCode = exitCode;
 `
 );
 
+/** The real `d3n-swarm auto` with the real clock, in a process of its own that can get a signal. Every plan is closed, so it calls `finish` at once. */
+const WATCHER = path.join(STORE, "watch.mjs");
+fs.writeFileSync(
+  WATCHER,
+  `import { run } from ${JSON.stringify(pathToFileURL(path.join(REPO_ROOT, "scripts/lib/cmd/auto.mjs")).href)};
+const io = { isTTY: true, readLine: async () => ${JSON.stringify(SPEC)}, write: () => {} };
+const { exitCode, result } = await run([${JSON.stringify(SPEC_REL)}, "--as", "claude", "--json"], { cwd: process.cwd(), env: process.env, io });
+process.stdout.write(JSON.stringify({ result, text: JSON.stringify(result) }));
+process.exitCode = exitCode;
+`
+);
+
 let made = null;
 /** `repo`, on the feature branch with one closed plan, and `remote.git`, which has only main. */
 function template() {
@@ -308,6 +320,14 @@ describe("AC-6: only green checks of the pushed commit merge the PR", () => {
     assert.deepEqual(gitRun(r.remote, ["rev-list", "--parents", "-1", "main"]).stdout.trim().split(" ").length, 2, "squash: one parent");
   });
 
+  test("AC-6: level merge, although release commands are configured → merged, and none of them runs", async (t) => {
+    const r = withPr(setup(t, { ...RELEASE, level: "merge" }));
+    const res = await finish(r);
+    merged(r, res);
+    assert.deepEqual([r.names(), r.record().release], [[], null]);
+    assert.doesNotMatch(res.said, /release/i, "nobody asked for a release, so none is missing");
+  });
+
   for (const mergeMethod of ["squash", "merge", "rebase"]) {
     test(`AC-6: mergeMethod ${mergeMethod}`, async (t) => {
       const r = withPr(setup(t, { ...MERGE, mergeMethod }));
@@ -398,8 +418,16 @@ describe("AC-6: only green checks of the pushed commit merge the PR", () => {
     const res = await finish(r, { events: [[1, () => { theirs = r.foreign(BRANCH, "theirs.txt"); r.checks(...GREEN); }], [59.5]] });
     drafted(r, res);
     assert.ok(res.json.lowered.length > 0);
+    assert.deepEqual([res.json.lowered, res.minutes], [["merge-failed"], 1], "at once, not after 60 minutes");
     assert.equal(r.record().pushed, mine);
     assert.equal(r.refs()[TIP], theirs, "their commit is still there");
+  });
+
+  test("AC-6: a human closes the PR while it waits → merge-failed at once, not merged", async (t) => {
+    const r = withPr(setup(t, RELEASE), [pending("Test")]);
+    const res = await finish(r, { events: [[1, () => r.openPr({ state: "CLOSED" })], [59.5]] });
+    assert.deepEqual([res.exitCode, res.json.level, res.json.merged, res.json.lowered, res.minutes], [0, "draft-pr", null, ["merge-failed"], 1], res.text);
+    assert.deepEqual([r.gh.state().prs[0].state, r.refs()[MAIN], r.calls("pr merge").length, r.names()], ["CLOSED", r.start, 0, []]);
   });
 });
 
@@ -506,6 +534,13 @@ describe("AC-7: GitHub does not report the PR as merged", () => {
     r.gh.set({ merge: "refused" });
     drafted(r, await finish(r), ["merge-failed"]);
     assert.ok(r.calls("pr ready --undo").length >= 1);
+  });
+
+  test("AC-7: gh pr ready fails → a draft with merge-failed, and no merge is tried", async (t) => {
+    const r = withPr(setup(t, RELEASE));
+    r.gh.set({ fail: { "pr ready": "HTTP 502: Bad Gateway" } });
+    drafted(r, await finish(r), ["merge-failed"]);
+    assert.equal(r.calls("pr merge").length, 0);
   });
 
   test("AC-7 (TC-10): exit code 0, but the PR stays open → auto-merge off, a draft, merge-queued, no release", async (t) => {
@@ -931,6 +966,15 @@ test("AC-8 (C-11): the release and its bootstrap do not get SWARM_SESSION_ID, th
   assert.deepEqual(r.ran().map((x) => [x.name, x.session, x.kept]), ["boot", ...STEPS].map((name) => [name, null, "yes"]));
 });
 
+test("AC-8: only the owner may read the logs of finish", { skip: process.platform === "win32" && "Windows has no file modes" }, async (t) => {
+  const r = withPr(setup(t, RELEASE, { worktree: { bootstrap: step("boot") } }));
+  const umask = process.umask(0);
+  t.after(() => process.umask(umask));
+  const pr = merged(r, await finish(r), { level: "release" });
+  const names = ["finish-test.log", "finish-bootstrap.log", `finish-release-${pr.mergeCommit.oid}.log`];
+  assert.deepEqual(names.map((name) => [name, (fs.statSync(r.auto(name)).mode & 0o777).toString(8)]), names.map((name) => [name, "600"]));
+});
+
 // --- AC-9 ---
 
 describe("AC-9: a release that was started never runs again", () => {
@@ -1085,6 +1129,55 @@ describe("AC-6, AC-8 (TC-15): ctx.deadline", () => {
     const res = await finish(r, { deadline: T0 + MIN, now: () => new Date(r.names().length === 0 ? T0 : T0 + 2 * MIN) });
     merged(r, res, { level: "release" });
     assert.deepEqual(r.names(), STEPS);
+  });
+
+  /** Merged, but nothing of the release has begun; the next call, with more time, releases once. */
+  async function mergedOnly(r, res, ran) {
+    merged(r, res, { lowered: ["deadline"] });
+    assert.deepEqual([r.names(), r.record().release, r.worktrees()], [ran, null, 1], "no release command, no record, no worktree");
+    const next = await finish(r);
+    merged(r, next, { level: "release" });
+    assert.deepEqual(r.names(), [...ran, ...ran, ...STEPS]);
+    assert.equal(r.calls("pr merge").length, 1);
+  }
+  test("Plan 08, AC-8 (TC-15): it ends right after the merge → no release command, deadline; the next call releases once", async (t) => {
+    const r = withPr(setup(t, RELEASE));
+    let clock = T0;
+    const late = () => void (clock = T0 + 2 * MIN);
+    await mergedOnly(r, await finish(r, { deadline: T0 + MIN, now: () => new Date(clock), changed: afterGh("pr merge", late) }), []);
+  });
+  test("Plan 08, AC-8 (TC-15): it ends during worktree.bootstrap → no release command, deadline; the next call releases once", async (t) => {
+    const r = withPr(setup(t, RELEASE, { worktree: { bootstrap: step("boot") } }));
+    await mergedOnly(r, await finish(r, { deadline: T0 + MIN, now: () => new Date(r.names().length === 0 ? T0 : T0 + 2 * MIN) }), ["boot"]);
+  });
+
+  // Node runs a signal handler only between two turns of the event loop, and `gh` and `git` block it. Only a real signal shows that.
+  const POSIX = { timeout: 60_000, skip: process.platform === "win32" && "auto refuses on Windows, and Windows has no SIGTERM" };
+  /** The watcher gets SIGTERM while it waits for `gh <gh>` or, once the PR is merged, for `git <git>`. Returns what its `finish` answered. */
+  function signalled(r, { gh = null, git = null }) {
+    const tools = path.join(r.dir, "tools"); // first on PATH, so the real `claude` is never found
+    fs.mkdirSync(tools);
+    fs.writeFileSync(path.join(tools, "claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    if (git) {
+      const real = process.env.PATH.split(path.delimiter).map((dir) => path.join(dir, "git")).find((file) => fs.existsSync(file));
+      fs.writeFileSync(path.join(tools, "git"), `#!/bin/sh\ncase " $* " in *" ${git} "*) grep -q MERGED "$FAKE_GH/state.json" && kill -TERM $PPID ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    }
+    r.gh.set({ signalAfter: gh });
+    const { status, stdout, stderr } = spawnSync(process.execPath, [WATCHER], { cwd: r.root, env: { ...r.env, PATH: `${tools}${path.delimiter}${r.env.PATH}` }, encoding: "utf8", timeout: 50_000 });
+    const res = outcome(status, stdout, stderr);
+    assert.deepEqual([res.exitCode, res.json?.reason, res.json?.sessions], [130, "SIGTERM", 0], res.text);
+    return { exitCode: 0, json: res.json.finish, text: res.text };
+  }
+  for (const [name, when] of [["gh pr merge", { gh: "pr merge" }], ["git fetch after the merge", { git: "fetch" }], ["git worktree add", { git: "worktree add" }]]) {
+    test(`Plan 08, AC-8 (TC-15): a real SIGTERM during ${name} → merged, no release command, deadline; the next call releases once`, POSIX, async (t) => {
+      const r = withPr(setup(t, RELEASE));
+      await mergedOnly(r, signalled(r, when), []);
+    });
+  }
+  test("Plan 08, AC-8 (TC-15): a real SIGTERM during gh pr ready → no merge, and the PR is a draft again", POSIX, async (t) => {
+    const r = withPr(setup(t, RELEASE));
+    drafted(r, signalled(r, { gh: "pr ready" }), ["deadline"]);
+    assert.deepEqual([r.calls("pr ready").length, r.calls("pr merge").length], [1, 0]);
   });
 });
 

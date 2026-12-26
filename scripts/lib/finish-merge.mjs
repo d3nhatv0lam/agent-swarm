@@ -5,7 +5,7 @@
 import os from "node:os";
 import path from "node:path";
 import { git } from "./git.mjs";
-import { attempt, backToDraft, commitChecks, gitEnv, mergePr, readyPr, say, viewPr } from "./github.mjs";
+import { attempt, backToDraft, commitChecks, gitEnv, mergePr, newLog, readyPr, say, seeSignals, viewPr } from "./github.mjs";
 import { runArgv } from "./proc.mjs";
 import { gitOrFail } from "./worktree.mjs";
 
@@ -35,7 +35,12 @@ export async function mergeAndRelease(c, state) {
   return result("merge", [...state.lowered, ...lowered]);
 }
 
-const late = (c) => c.deadline !== undefined && c.now().getTime() >= c.deadline;
+/** Whether the watcher is out of time, or got a signal, also during the last call of `gh` or `git`. */
+async function late(c) {
+  if (c.deadline === undefined) return false;
+  await seeSignals();
+  return c.now().getTime() >= c.deadline;
+}
 
 // --- the checks ---
 
@@ -50,7 +55,7 @@ async function waitForChecks(c, { checks, since, ask, none = null }) {
   let error;
   const isGreen = (name) => seen.some((s) => s.name === name) && seen.every((s) => s.name !== name || s.state === "success");
   for (; ; await c.sleep(ROUND)) {
-    if (late(c)) return { lowered: ["deadline"], error };
+    if (await late(c)) return { lowered: ["deadline"], error };
     const answer = attempt(ask);
     const { value } = answer;
     error = answer.error; // no result: ask again in the next round
@@ -119,6 +124,7 @@ async function merge(c, { url, base, commit, checks, mergeMethod }) {
   if (notReady) return end({ lowered: ["merge-failed"], text: notReady.message });
   const after = await wait(); // a human may have changed the PR, and "ready" can start its checks again
   if (after) return end(after);
+  if (await late(c)) return end({ lowered: ["deadline"], text: why({ lowered: ["deadline"] }) });
 
   const { error } = attempt(() => mergePr(c, url, { method: mergeMethod, commit }));
   // Only GitHub knows whether it is merged, whatever the exit code was.
@@ -156,6 +162,8 @@ async function releaseNow(c, { url, commit, checks, release }, { merged, green }
     return lowered;
   };
   const { repoRoot } = c.paths;
+  const tooLate = () => notReleased(["deadline"], `${WHY.deadline} before the release began. No release command was started. To release later, run d3n-swarm finish ${c.specRel} in a terminal, or start d3n-swarm auto again.`);
+  if (await late(c)) return tooLate();
   const again = "No release command was started, so you can run the command again.";
   const dir = c.fs.mkdtempSync(path.join(os.tmpdir(), "d3n-release-"));
   const tree = path.join(dir, "worktree");
@@ -174,10 +182,12 @@ async function releaseNow(c, { url, commit, checks, release }, { merged, green }
         if (res.lowered.length > 0) return notReleased(res.lowered, `${why(res)}. ${again} It releases when the checks are green on ${same ? commit : merged}.`);
       }
       gitOrFail(repoRoot, ["worktree", "add", "--detach", tree, merged], c.gitOpts);
+      if (await late(c)) return tooLate();
       await bootstrap(c, tree);
     } catch (err) {
       return notReleased(["release-failed: 0"], `${err.message}. ${again}`);
     }
+    if (await late(c)) return tooLate(); // the last moment: after the record, a release is finished
     return await runCommands(c, release, { merged, cwd: tree });
   } finally {
     removeTree(c, dir, tree);
@@ -213,6 +223,7 @@ async function runCommands(c, commands, { merged, cwd }) {
 async function runCommand(c, argv, options) {
   const { SWARM_SESSION_ID, ...env } = c.env; // the watcher ends what carries it, and nothing may cut off a release
   try {
+    if (!options.append) newLog(c, options.logFile);
     const { exit, timedOut } = await runArgv(argv, { ...options, env });
     if (timedOut) return `ran longer than ${Math.round(options.timeoutMs / 1000)} seconds and was stopped`;
     return exit === 0 ? null : `ended with exit code ${exit}`;

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { assertBaseline, assertNotHalted, baselineChanges, isFull, readBaseline, specRelOf } from "../baseline.mjs";
 import { decideLevel, prText, questionText } from "../finish-plan.mjs";
 import { branch, git, head, isClean } from "../git.mjs";
-import { backToDraft, blocked, createDraftPr, defaultBranchOf, editPr, gitEnv, listOpenPrs, outputOf, say, viewPr } from "../github.mjs";
+import { backToDraft, blocked, createDraftPr, defaultBranchOf, editPr, gitEnv, listOpenPrs, newLog, outputOf, say, viewPr } from "../github.mjs";
 import { matchesAny, resolveRealPath } from "../glob.mjs";
 import { confirmHuman, createDefaultIo } from "../human.mjs";
 import { withRunLockAsync } from "../lock.mjs";
@@ -192,24 +192,26 @@ function assertUnmoved(c, at) {
   fail("E_BAD_BASE", { reason: "HEAD moved", hint: text }, text);
 }
 
-/** Title and plans of the spec with the outcome of each plan. The baseline was compared before, so the files are the approved ones. */
-function readPlans(c, baseline) {
+/** Title and plans of the spec with the outcome of each plan. `baseline` is null for a spec that nobody has approved yet. */
+export function readPlans(c, baseline) {
   const { specDir } = c;
   const spec = readJsonCapped(c.fs, path.join(specDir, "spec.json"));
-  const entries = spec?.plans ?? Object.keys(baseline.files).flatMap((f) => /^plans\/([^/]+)\/plan\.json$/.exec(f)?.[1] ?? []).map((id) => ({ id }));
+  const known = baseline?.parked ?? {};
+  const folders = () => (baseline ? Object.keys(baseline.files).flatMap((f) => /^plans\/([^/]+)\/plan\.json$/.exec(f)?.[1] ?? []) : c.fs.readdirSync(path.join(specDir, "plans"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
+  const entries = Array.isArray(spec?.plans) ? spec.plans : folders().map((id) => ({ id }));
   const closed = entries.map((p) => p.id).filter((id) => isClosed(specDir, id, c.fs));
-  const parked = entries.map((p) => p.id).filter((id) => !closed.includes(id) && (Object.hasOwn(baseline.parked, id) || parkedOutcome(specDir, id, c.fs)));
+  const parked = entries.map((p) => p.id).filter((id) => !closed.includes(id) && (Object.hasOwn(known, id) || parkedOutcome(specDir, id, c.fs)));
   const blockedIds = blockedByParked(entries, parked);
-  const plans = entries.map(({ id }) => {
+  const plans = entries.map(({ id, group }) => {
     const plan = readJsonCapped(c.fs, path.join(specDir, "plans", id, "plan.json"));
-    const row = { id, title: plan?.title ?? id, verify: plan?.verify?.test };
+    const row = { id, group, title: plan?.title ?? id, verify: plan?.verify?.test };
     if (closed.includes(id)) return { ...row, outcome: "closed" };
     if (!parked.includes(id)) return { ...row, outcome: blockedIds.includes(id) ? "blocked" : "open" };
-    const { reason = "see its handover", branch: work = null } = Object.hasOwn(baseline.parked, id) ? baseline.parked[id] : {};
+    const { reason = "see its handover", branch: work = null } = Object.hasOwn(known, id) ? known[id] : {};
     const handover = parkedOutcome(specDir, id, c.fs) ? c.fs.readFileSync(path.join(specDir, "plans", id, "handover.md"), "utf8") : "";
     return { ...row, outcome: "parked", reason, branch: work, escalated: /^Escalated: (.+)$/m.exec(handover)?.[1] };
   });
-  return { title: spec?.title ?? plans[0].title, plans };
+  return { title: spec?.title ?? plans[0]?.title, plans };
 }
 
 /**
@@ -294,13 +296,20 @@ function findPr(c, at) {
   return open.length > 0 ? { url: open[0].url, base: open[0].baseRefName, isDraft: true } : null;
 }
 
-async function finalTest(c, plans) {
+/** The test commands of the config, else each different one of the closed plans, else `npm test`. */
+export function testCommands(c, plans) {
   const own = plans.filter((p) => p.outcome === "closed" && p.verify).map((p) => JSON.stringify(p.verify));
   const { test, timeoutSec = loadSchemas(c.bundleRoot)["config.schema.json"].properties.verify.properties.timeoutSec.default } = c.config.verify ?? {};
   const commands = test ? [test] : own.length > 0 ? [...new Set(own)].map((text) => JSON.parse(text)) : [["npm", "test"]];
+  return { commands, timeoutSec, timeoutMs: Math.min(timeoutSec * 1000, 2 ** 31 - 1) };
+}
+
+async function finalTest(c, plans) {
+  const { commands, timeoutSec, timeoutMs } = testCommands(c, plans);
   const logFile = path.join(c.autoDir, "finish-test.log");
+  newLog(c, logFile);
   for (const [i, argv] of commands.entries()) {
-    const { exit, timedOut } = await runArgv(argv, { cwd: c.paths.repoRoot, env: c.env, timeoutMs: Math.min(timeoutSec * 1000, 2 ** 31 - 1), logFile, append: i > 0 });
+    const { exit, timedOut } = await runArgv(argv, { cwd: c.paths.repoRoot, env: c.env, timeoutMs, logFile, append: i > 0 });
     if (exit !== 0 || timedOut) {
       blocked("test-failed", `The final test ${JSON.stringify(argv)} ${timedOut ? `ran longer than ${timeoutSec} seconds` : `failed with exit code ${exit}`}, so nothing was pushed; its output is in ${logFile}`, { command: argv, exit, timedOut, log: logFile });
     }

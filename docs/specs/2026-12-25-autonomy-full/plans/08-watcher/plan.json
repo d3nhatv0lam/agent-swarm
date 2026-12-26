@@ -72,7 +72,9 @@
       "globs": [
         "tests/v3/auto.test.mjs",
         "tests/v3/fixtures/fake-claude.mjs",
-        "tests/v3/finish-pr.test.mjs"
+        "tests/v3/finish-pr.test.mjs",
+        "tests/v3/finish-merge.test.mjs",
+        "tests/v3/fixtures/fake-gh.mjs"
       ],
       "weight": "heavy",
       "weightReason": "Processes, signals and restarts.",
@@ -111,7 +113,9 @@
         "scripts/lib/cmd/auto.mjs",
         "scripts/lib/session.mjs",
         "scripts/swarm.mjs",
-        "scripts/lib/github.mjs"
+        "scripts/lib/github.mjs",
+        "scripts/lib/cmd/finish.mjs",
+        "scripts/lib/finish-merge.mjs"
       ],
       "weight": "heavy",
       "weightReason": "Runs alone for a day.",

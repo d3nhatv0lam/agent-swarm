@@ -276,6 +276,7 @@ flowchart LR
 | `d3n-swarm park <plan-dir> --reason "<text>"` | `full` only. Put aside a plan that has no run |
 | `d3n-swarm settle <spec-dir> [--message "<text>"]` | `full` only. Commit a closed or parked plan when the files are provably the right ones; otherwise halt |
 | `d3n-swarm finish <spec-dir\|plan-dir> [--json]` | `full` only. Final test, push and draft PR; merge and release if the config says so and you confirm. See [`finish`](#finish-the-end-of-a-full-run) |
+| `d3n-swarm auto <spec-dir> --as claude [--max-hours <n>] [--max-sessions <n>] [--max-stalled <n>] [--json]` | `full` only, in a terminal. Starts one Claude Code session after the other until the spec is done or a limit is reached, then runs `finish`. See [`auto`](#d3n-swarm-auto-work-on-a-spec-without-you) |
 | `d3n-swarm spec approve <spec-dir> [--retry <plan-id>]` | Terminal only. Accept what differs from the baseline and clear a halt; `--retry` also un-parks a plan |
 | `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans. Warns (`group-unused`) about a name in `groups` that no plan uses, because every group then needs a human to merge it |
 | `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees. A parked plan shows as `PARKED`, and the plans that need it as `BLOCKED` |
@@ -454,7 +455,7 @@ The agent follows [`spec/AUTONOMY_FULL.md`](spec/AUTONOMY_FULL.md). Where `"auto
 
 At the end the agent runs [`d3n-swarm finish`](#finish-the-end-of-a-full-run). It runs a final test, pushes the feature branch and opens or updates a draft PR. For an agent the run ends there. The title starts with `[incomplete]` when not every plan is closed. When no plan is closed, nothing is pushed.
 
-These are instructions to the agent, and nothing restarts a session that dies or runs out of quota (a watcher for that is planned). The harness or the hook can still ask you a question; then the run waits.
+These are instructions to the agent. In a session that you start yourself, nothing restarts a session that dies or runs out of quota, and the harness or the hook can still ask you a question; then the run waits. [`d3n-swarm auto`](#d3n-swarm-auto-work-on-a-spec-without-you) starts new sessions for you, and its sessions never ask.
 
 **Hard limits.** No agent or reviewer may:
 
@@ -463,7 +464,7 @@ These are instructions to the agent, and nothing restarts a session that dies or
 - change `verify`, `models` or `packages` of an approved plan;
 - merge into a protected branch, merge a PR, create a release, publish or deploy.
 
-Only [`finish`](#finish-the-end-of-a-full-run) merges and releases, and only after you confirm in a terminal.
+Only [`finish`](#finish-the-end-of-a-full-run) merges and releases, and only after you confirm in a terminal, either for `finish` or at the start of [`auto`](#d3n-swarm-auto-work-on-a-spec-without-you).
 
 The CLI and the hook check these, but they are not a sandbox, and there are [known gaps](docs/BACKLOG.md). `AGENT_SWARM_ALLOW_PUBLISH=1` in your shell still lets publish commands pass between runs.
 
@@ -493,7 +494,7 @@ d3n-swarm spec approve <spec-dir> --retry <plan-id>    # also make a parked plan
 | `E_BASELINE_CHANGED` | R-043 | The spec, a plan, a contract or a plan outcome differs from the baseline. The spec is halted |
 | `E_SPEC_HALTED` | R-044 | The spec waits for a human |
 | `E_PLAN_PARKED` | R-045 | The plan is parked; take another one, or use `spec approve --retry` |
-| `E_UNATTENDED_BLOCKED` | R-046 | `finish` cannot go on; the `reason` says why, for example `test-failed` or `gh-auth`. The planned watcher will use it too |
+| `E_UNATTENDED_BLOCKED` | R-046 | `finish` or `auto` cannot go on; the `reason` says why, for example `test-failed`, `gh-auth` or `claude-missing` |
 
 ##### `finish`: the end of a `full` run
 
@@ -506,7 +507,7 @@ Run it on the feature branch, with a clean tree and no run. Every plan you name 
 
 It runs the final test: `verify.test` from the config, else the `verify.test` of the closed plans, else `npm test`. Then it pushes the branch and opens or updates the draft PR.
 
-A new PR goes into `defaultBranch` of the config, or else into the default branch that GitHub reports. `finish` refuses to run on that branch. The planned watcher will merge only into it.
+A new PR goes into `defaultBranch` of the config, or else into the default branch that GitHub reports. `finish` refuses to run on the default branch that GitHub reports. When [`auto`](#d3n-swarm-auto-work-on-a-spec-without-you) calls `finish`, it merges only into `defaultBranch`, or else GitHub's default branch.
 
 It can also merge the PR and release. You turn that on in `.swarm/config.json`:
 
@@ -541,7 +542,7 @@ It merges only when all of this holds:
 - Every commit since the start was recorded by `settle`, `verify-merge` or `spec approve`.
 - No workflow or action under `.github/`, no `scripts` of a `package.json` and no file in `guardedFiles` changed. This counts what the PR merges (since its merge base with the base branch) and everything since the start of the spec.
 - With `level: "release"`, no release command starts with `git`.
-- You type the spec folder name in a terminal. An agent has no terminal, so it stops at the draft PR.
+- You type the spec folder name in a terminal, for `finish` or at the start of [`auto`](#d3n-swarm-auto-work-on-a-spec-without-you). An agent has no terminal, so it stops at the draft PR.
 - Every check in `checks` is green for exactly the pushed commit. It waits up to 60 minutes.
 
 Otherwise it stops at the draft PR and names the reasons in `lowered`.
@@ -555,6 +556,48 @@ Otherwise it stops at the draft PR and names the reasons in `lowered`.
 - A release always needs green checks, also when you merged the PR yourself. They count on the tested commit. If the base branch moved, the merged files were not tested, so they must be green on the merge commit. Without CI on the main branch it then stops after the merge.
 
 It is safe to run `finish` again. If you merged the PR yourself, it goes on to the release, when you confirm and the checks are green. It refuses a PR that someone else closed or marked ready. A PR that `finish` marked ready goes back to a draft when a later call may not merge it.
+
+##### `d3n-swarm auto`: work on a spec without you
+
+The watcher is a small process without a model. It starts a Claude Code session (`claude -p "/agent-swarm <spec-dir>"`, permission mode `auto`), commits a closed or parked plan that the session left behind, and starts the next one. When every plan is closed, parked or blocked by a parked one, it runs `finish`. It reads the state from the repo, not from what a session says.
+
+It is new. It had two live runs, on Linux, with Haiku as the orchestrator: each with a spec of two small plans in a private GitHub repository. In the first, the session was killed while it called `finish`, and the watcher finished the work. In the second, it was killed during a review of the first plan; a new session resumed the run at that review and both plans were closed. Both ended with a draft PR, green CI, a merge and one harmless release command. Not seen live: a session that dies while a worker writes code, a real quota refusal, macOS and large specs.
+
+```bash
+tmux
+d3n-swarm auto <spec-dir> --as claude    # then type the spec folder name
+```
+
+It needs Claude Code (no other harness), Linux (macOS was not tried; Windows is refused), `autonomy: "full"`, the primary checkout on a feature branch, `claude` on `PATH` and logged in, and a logged-in `gh`. Before the first session it ends the sessions that earlier watchers left behind, of every spec in this checkout (not without a terminal), checks the repo and shows the spec, the branches, the `finish` level, the release commands and the limits. It starts only after you type the folder name of the spec. For a spec without a baseline it then runs the tests once: `verify.test` from the config, else those of the closed plans, else `npm test`. If the branch changes after your confirmation, it ends with exit code 2 (`E_BAD_BASE`). A halt that the summary shows is removed by your confirmation, but only when no file or plan outcome differs from the baseline; otherwise use `spec approve`.
+
+| Flag | Default | Largest | Ends the work when |
+| :--- | :--- | :--- | :--- |
+| `--max-hours` | 24 | 168 | that much time has passed by the clock; a running session is stopped |
+| `--max-sessions` | 10 | 100 | that many sessions have run |
+| `--max-stalled` | 3 | 20 | that many sessions in a row closed or parked no plan, finished no task and wrote no verdict |
+
+**Quota.** When the quota is used up, it waits until two minutes after the reset time and goes on. Without a usable reset time it retries after 15, 30, then every 60 minutes. If the quota returns only after the time limit, it ends. A session that was refused before any work is not counted. When paid extra usage begins, it stops the session and waits in the same way.
+
+**Stop and go on.** Ctrl-C, `SIGTERM` or closing the terminal ends the running session and the final test and writes the report; a release that has begun is finished first. Run the same command to go on. A signal, also one during a `gh` or `git` call, stops the merge or release that would come next. Before the merge the PR becomes a draft again. A signal or the time limit between the merge and the release starts no release: `finish` reaches `merge` with `deadline` in `lowered`, and a later `finish` in a terminal or a new `auto` releases.
+
+| Exit code | Meaning |
+| :--- | :--- |
+| `0` | `finish` ran. It can still have stopped below its level (`lowered`) |
+| `2` | A halt, a refusal, or a `finish` that refused |
+| `3` | A limit or the quota ended the work |
+| `64` | Wrong usage, also another `--as` value and Windows |
+| `73` | Another `d3n-swarm` process works in this checkout, on this spec or another one |
+| `130` | Stopped by a signal |
+
+An unexpected error exits with `1`. The report `report.md` and the logs of `auto` and `finish` (`session-<n>.ndjson`, `session-<n>.err`, `start-test.log`, `finish-*.log`) are in `.swarm/auto/<spec folder>/`, readable only by you. The report ends with the next command to run.
+
+> **Risks:**
+> - Sessions run for hours without a person and use the quota of your account.
+> - **Turn off paid extra usage** in your Claude account. `auto` notices it only after it has begun.
+> - With `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` set, the sessions may be billed to that key, and `auto` cannot see that. The summary warns.
+> - With `finish.level` `merge` or `release`, it merges and releases without a further question after the start.
+> - A computer that sleeps for more than an hour makes a running session look silent. It is stopped, and another one starts if the limits allow.
+> - Do not commit or edit files in the repo while it runs.
 
 ### Model lists
 

@@ -4,11 +4,13 @@
  *   `gh-missing`, `gh-auth` or `gh-failed` when GitHub could not be asked, or refused. So an empty answer really means
  *   "there is none".
  * - What cmd/finish.mjs and finish-merge.mjs both need around these calls: `blocked`, `outputOf`, `attempt`, `say`,
- *   `gitEnv` and `backToDraft`.
+ *   `gitEnv`, `backToDraft`, `newLog` and `seeSignals`.
  */
 import { spawnSync } from "node:child_process";
+import { setImmediate as turn } from "node:timers/promises";
 import { SwarmError, fail } from "./errors.mjs";
 import { withoutLogins } from "./finish-plan.mjs";
+import { git } from "./git.mjs";
 import { validate } from "./schema.mjs";
 
 const TIMEOUT_MS = 120_000;
@@ -49,11 +51,36 @@ export function attempt(call) {
   }
 }
 
-/** The environment for git commands that use the network: without a human at a terminal, they must not wait for a password. */
-export const gitEnv = (c) => (c.io.isTTY === true && !c.watcher ? c.env : { ...c.env, GIT_TERMINAL_PROMPT: "0" });
+/**
+ * The environment for git commands that use the network: without a human at a terminal, they must not wait for a password.
+ * With the watcher, ssh must not ask either; an ssh command that the user has set stays.
+ */
+export function gitEnv(c) {
+  if (c.io.isTTY === true && !c.watcher) return c.env;
+  const env = { ...c.env, GIT_TERMINAL_PROMPT: "0" };
+  if (!c.watcher || env.GIT_SSH_COMMAND || env.GIT_SSH) return env;
+  if (git(c.paths.repoRoot, ["config", "core.sshCommand"], { ...c.gitOpts, env }).stdout?.trim()) return env;
+  return { ...env, GIT_SSH_COMMAND: "ssh -o BatchMode=yes" };
+}
 
 /** Tells the human one sentence, whatever the result says. */
 export const say = (c, text) => c.io.write(`${text.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ")}\n`);
+
+/** Makes an empty log for `runArgv`, which only its owner can read; `runArgv` keeps the mode of a file that exists. */
+export function newLog(c, file) {
+  c.fs.rmSync(file, { force: true });
+  c.fs.writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+}
+
+/**
+ * Lets Node handle a signal that came during a synchronous call of `gh` or `git`; it does so only in the poll phase of its
+ * event loop. Code that goes on after a child has ended is in that phase already, and then the first turn ends before
+ * the next poll. So it takes two.
+ */
+export async function seeSignals() {
+  await turn();
+  await turn();
+}
 
 function gh(c, args, input = "") {
   const name = `gh ${args.slice(0, 2).join(" ")}`;

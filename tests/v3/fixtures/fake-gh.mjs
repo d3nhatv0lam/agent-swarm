@@ -11,6 +11,7 @@
  *   fail: { "pr edit": "text" }   this command prints the text and ends with 1; its keys are those of `cmd` below
  *   answer: { "pr list": "text" } this command succeeds and prints the text, for example invalid JSON
  *   killBefore / killAfter: "pr create"   ends the calling process, once, before or after the command took effect
+ *   signalAfter: "pr merge"   sends SIGTERM to the calling process, once, after the command took effect; the command still succeeds
  *   merge: "merged" | "queued" (exit code 0, but the PR stays open) | "refused"
  *   defaultBranch: "main" the one of the repository, for `gh api repos/{owner}/{repo}` ("api repo" in `cmd`) and new PRs
  *   prs: see `addPr`; `headRefOid` is the tip of the branch in the remote unless a PR sets it
@@ -21,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const EMPTY = { defaultBranch: "main", auth: true, fail: {}, answer: {}, killBefore: null, killAfter: null, killed: 0, merge: "merged", prs: [], commits: {} };
+const EMPTY = { defaultBranch: "main", auth: true, fail: {}, answer: {}, killBefore: null, killAfter: null, signalAfter: null, killed: 0, merge: "merged", prs: [], commits: {} };
 
 /** Makes `gh` in the folder `bin`, which tests can share, and its files in `dir`. `remote` is the bare repository. */
 export function installFakeGh({ bin, dir, remote }) {
@@ -268,6 +269,11 @@ function runGh(args) {
   }
   save();
   kill("killAfter");
+  if (state.signalAfter === cmd) {
+    state.signalAfter = null;
+    save();
+    process.kill(process.ppid, "SIGTERM");
+  }
   return text;
 }
 
