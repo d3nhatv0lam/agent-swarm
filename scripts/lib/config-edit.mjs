@@ -12,6 +12,7 @@ const CONTROLS = {
   publish: "what agents may push or publish", defaultBranch: "which branch is protected", verify: "runs a command", worktree: "runs a command and copies files",
   models: "which models build and review", commands: "which commands the hook lets through", retries: "retry limits", testGlobs: "who may edit tests", uiGlobs: "when a ui review is required",
   autonomy: "whether agents commit, merge groups, push the feature branch and open a draft PR without asking; full is for runs without a human: it also counts publish.mode allow as pr-only, and only d3n-swarm finish merges and releases",
+  finish: "how far d3n-swarm finish goes with autonomy full: level merge merges the PR after the named checks are green, level release then also runs the release commands; guardedFiles stop it at the draft PR when they changed",
   skills: "which instructions each role follows"
 };
 

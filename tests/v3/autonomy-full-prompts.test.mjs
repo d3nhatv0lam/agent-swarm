@@ -2,6 +2,7 @@
  * The instructions for `autonomy: "full"` (docs/specs/2026-12-25-autonomy-full, plan 06). Oracles: the table "What replaces
  * each stop" in design.md, and C-02 to C-08 in contracts.md. A state and its next step must stand on ONE line of the file
  * (a table row or a bullet), because a sentence without its command leaves a session without a next step.
+ * Since plan 07, one call of `d3n-swarm finish` does the final test, the push and the PR (C-10); finish-pr.test.mjs tests those.
  */
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -40,6 +41,8 @@ const TASK_START = /`d3n-swarm task start <id> --model <[^`]*> (\[?--effort <[^`
 const REVIEW_START = /`d3n-swarm review start <kind> --model <[^`]*> (\[?--effort <[^`]*>\]? )?--token <[^`]*>`/;
 const OPEN = /`d3n-swarm spec worktree open <specDir> --group <g>`/;
 const VERIFY_MERGE = /`d3n-swarm spec worktree verify-merge <specDir> --group <g> --apply`/;
+
+const FINISH = /`d3n-swarm finish <specDir>( --json)?`/;
 
 const step = (name, patterns) => test(name, () => void lineWith(guide(), patterns));
 
@@ -103,7 +106,7 @@ describe("AC-2 (TC-02): a new session finds the next step for each point where t
   step("after close: settle replaces the commit step", [/after `close`/i, SETTLE, /(instead of|replaces)[^|]*(`git commit`|commit step|step 1)/]);
   step("after park: settle too", [/after[^|.]*`park`/i, SETTLE]);
   step("after settle: the next READY plan", [/`committed`|anything else|otherwise|after/i, /`d3n-swarm spec status <specDir>`/, /next `READY` plan/]);
-  step("the end: closed, parked and blocked by a parked plan lead to the final check", [/`CLOSED`/, /`PARKED`/, /`BLOCKED`/, /final check/i]);
+  step("the end: closed, parked and blocked by a parked plan lead to finish", [/`CLOSED`/, /`PARKED`/, /`BLOCKED`/, /\bfinish\b/]);
   test("a finished group that is not merged goes to verify-merge before the end, also when all its members are parked", () => {
     // Section 5 has the merge too, but a session without a READY plan goes from section 1 straight to section 6.
     const ways = guide().split(/^## /m).filter((s) => /^[16]\. /.test(s)).join("\n");
@@ -113,17 +116,26 @@ describe("AC-2 (TC-02): a new session finds the next step for each point where t
   step("half-open group: open again makes only what is missing", [OPEN, /missing/]);
   step("parked and blocked members are skipped, the others are merged", [/skip/, /parked/, /blocked/, VERIFY_MERGE]);
   step("the lessons of a group are already in the merge", [/verify-merge/, /lessons/, /already|do not|skip step 4/]);
-  step("the PR check runs alone before the push, and its failure stops the push", [
-    /`gh pr list|check for a PR|PR check/i,
-    /\balone\b|by itself|\b(its|their) own\b|\bseparate(ly)?\b/,
-    /before[^.|]*push/,
-    /fails?\b[^.|]*(push nothing|(do not|never|no) push)|(push nothing|(do not|never|no) push)[^.|]*fails?\b/i
-  ]);
-  step("each problem at the end stops the push", [/push nothing/, /final test[^.|]*fails|fail[^.|]*final test/i, /push is rejected|rejected push/, /\bremote\b[^.|]*missing|(missing|no) remote/, /`gh`[^.|]*missing|(missing|no) `gh`/, /PR[^.|]*not a draft|ready PR/]);
   step("no closed plan: no push and no PR", [/\b(no|none)\b[^.|]*`CLOSED`[^.|]*(push nothing|(do not|never|no) push)[^.|]*(no PR|not[^.|]* PR)/i]);
   step("a branch of parked work is never pushed", [/\b(never|do not)\b[^.|]*\bpush\b[^.|]*`swarm-parked\/[^`]*`/i]);
-  step("a parked plan marks the PR title", [/draft PR|gh pr create --draft/, /title/, /`\[incomplete\]`/, /parked/]);
-  step("the PR body lists parked and blocked plans with reasons", [/body/, /parked/, /blocked/, /reason/]);
+});
+
+describe("07 AC-3, AC-10: at the end, one call of finish does the final test, the push and the draft PR", () => {
+  const end = () => guide().split(/^## /m).find((s) => /^6\. /.test(s)) ?? "";
+  const inEnd = (name, patterns) => test(name, () => void lineWith(end(), patterns));
+  inEnd("AC-3: the command, and that an agent gets a draft PR", [FINISH, /draft PR/]);
+  step("AC-10: a merge and a release belong to a human or the watcher", [/\bmerges?\b/, /\breleases?\b/, /\bhuman\b/, /\bwatcher\b/, /\bfinish\b/]);
+  inEnd("AC-2: finish refuses: report the reason and stop", [/\bfinish\b/, /\b(refuses?|fails?)\b/, /\breport\b/, /\breason\b/, /\bstop\b/i]);
+  inEnd("AC-3: never push or open a PR by hand instead", [/\b(never|do not)\b[^.|]*\bpush\b[^.|]*\bPR\b[^.|]*(by hand|yourself|instead)/i]);
+  step("AC-10: never answer the confirmation of finish", [/\bfinish\b/, /\b(never|do not)\b[^.|]*\b(answer|type)\b[^.|]*\b(confirmation|question)\b/i]);
+  test("AC-3: the steps that finish replaces are gone", () => {
+    assert.doesNotMatch(end(), /steps? (5|6)\b[^.]*After Close|steps 6 to 9/);
+    for (const l of end().split("\n").filter((x) => /`(gh pr (create|edit|list|comment)|git push)/.test(x))) assert.match(l, /\b(never|do not)\b/i, l);
+  });
+  test("AC-3, AC-10: a refused finish does not end in a halt or a question", () => {
+    // C-10: a refusal keeps the commits on the local branch, and the next call goes on from there.
+    for (const s of end().split(/(?<=\.)\s|\n/)) if (/\bfinish\b/.test(s) && /\b(halt|ask)\b/i.test(s)) assert.match(s, /\b(never|not)\b/i, s);
+  });
 });
 
 describe("AC-3 (TC-03): an interrupted task", () => {
@@ -143,6 +155,7 @@ const SYNTAX = {
   "task start": { need: [/<id>/, /--model/, /--token/], flags: ["--model", "--effort", "--token"] },
   "task fail": { need: [/<id>/, /--exit/, /--token/], flags: ["--exit", "--token"] },
   "review start": { need: [/--model/, /--token/], flags: ["--model", "--effort", "--full", "--token"] },
+  finish: { need: [/<(specDir|planDir)>/], flags: [] },
   "spec approve": { need: [/<specDir>/], flags: ["--retry"] },
   "spec worktree": { need: [/ (open|list|verify-merge|clean) <specDir>/, /--group <g>/], flags: ["--group", "--apply", "--into"] }
 };

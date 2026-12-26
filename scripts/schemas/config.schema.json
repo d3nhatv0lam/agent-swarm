@@ -78,6 +78,52 @@
       },
       "description": "Agent publish policy (ADR-0018, R-010). Absent: pr-only. Idle enforcement needs an existing .swarm/ folder; protectedBranches default [\"main\",\"master\"] plus defaultBranch, and take patterns such as release/*. mode is read by the hook only; protectedBranches also by start, spec worktree open and verify-merge --apply."
     },
+    "finish": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "draft-pr",
+            "merge",
+            "release"
+          ],
+          "default": "draft-pr"
+        },
+        "mergeMethod": {
+          "enum": [
+            "squash",
+            "merge",
+            "rebase"
+          ],
+          "default": "squash"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Exact names of the GitHub checks that must be successful for the pushed commit. Without any, nothing is merged."
+        },
+        "release": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/argv"
+          },
+          "description": "Commands that release, run once and in order at the merge commit."
+        },
+        "guardedFiles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs. When the spec changed such a file, finish stops at the draft PR. Workflows, actions and the scripts of package.json always count."
+        }
+      },
+      "description": "How far d3n-swarm finish goes with autonomy full. merge and release also need publish.mode allow."
+    },
     "retries": {
       "type": "object",
       "additionalProperties": false,

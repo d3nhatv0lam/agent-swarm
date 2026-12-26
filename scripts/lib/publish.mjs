@@ -43,7 +43,7 @@ export function pushTargets(argv, { branch }) {
 }
 
 /**
- * @param {{group: string, argv: string[], moved?: boolean}} hit group: optIn | publish | deploy
+ * @param {{group: string, argv: string[], moved?: boolean}} hit group: optIn | publish | release | deploy; "release" counts only with autonomy full
  * @param {{paths: object|null, cwd: string|null, env: object, bundleRoot: string|null, runExists: boolean, canAsk: boolean, branches?: Map<string, string|null>}} ctx
  * @returns {{verdict: "ask"|"deny", reason: string}|null}
  */
@@ -51,10 +51,11 @@ export function publishDecision({ group, argv, moved = false }, { paths, cwd, en
   const said = argv.join(" ").slice(0, 120);
   const deny = (why) => ({ verdict: "deny", reason: `[E_PUBLISH_BLOCKED] [Law #5] ${why}: ${said}` });
   if (group === "optIn") return deny("Agents may not set AGENT_SWARM_ALLOW_PUBLISH");
+  const config = paths && readPublishConfig(paths, bundleRoot);
+  const full = isFull(config); // then "allow" counts as "pr-only"
+  if (group === "release" && !full) return null;
   if (runExists) return deny("Nothing is published during a run; close or abort it first");
   if (!paths || env?.AGENT_SWARM_ALLOW_PUBLISH === "1") return null;
-  const config = readPublishConfig(paths, bundleRoot);
-  const full = isFull(config); // then "allow" counts as "pr-only"
   // Without .swarm the repo does not use the swarm, unless it is a linked worktree of a primary checkout with full.
   if (!full && !fs.existsSync(paths.swarmDir)) return null;
   if (!full && config?.publish?.mode === "allow") return null;

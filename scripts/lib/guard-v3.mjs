@@ -13,12 +13,12 @@ import { configEditDecision } from "./config-edit.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { git } from "./git.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
-import { inAutoDir, inspect, isGitClean, withDrivePaths } from "./hook-rules.mjs";
+import { gitSub, inspect, withDrivePaths } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { LOCKFILES } from "./plancheck.mjs";
 import { publishDecision } from "./publish.mjs";
 import { readingPaths, readOnlyCommandWrites } from "./readonly-rules.mjs";
-import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
+import { PROTECTED_STATE_FILES, readRun, runDirOf } from "./run.mjs";
 import { loadSchemas, primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
 import { plain, scan, scanPowerShell } from "./shell-scan.mjs";
 import { commandStart } from "./wrappers.mjs";
@@ -37,6 +37,20 @@ const IS_WIN = process.platform === "win32";
 const FORBIDDEN_SESSION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const deny = (reason) => ({ verdict: "deny", reason });
+
+/** A real path inside the autonomy baseline folder of any checkout. */
+const STATE_DIR = path.basename(path.dirname(runDirOf(".")));
+const inAutoDir = (real) => real.toLowerCase().split(/[\\/]/).some((name, i, all) => name === "auto" && all[i - 1] === STATE_DIR);
+
+const isCheckout = (dir) => fs.existsSync(path.join(dir, ".git"));
+
+/** A command of the group "lose" that also takes files which git does not know, such as the autonomy baseline. */
+function losesUntracked([prog, ...args]) {
+  const [sub, rest] = prog === "git" ? gitSub(args) : [];
+  if (sub !== "stash") return sub === "clean";
+  const end = rest.indexOf("--");
+  return rest.slice(0, end < 0 ? rest.length : end).some((a) => /^(-[^-m]*[ua]|--(all|include-untracked)$)/.test(a)); // after -m comes the message
+}
 
 function commandEntriesFor(ctx, repoRoot) {
   if (Array.isArray(ctx.commandEntries) && ctx.commandEntries.length === ctx.commands.length) {
@@ -381,11 +395,13 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     : Array.isArray(ctx?.commandEntries)
       ? ctx.commandEntries
       : [];
-  const declared = cmdEntries.length > 0 && paths ? readConfig(paths, bundleRoot ? { bundleRoot } : {}).config?.commands : null;
+  const config = cmdEntries.length > 0 && paths ? readConfig(paths, bundleRoot ? { bundleRoot } : {}).config : null;
+  const declared = config?.commands;
   const wrappers = declared?.wrappers ?? [];
+  const release = isFull(config) ? config.finish?.release : undefined;
   const inspected = cmdEntries.map((entry) => {
     const entryCwd = entry.cwd ? normAbs(entry.cwd) : repoReal;
-    return { cwd: entryCwd, ...inspectEntry(entry.command, { shell: entry.shell, windows: IS_WIN, repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers, longName }) };
+    return { cwd: entryCwd, ...inspectEntry(entry.command, { shell: entry.shell, windows: IS_WIN, repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers, release, longName, isCheckout }) };
   });
   const findHit = (...groups) => {
     for (const item of inspected) {
@@ -421,7 +437,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     const protectedFilesReals = [
       ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name)))
     ];
-    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir) && fs.existsSync(path.join(path.dirname(real), "..", ".git"));
+    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir) && isCheckout(path.join(path.dirname(real), ".."));
     for (const p of editPaths) {
       const real = normAbs(p);
       if (protectedFilesReals.includes(real) || isSameOrInside(real, archiveReal)) {
@@ -479,7 +495,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const branches = new Map();
   for (const item of inspected) {
     for (const hit of item.hits) {
-      if (hit.group !== "optIn" && hit.group !== "publish" && hit.group !== "deploy") continue;
+      if (!["optIn", "publish", "release", "deploy"].includes(hit.group)) continue;
       const d = publishDecision(hit, {
         paths,
         cwd: item.cwd,
@@ -494,10 +510,11 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     }
   }
 
-  // With autonomy full a forced `git clean` can delete the baseline; during a run section 5 refuses it.
-  if (!running && paths && inspected.some((item) => item.hits.some((hit) => hit.group === "lose" && isGitClean(hit.argv)))) {
-    if (isFull(readConfig(paths, bundleRoot ? { bundleRoot } : {}).config)) {
-      return deny(`[E_STATE_WRITE] git clean with force is denied with autonomy full: it can delete the autonomy baseline (ask the user to run it)`);
+  // With autonomy full such a command can take the baseline away; during a run section 5 refuses it.
+  if (!running && isFull(config)) {
+    h = inspected.flatMap((item) => item.hits).find((hit) => hit.group === "lose" && losesUntracked(hit.argv));
+    if (h) {
+      return deny(`[E_STATE_WRITE] git clean with force, and git stash with untracked or ignored files, are denied with autonomy full: they can take away the autonomy baseline (use git stash without those options, or ask the user to run it): ${said(h)}`);
     }
   }
 

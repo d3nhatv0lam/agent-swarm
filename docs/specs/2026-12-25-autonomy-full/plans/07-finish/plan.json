@@ -159,6 +159,7 @@
       "globs": [
         "README.md",
         "spec/SWARM_SPEC.md",
+        "spec/TOOL_POLICY.md",
         "CHANGELOG.md"
       ],
       "weight": "light",

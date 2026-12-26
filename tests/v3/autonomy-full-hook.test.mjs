@@ -1,6 +1,7 @@
 /**
  * Hook rules for autonomy "full" (docs/specs/2026-12-25-autonomy-full, C-09).
  * TC-09 (AC-7, AC-9), TC-10 (AC-8), TC-11 (AC-9). Expected verdicts come from contracts.md and the Test Matrix.
+ * From plan 07-finish: its TC-13 and TC-14 (its AC-10).
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -153,6 +154,105 @@ describe("AC-9 / TC-09: with full, git clean with force is denied without a run"
     for (const config of [{ autonomy: "auto" }, { autonomy: "manual" }, {}, { autonomy: "full", noSuchKey: 1 }]) {
       const { repoRoot } = makeTestFirstRepo(t, { config });
       for (const command of FORCED) is(bash(repoRoot, command), "pass", null, `${JSON.stringify(config)}: ${command}`);
+    }
+  });
+});
+
+describe("07 AC-10 / TC-13: with full, the commands of finish.release and gh workflow run are guarded like a release", () => {
+  const FINISH = { level: "release", checks: ["Test"], release: [["npm", "run", "release"], ["node", "scripts/ship.mjs", "--tag", "next"]] };
+  const FULL = { autonomy: "full", publish: { mode: "allow" }, finish: FINISH };
+  const NPM = ["npm run release", "npm run release -- --dry-run", "cd src && npm run release", "npm test && npm run release", "npm run release && git status"];
+  const SCRIPT = ["node scripts/ship.mjs --tag next", "node scripts/ship.mjs --tag next --force"];
+  const WORKFLOW = ["gh workflow run x.yml", "gh workflow run release.yml --ref main -f tag=v1.2.0", "cd src && gh workflow run x.yml"];
+  const FREE = [
+    "npm run release-notes", "npm run test", "npm test", "npm run", "npm run releases", "npm run pre release", "yarn release", 'grep -n "npm run release" README.md',
+    "node scripts/ship.mjs", "node scripts/ship.mjs --tag latest", "gh workflow list", "gh workflow view x.yml", "gh run list", "git push origin feat/x"
+  ];
+  /** Never let through: a question at most where a human can answer it, as for `gh release create`; everyone else gets a denial. */
+  function guarded(cwd, command, label = "") {
+    const first = bash(cwd, command);
+    assert.ok(["ask", "deny"].includes(first.verdict), `${label} ${command}: ${JSON.stringify(first)}`);
+    assert.match(first.reason, PUBLISH, command);
+    is(bash(cwd, command, NO_ASK), "deny", PUBLISH, `${label} cannot ask: ${command}`);
+    is(bash(cwd, command, WORKER), "deny", PUBLISH, `${label} worker: ${command}`);
+    is(bash(cwd, command, { env: { SWARM_UNATTENDED: "1" } }), "deny", PUBLISH, `${label} unattended: ${command}`);
+    assert.match(bash(cwd, command, NO_ASK).reason, /d3n-swarm finish/, command);
+  }
+
+  test("AC-10 (TC-13): each spelling is guarded, and what only looks like it passes", (t) => {
+    for (const config of [FULL, { ...FULL, publish: { mode: "pr-only" } }]) {
+      const { repoRoot } = makeTestFirstRepo(t, { config });
+      for (const command of [...NPM, ...SCRIPT, ...WORKFLOW]) guarded(repoRoot, command, config.publish.mode);
+      for (const command of FREE) for (const who of [{}, NO_ASK, WORKER]) is(bash(repoRoot, command, who), "pass", null, command);
+    }
+  });
+
+  test("AC-10 (TC-13): without finish.release only gh workflow run is guarded", (t) => {
+    for (const finish of [undefined, { level: "merge" }, { release: [] }]) {
+      const { repoRoot } = makeTestFirstRepo(t, { config: { autonomy: "full", publish: { mode: "allow" }, ...(finish ? { finish } : {}) } });
+      for (const command of WORKFLOW) guarded(repoRoot, command);
+      for (const command of [...NPM, ...SCRIPT]) is(bash(repoRoot, command, NO_ASK), "pass", null, command);
+    }
+  });
+
+  test("AC-10 (TC-13): a linked worktree follows the config of the primary checkout", (t) => {
+    const { repoRoot } = makeTestFirstRepo(t, { config: FULL });
+    const wt = linkedWorktree(t, repoRoot);
+    for (const command of [NPM[0], WORKFLOW[0]]) guarded(wt, command);
+    is(bash(wt, "npm run release-notes"), "pass", null, "release-notes");
+  });
+
+  test("AC-10 (TC-13): auto and manual pass, as today", (t) => {
+    for (const autonomy of ["auto", "manual", undefined]) {
+      for (const mode of ["allow", "pr-only"]) {
+        const { repoRoot } = makeTestFirstRepo(t, { config: { ...(autonomy ? { autonomy } : {}), publish: { mode }, finish: FINISH } });
+        for (const command of [...NPM, ...SCRIPT, ...WORKFLOW]) is(bash(repoRoot, command, NO_ASK), "pass", null, `${autonomy}, ${mode}: ${command}`);
+      }
+    }
+  });
+});
+
+describe("07 AC-10 / TC-14: the ways to remove the baseline", () => {
+  const STASH = [
+    "git stash -u", "git stash -a", "git stash --all", "git stash --include-untracked", "git stash push -u", "git stash push --include-untracked", "git stash push -a",
+    "git stash push -u -m wip", 'git stash push -m "wip: a" -u', "git stash -u && git status", "cd src && git stash -u", "git -C . stash -u"
+  ];
+  const KEPT = ["git stash", "git stash list", "git stash push", 'git stash push -m "wip: all files"', "git stash push -- src/app.js", "git stash pop", "git stash show", "git stash drop"];
+
+  test("AC-10 (TC-14): with full and no run, a stash of ignored or new files is denied, the other forms pass", (t) => {
+    const { repoRoot } = makeTestFirstRepo(t, { config: { autonomy: "full" } });
+    for (const command of STASH) {
+      is(bash(repoRoot, command), "deny", STATE_WRITE, command);
+      is(bash(repoRoot, command, WORKER), "deny", STATE_WRITE, `worker: ${command}`);
+    }
+    for (const command of KEPT) is(bash(repoRoot, command), "pass", null, command);
+    const wt = linkedWorktree(t, repoRoot);
+    is(bash(wt, "git stash -u"), "deny", STATE_WRITE, "linked worktree");
+  });
+
+  test("AC-10 (TC-14): auto, manual and an invalid config that says full pass, as today", (t) => {
+    for (const config of [{ autonomy: "auto" }, { autonomy: "manual" }, {}, { autonomy: "full", noSuchKey: 1 }]) {
+      const { repoRoot } = makeTestFirstRepo(t, { config });
+      for (const command of [...STASH, ...KEPT]) is(bash(repoRoot, command), "pass", null, `${JSON.stringify(config)}: ${command}`);
+    }
+  });
+
+  test("AC-10 (TC-14): nobody removes or moves .swarm of another checkout, by an absolute or a ../ path, whatever autonomy says", (t) => {
+    for (const autonomy of ["full", "auto", "manual"]) {
+      const { repoRoot } = makeTestFirstRepo(t, { config: { autonomy } });
+      const wt = linkedWorktree(t, repoRoot);
+      const other = makeTestFirstRepo(t, { config: { autonomy } }).repoRoot;
+      for (const [cwd, target] of [[wt, repoRoot], [repoRoot, wt], [repoRoot, other]]) {
+        fs.mkdirSync(path.join(target, ".swarm"), { recursive: true });
+        const up = toPosix(path.relative(cwd, target));
+        assert.match(up, /^\.\.\//);
+        for (const dir of [toPosix(target), up]) {
+          for (const command of [`rm -rf "${dir}/.swarm"`, `rm -rf ${dir}/.swarm/`, `mv "${dir}/.swarm" old`, `cd "${dir}" && rm -rf .swarm`]) {
+            for (const who of [{}, WORKER]) is(bash(cwd, command, who), "deny", /\[E_(STATE|BUNDLE)_WRITE\]/, `${autonomy}: ${command}`);
+          }
+          for (const command of [`ls -la "${dir}/.swarm"`, `rm -rf "${dir}/.swarm-notes"`, `rm -rf "${dir}/src/tmp"`, `mv "${dir}/swarm" old`]) is(bash(cwd, command), "pass", null, `${autonomy}: ${command}`);
+        }
+      }
     }
   });
 });

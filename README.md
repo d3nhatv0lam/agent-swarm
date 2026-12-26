@@ -275,6 +275,7 @@ flowchart LR
 | `d3n-swarm park --reason "<text>" [--needs-human] --token <token>` | `full` only. Put a stuck plan aside: its files go to a local branch and the tree goes back to `HEAD`. Needs an `escalate` first, or `--needs-human`, and no running task |
 | `d3n-swarm park <plan-dir> --reason "<text>"` | `full` only. Put aside a plan that has no run |
 | `d3n-swarm settle <spec-dir> [--message "<text>"]` | `full` only. Commit a closed or parked plan when the files are provably the right ones; otherwise halt |
+| `d3n-swarm finish <spec-dir\|plan-dir> [--json]` | `full` only. Final test, push and draft PR; merge and release if the config says so and you confirm. See [`finish`](#finish-the-end-of-a-full-run) |
 | `d3n-swarm spec approve <spec-dir> [--retry <plan-id>]` | Terminal only. Accept what differs from the baseline and clear a halt; `--retry` also un-parks a plan |
 | `d3n-swarm spec check <spec-dir>` | Validate `spec.json` and all member plans. Warns (`group-unused`) about a name in `groups` that no plan uses, because every group then needs a human to merge it |
 | `d3n-swarm spec status <spec-dir>` | Compute plan waves and aggregate live runs across linked worktrees. A parked plan shows as `PARKED`, and the plans that need it as `BLOCKED` |
@@ -364,8 +365,9 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 ```
 
 - `autonomy`: `"manual"` (default), `"auto"` or `"full"`. See [Hands-off runs](#hands-off-runs-autonomy). Versions up to 0.7.2 refuse a config with `"full"`.
-- `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass, but with `autonomy: "full"` it counts as `"pr-only"`. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
+- `publish.mode`: `"pr-only"` (default) asks the human when idle and denies during an active run for protected branch pushes, merges, publishes, and deploys. Codex CLI cannot ask, so it denies when idle too. `"allow"` lets idle publish pass, but with `autonomy: "full"` the hook counts it as `"pr-only"`; there `"allow"` only lets [`finish`](#finish-the-end-of-a-full-run) merge and release. Setting `AGENT_SWARM_ALLOW_PUBLISH=1` in the human's shell also allows idle publish.
 - `publish.protectedBranches`: branch names or patterns such as `release/*` (`*` stops at `/`, `**` does not). The hook guards pushes to them, and `start`, `spec worktree open` and `verify-merge --apply` refuse them, also with `autonomy: "auto"` or `"full"`: hands-off runs work on a feature branch. For the hook, your list replaces the default `main` and `master`, so repeat them; `defaultBranch` is always protected.
+- `finish`: how far [`d3n-swarm finish`](#finish-the-end-of-a-full-run) goes with `autonomy: "full"`: `level`, `mergeMethod`, `checks`, `release`, `guardedFiles`.
 - `retries`: Independent caps per task (`maxAttempts`, `maxReopens`, `maxQuotaRetries`) and per review kind (`maxReviewStarts`). Hitting a cap returns `E_ATTEMPTS_EXHAUSTED` until a human runs `plan amend` without `--token` (review and reopen caps) or `abort`. A blocked task (`maxAttempts`, `maxQuotaRetries`) also needs `--reset-task <id>`, which the orchestrator can run without you once per task and run. With `autonomy: "full"` it first uses `escalate` (once per run), then parks the plan.
 - `models`: your own lists for `light`, `normal`, `heavy` and `reviewer`. Each list you give replaces that list in the bundle's [`models.json`](models.json); `models` in a `plan.json` wins over both. See [Model lists](#model-lists).
 - `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped, and it must be followed by one plain command. Characters such as `|`, `;`, `>` and `$` are refused there even in quotes (`abc rg "a|b"`), because some wrappers pass the text to a shell. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
@@ -438,7 +440,7 @@ It has been tried live on Claude Code only, with very small plans and a fake `gh
 
 > **Warning: code that nobody has read leaves your machine**, as a pushed feature branch and a draft PR. On a public repository both are public. The risks listed above for `auto` apply too.
 
-`"full"` is new. It was tried with live Claude Code sessions on Linux in small temporary repositories: a plan at its retry cap, a session that died inside a task, a rejected amendment and a half-open parallel group. Not tried: Windows, macOS, Codex CLI, Antigravity, a real GitHub draft PR at the end of a `full` run, and large specs.
+`"full"` is new. It was tried with live Claude Code sessions on Linux in small temporary repositories: a plan at its retry cap, a session that died inside a task, a rejected amendment and a half-open parallel group. `finish` was tried on Linux with one small private GitHub repository and real GitHub Actions, including a merge and a release that were confirmed in code, not typed in a terminal. Not tried: Windows, macOS, Codex CLI, Antigravity, merge queues and auto-merge, and large specs.
 
 The agent follows [`spec/AUTONOMY_FULL.md`](spec/AUTONOMY_FULL.md). Where `"auto"` would stop and ask you, it does this:
 
@@ -450,7 +452,7 @@ The agent follows [`spec/AUTONOMY_FULL.md`](spec/AUTONOMY_FULL.md). Where `"auto
 | A plan is closed or parked | `settle` commits it |
 | Going on could lose work, or later plans would build on a problem | `halt` the spec and report |
 
-At the end it pushes the feature branch and opens a draft PR, as `auto` does. The title starts with `[incomplete]` when a plan is parked. When no plan is closed, nothing is pushed.
+At the end the agent runs [`d3n-swarm finish`](#finish-the-end-of-a-full-run). It runs a final test, pushes the feature branch and opens or updates a draft PR. For an agent the run ends there. The title starts with `[incomplete]` when not every plan is closed. When no plan is closed, nothing is pushed.
 
 These are instructions to the agent, and nothing restarts a session that dies or runs out of quota (a watcher for that is planned). The harness or the hook can still ask you a question; then the run waits.
 
@@ -461,7 +463,16 @@ These are instructions to the agent, and nothing restarts a session that dies or
 - change `verify`, `models` or `packages` of an approved plan;
 - merge into a protected branch, merge a PR, create a release, publish or deploy.
 
+Only [`finish`](#finish-the-end-of-a-full-run) merges and releases, and only after you confirm in a terminal.
+
 The CLI and the hook check these, but they are not a sandbox, and there are [known gaps](docs/BACKLOG.md). `AGENT_SWARM_ALLOW_PUBLISH=1` in your shell still lets publish commands pass between runs.
+
+With `"full"`, the hook also does this:
+
+- A command that starts with an entry of `finish.release`, and `gh workflow run`, count as a release. A main session that can ask asks you. Otherwise the command is denied. During a run it is always denied.
+- `git stash` with `-u` or `-a` (also `--include-untracked`, `--all`) and a forced `git clean` are denied. They can take away the baseline.
+
+In every `autonomy` mode, removing or moving the `.swarm` folder of any checkout is denied.
 
 **Do not edit while it runs.** The first `start` of a spec saves a baseline of the spec, its plans and contracts in `.swarm/auto/` of the primary checkout. A later change that did not go through an accepted amendment halts the spec. A spec with several plans needs a `spec.json`.
 
@@ -482,7 +493,68 @@ d3n-swarm spec approve <spec-dir> --retry <plan-id>    # also make a parked plan
 | `E_BASELINE_CHANGED` | R-043 | The spec, a plan, a contract or a plan outcome differs from the baseline. The spec is halted |
 | `E_SPEC_HALTED` | R-044 | The spec waits for a human |
 | `E_PLAN_PARKED` | R-045 | The plan is parked; take another one, or use `spec approve --retry` |
-| `E_UNATTENDED_BLOCKED` | R-046 | Reserved for the planned `finish` and watcher commands; no command returns it yet |
+| `E_UNATTENDED_BLOCKED` | R-046 | `finish` cannot go on; the `reason` says why, for example `test-failed` or `gh-auth`. The planned watcher will use it too |
+
+##### `finish`: the end of a `full` run
+
+```bash
+d3n-swarm finish <spec-dir>    # the whole spec
+d3n-swarm finish <plan-dir>    # one plan only: never more than a draft PR
+```
+
+Run it on the feature branch, with a clean tree and no run. Every plan you name must be closed or parked, or blocked by a parked one, and at least one must be closed. It works only with `autonomy: "full"` and a GitHub repository, with a remote `origin` and a logged-in `gh`.
+
+It runs the final test: `verify.test` from the config, else the `verify.test` of the closed plans, else `npm test`. Then it pushes the branch and opens or updates the draft PR.
+
+A new PR goes into `defaultBranch` of the config, or else into the default branch that GitHub reports. `finish` refuses to run on that branch. The planned watcher will merge only into it.
+
+It can also merge the PR and release. You turn that on in `.swarm/config.json`:
+
+```json
+{
+  "schema": "d3n-swarm/config@1",
+  "autonomy": "full",
+  "publish": { "mode": "allow" },
+  "finish": {
+    "level": "release",
+    "mergeMethod": "squash",
+    "checks": ["Test (ubuntu-latest, Node 22)"],
+    "release": [["npm", "run", "release"]],
+    "guardedFiles": ["scripts/release/**"]
+  }
+}
+```
+
+| `finish` key | Meaning |
+| :--- | :--- |
+| `level` | `"draft-pr"` (default), `"merge"` or `"release"` |
+| `mergeMethod` | `"squash"` (default), `"merge"` or `"rebase"` |
+| `checks` | Exact names of the GitHub checks that must be green. With an empty list, nothing is merged |
+| `release` | Commands as argument lists. They run in order, at the merge commit. With an empty list, `"release"` only merges |
+| `guardedFiles` | Globs. If the PR would merge a change of such a file, `finish` stops at the draft PR |
+
+It merges only when all of this holds:
+
+- `publish.mode` is `"allow"`.
+- All plans of the spec are closed, and you gave the spec folder, not a plan folder.
+- The config is unchanged since the baseline.
+- Every commit since the start was recorded by `settle`, `verify-merge` or `spec approve`.
+- No workflow or action under `.github/`, no `scripts` of a `package.json` and no file in `guardedFiles` changed. This counts what the PR merges (since its merge base with the base branch) and everything since the start of the spec.
+- With `level: "release"`, no release command starts with `git`.
+- You type the spec folder name in a terminal. An agent has no terminal, so it stops at the draft PR.
+- Every check in `checks` is green for exactly the pushed commit. It waits up to 60 minutes.
+
+Otherwise it stops at the draft PR and names the reasons in `lowered`.
+
+> **Warning:** with `merge` or `release`, code that no human read reaches your main branch or the public.
+
+- **Release commands run at most once per spec.** After a failure, or a release that was cut off, do the rest by hand. `finish` never runs them again.
+- Release commands run in a new temporary worktree. It has only committed files and what `worktree.bootstrap` makes. `worktree.copyFiles` is not copied. Each command has 30 minutes.
+- A release command must not start with `git`.
+- `checks` must run on draft PRs. A workflow that skips drafts never becomes green.
+- A release always needs green checks, also when you merged the PR yourself. They count on the tested commit. If the base branch moved, the merged files were not tested, so they must be green on the merge commit. Without CI on the main branch it then stops after the merge.
+
+It is safe to run `finish` again. If you merged the PR yourself, it goes on to the release, when you confirm and the checks are green. It refuses a PR that someone else closed or marked ready. A PR that `finish` marked ready goes back to a draft when a later call may not merge it.
 
 ### Model lists
 

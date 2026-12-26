@@ -56,6 +56,7 @@ function formatCliHelp() {
     "  park --reason <text> [--needs-human] --token <t>        Put a stuck plan aside; its files go to a branch (autonomy full)",
     "  park <plan-dir> --reason <text>                         Put a plan aside that has no run (autonomy full)",
     "  settle <spec-dir> [--message <text>]                    Commit a closed or parked plan with proof (autonomy full)",
+    "  finish <spec-dir|plan-dir>                              Final test, push and draft PR; merge and release if configured (autonomy full)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
     "  update                                                  Update the CLI, hooks and skills to the latest npm version",
@@ -151,6 +152,11 @@ async function runSettle(rest, ctx) {
   return mod.run(rest, ctx);
 }
 
+async function runFinish(rest, ctx) {
+  const mod = await import("./lib/cmd/finish.mjs");
+  return mod.run(rest, { ...ctx, io: undefined }); // it chooses its own, which depends on --json
+}
+
 async function runSpec(rest, ctx) {
   const sub = rest[0];
   if (sub === "approve") {
@@ -193,6 +199,7 @@ const COMMANDS = {
   escalate: runEscalate,
   park: runPark,
   settle: runSettle,
+  finish: runFinish,
   verify: runVerify,
   update: runUpdate
 };
@@ -249,6 +256,19 @@ async function formatHumanSuccess(subcmd, rest, result) {
     }
     case "settle":
       return ["committed", "planId", "kind", "active", "merging"].map((key) => `${key}: ${result[key] ?? "none"}\n`).join("");
+    case "finish": {
+      const { test } = result;
+      const lowered = result.lowered.join(", ").replace(/\p{Cc}+/gu, " "); // holds file names
+      return [
+        `level: ${result.level}`,
+        `wanted: ${result.wanted}`,
+        `lowered: ${lowered || "none"}`,
+        `pr: ${result.pr ?? "none"}`,
+        `merged: ${result.merged ?? "none"}`,
+        `released: ${result.released}`,
+        `test: exit ${test.exit}${test.timedOut ? ", timed out" : ""}\n`
+      ].join("\n");
+    }
     case "takeover":
       return `token: ${result.token}\n`;
     case "halt":
@@ -460,6 +480,8 @@ function formatHumanFailure(subcmd, rest, result) {
   }
   if (result.code === "E_SPEC_HALTED") lines.push(`reason: ${sanitizeLine(result.details?.reason)}`);
   if (result.code === "E_PLAN_PARKED") lines.push(`branch: ${result.details?.branch ?? "none"}`);
+  if (subcmd === "finish" && result.code === "E_UNATTENDED_BLOCKED") lines.push(`reason: ${result.details.reason}`);
+  if (subcmd === "finish" && result.code === "E_TASKS_OPEN") lines.push(`open: ${result.details.open.join(", ")}`);
   const showErrors =
     subcmd === "start" ||
     (subcmd === "plan" && rest[0] === "check") ||
@@ -523,8 +545,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|verify|update`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|verify|update"
     );
     const res = envelope(err);
     if (wantsJson) {

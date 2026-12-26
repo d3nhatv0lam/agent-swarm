@@ -44,6 +44,7 @@
 - `spec/AUTONOMY_FULL.md` — code-agent (`prompts`)
 - `README.md` — docs-agent (`docs`)
 - `spec/SWARM_SPEC.md` — docs-agent (`docs`)
+- `spec/TOOL_POLICY.md` — docs-agent (`docs`)
 - `CHANGELOG.md` — docs-agent (`docs`)
 - Order: tests first (default). The prompt task has no test task of its own: `tests-merge` updates the prompt tests of plan 06 where they pin the replaced steps
 
