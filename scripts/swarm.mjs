@@ -34,8 +34,12 @@ function formatCliHelp() {
     "Commands:",
     "  plan check <plan-dir>                                   Validate plan schema, globs, DAG, and open questions",
     "  plan amend --reason <text> [--reset-task <id>...]       Amend an active plan (TTY required for risky edits)",
+    "  plan amend --propose --reason <text> --model <m>        Ask a reviewer to approve changed plan files (autonomy full)",
+    "    [--effort <lvl>] --token <t>",
+    "  plan amend --reviewed|--discard --token <t>             Apply the approved proposal, or restore the plan files",
     "  spec check <spec-dir>                                   Validate spec.json and all member plans",
     "  spec status <spec-dir>                                  Show plan waves and live runs across linked worktrees",
+    "  spec approve <spec-dir> [--retry <plan-id>]             Accept what differs from the baseline, clear a halt, and let a parked plan start again (TTY required)",
     "  spec worktree open|list|verify-merge|clean <spec-dir>   Manage parallel worktrees and group merges",
     "  start <plan-dir> --as <agy|claude|codex|generic>        Start a run and emit a one-time --token",
     "  status                                                  Show active run state, headMoved, and planChanged",
@@ -47,6 +51,14 @@ function formatCliHelp() {
     "  verify --token <t>                                      Run configured test suite and record verification",
     "  review start <spec|quality|security|ui> --model <m>     Start an independent read-only review",
     "    [--effort <lvl>] [--full] --token <t>                 (a repeat covers only what changed, unless --full)",
+    "  escalate --reason <text> --token <t>                    One more round after a retry cap, once per run (autonomy full)",
+    "  halt <spec-dir> --reason <text>                         Stop a spec until a human approves it (autonomy full)",
+    "  park --reason <text> [--needs-human] --token <t>        Put a stuck plan aside; its files go to a branch (autonomy full)",
+    "  park <plan-dir> --reason <text>                         Put a plan aside that has no run (autonomy full)",
+    "  settle <spec-dir> [--message <text>]                    Commit a closed or parked plan with proof (autonomy full)",
+    "  finish <spec-dir|plan-dir>                              Final test, push and draft PR; merge and release if configured (autonomy full)",
+    "  auto <spec-dir> --as claude [--max-hours <n>]           Work on a spec without you until it is finished or a limit is reached:",
+    "    [--max-sessions <n>] [--max-stalled <n>]              24 hours, 10 sessions, 3 without progress (autonomy full, TTY required)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
     "  update                                                  Update the CLI, hooks and skills to the latest npm version",
@@ -102,6 +114,10 @@ async function runReview(rest, ctx) {
 
 async function runPlan(rest, ctx) {
   const sub = rest[0];
+  if (sub === "amend" && rest.some((a) => ["--propose", "--reviewed", "--discard"].includes(a))) {
+    const mod = await import("./lib/cmd/amend-review.mjs");
+    return mod.run(rest.slice(1), ctx);
+  }
   if (sub === "amend") {
     const mod = await import("./lib/cmd/amend.mjs");
     return mod.amend(rest.slice(1), ctx);
@@ -118,8 +134,44 @@ async function runPlan(rest, ctx) {
   return { exitCode: exitFor(err.code), result: envelope(err) };
 }
 
+async function runEscalate(rest, ctx) {
+  const mod = await import("./lib/cmd/escalate.mjs");
+  return mod.run(rest, ctx);
+}
+
+async function runHalt(rest, ctx) {
+  const mod = await import("./lib/cmd/spec-control.mjs");
+  return mod.halt(rest, ctx);
+}
+
+async function runPark(rest, ctx) {
+  const mod = await import("./lib/cmd/park.mjs");
+  return mod.run(rest, ctx);
+}
+
+async function runSettle(rest, ctx) {
+  const mod = await import("./lib/cmd/settle.mjs");
+  return mod.run(rest, ctx);
+}
+
+async function runFinish(rest, ctx) {
+  const mod = await import("./lib/cmd/finish.mjs");
+  return mod.run(rest, { ...ctx, io: undefined }); // it chooses its own, which depends on --json
+}
+
+async function runAuto(rest, ctx) {
+  // When the terminal is closed, a failed write must not end the watcher before it has stopped its session.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+  const mod = await import("./lib/cmd/auto.mjs");
+  return mod.run(rest, { ...ctx, io: undefined }); // as for finish
+}
+
 async function runSpec(rest, ctx) {
   const sub = rest[0];
+  if (sub === "approve") {
+    const mod = await import("./lib/cmd/spec-control.mjs");
+    return mod.approve(rest.slice(1), ctx);
+  }
   if (sub === "check") {
     const mod = await import("./lib/cmd/check.mjs");
     return mod.specCheck(rest.slice(1), ctx);
@@ -135,7 +187,7 @@ async function runSpec(rest, ctx) {
   const err = new SwarmError(
     "E_USAGE",
     { subcommand: sub ?? null },
-    "Expected: spec check|status|worktree"
+    "Expected: spec check|status|approve|worktree"
   );
   return { exitCode: exitFor(err.code), result: envelope(err) };
 }
@@ -152,6 +204,12 @@ const COMMANDS = {
   review: runReview,
   plan: runPlan,
   spec: runSpec,
+  halt: runHalt,
+  escalate: runEscalate,
+  park: runPark,
+  settle: runSettle,
+  finish: runFinish,
+  auto: runAuto,
   verify: runVerify,
   update: runUpdate
 };
@@ -160,10 +218,15 @@ function warningLines(warnings) {
   return [`warnings: ${warnings.length}`, ...warnings.map((w) => `warning: ${formatErrorEntry(w)}`)];
 }
 
+const guideLines = (guide) => (guide ? [`guide: ${guide}`] : []);
+/** `auto` has shown its report already. */
+const autoLines = (result) => `reason: ${result.reason}\nreport: ${result.report ?? "none"}\n`;
+const parkingText = (parking) => (parking ? sanitizeLine(parking.reason) : "none");
+
 async function formatHumanSuccess(subcmd, rest, result) {
   switch (subcmd) {
     case "start": {
-      const lines = [`runId: ${result.runId}`, `token: ${result.token}`];
+      const lines = [`runId: ${result.runId}`, `token: ${result.token}`, ...guideLines(result.guide)];
       if (result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
       return `${lines.join("\n")}\n`;
     }
@@ -180,6 +243,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
         `base: ${result.base}`,
         `headMoved: ${result.headMoved}`,
         `planChanged: ${result.planChanged}`,
+        `parking: ${parkingText(result.parking)}`,
         `tasks: ${Array.isArray(result.tasks) ? result.tasks.length : 0}`
       ].join("\n") + "\n";
     case "close":
@@ -192,10 +256,37 @@ async function formatHumanSuccess(subcmd, rest, result) {
       const running = Array.isArray(result.running) && result.running.length > 0
         ? result.running.join(", ")
         : "none";
-      return `token: ${result.token}\nrunning: ${running}\n`;
+      const proposal = result.proposal ? (result.proposal.verdict ?? "no verdict") : "none";
+      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\nproposal: ${proposal}\nplanChanged: ${result.planChanged}\nparking: ${parkingText(result.parking)}\n${guideLines(result.guide).map((l) => `${l}\n`).join("")}`;
     }
+    case "escalate":
+      return `escalated: ${result.escalated}\nunblocked: ${result.unblocked.join(", ") || "none"}\n`;
+    case "park": {
+      const lines = ["parked", "branch", "handover", "archived"].map((key) => `${key}: ${result[key] ?? "none"}`);
+      if (result.warnings.length > 0) lines.push(...warningLines(result.warnings));
+      return `${lines.join("\n")}\n`;
+    }
+    case "settle":
+      return ["committed", "planId", "kind", "active", "merging"].map((key) => `${key}: ${result[key] ?? "none"}\n`).join("");
+    case "finish": {
+      const { test } = result;
+      const lowered = result.lowered.join(", ").replace(/\p{Cc}+/gu, " "); // holds file names
+      return [
+        `level: ${result.level}`,
+        `wanted: ${result.wanted}`,
+        `lowered: ${lowered || "none"}`,
+        `pr: ${result.pr ?? "none"}`,
+        `merged: ${result.merged ?? "none"}`,
+        `released: ${result.released}`,
+        `test: exit ${test.exit}${test.timedOut ? ", timed out" : ""}\n`
+      ].join("\n");
+    }
+    case "auto":
+      return autoLines(result);
     case "takeover":
       return `token: ${result.token}\n`;
+    case "halt":
+      return `halted: ${result.halted}\nreason: ${sanitizeLine(result.reason)}\n`;
     case "abort":
       return `archived: ${result.archived}\n`;
     case "task": {
@@ -216,6 +307,9 @@ async function formatHumanSuccess(subcmd, rest, result) {
       } else if (result.files && typeof result.files === "object") {
         lines.push(`files: ${Object.keys(result.files).length}`);
       }
+      if (result.hint !== undefined) lines.push(`hint: ${result.hint}`);
+      // `task fail` has warnings too; its plain output stays as it was.
+      if (rest[0] === "start" && result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     case "review": {
@@ -232,6 +326,13 @@ async function formatHumanSuccess(subcmd, rest, result) {
     case "plan": {
       const lines = [];
       if (result.planFp !== undefined) lines.push(`planFp: ${result.planFp}`);
+      if (result.reviewed !== undefined) lines.push(`reviewed: ${result.reviewed}`);
+      if (result.proposal !== undefined) {
+        lines.push(`proposal: ${result.proposal}`, `newFp: ${result.newFp}`, ...result.changes.map((c) => `change: ${sanitizeLine(c)}`), `dispatch: ${JSON.stringify(result.dispatch)}`);
+      }
+      if (result.discarded !== undefined) {
+        lines.push(...(result.discarded.length > 0 ? result.discarded : ["none"]).map((f) => `discarded: ${f}`), `saved: ${result.saved ?? "none"}`);
+      }
       if (result.rev !== undefined) lines.push(`rev: ${result.rev}`);
       if (result.planId !== undefined) lines.push(`planId: ${result.planId}`);
       if (Array.isArray(result.warnings)) lines.push(...warningLines(result.warnings));
@@ -240,6 +341,9 @@ async function formatHumanSuccess(subcmd, rest, result) {
     case "spec": {
       const lines = [];
       if (result.specId !== undefined) lines.push(`specId: ${result.specId}`);
+      if (rest[0] === "approve") {
+        lines.push(`approved: ${result.specDir}`, `accepted: ${result.accepted.length}`);
+      }
       if (rest[0] === "worktree") {
         if (result.group !== undefined) lines.push(`group: ${result.group}`);
         if (result.into !== undefined) lines.push(`into: ${result.into}`);
@@ -251,6 +355,9 @@ async function formatHumanSuccess(subcmd, rest, result) {
             const extra = w.runStatus ? ` status=${w.runStatus} closed=${w.closed} dirty=${w.dirty}` : "";
             lines.push(`worktree: ${w.planId} branch=${w.branch} path=${w.path}${extra}`);
           }
+        }
+        if (Array.isArray(result.skipped)) {
+          for (const s of result.skipped) lines.push(`skipped: ${s.planId} ${s.status}`);
         }
         if (Array.isArray(result.mergeCommands)) {
           for (const c of result.mergeCommands) lines.push(`cmd: ${c}`);
@@ -376,16 +483,24 @@ function formatErrorEntry(err) {
 }
 
 function formatHumanFailure(subcmd, rest, result) {
+  if (subcmd === "auto" && !result.code) return autoLines(result); // a limit or a signal, no refusal
   const lines = [formatRefusal(result)];
   if (subcmd === "update" && result.details?.path) lines.push(`the run is in ${result.details.path}`);
   if (result.code === "E_USAGE" && result.details?.specDir) lines.push(result.message);
-  if (result.code === "E_AMEND_NEEDS_HUMAN" && Array.isArray(result.details?.changes)) {
+  if (["E_AMEND_NEEDS_HUMAN", "E_BASELINE_CHANGED"].includes(result.code) && Array.isArray(result.details?.changes)) {
     lines.push(...result.details.changes.map((c) => `change: ${sanitizeLine(c)}`));
   }
+  if (result.code === "E_AMEND_NEEDS_HUMAN" && Array.isArray(result.details?.forbidden)) {
+    lines.push(...result.details.forbidden.map((c) => `forbidden: ${sanitizeLine(c)}`));
+  }
+  if (result.code === "E_SPEC_HALTED") lines.push(`reason: ${sanitizeLine(result.details?.reason)}`);
+  if (result.code === "E_PLAN_PARKED") lines.push(`branch: ${result.details?.branch ?? "none"}`);
+  if (["finish", "auto"].includes(subcmd) && result.code === "E_UNATTENDED_BLOCKED") lines.push(`reason: ${result.details.reason}`);
+  if (["finish", "auto"].includes(subcmd) && result.code === "E_TASKS_OPEN") lines.push(`open: ${result.details.open.join(", ")}`);
   const showErrors =
-    subcmd === "start" ||
+    ["start", "auto"].includes(subcmd) ||
     (subcmd === "plan" && rest[0] === "check") ||
-    (subcmd === "spec" && rest[0] === "check");
+    (subcmd === "spec" && (rest[0] === "check" || rest[0] === "approve"));
   if (showErrors && result?.details && typeof result.details === "object") {
     if (Array.isArray(result.details.errors)) {
       for (const err of result.details.errors) {
@@ -445,8 +560,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update"
     );
     const res = envelope(err);
     if (wantsJson) {

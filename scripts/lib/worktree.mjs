@@ -3,8 +3,9 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { branch as gitBranch, git, isClean } from "./git.mjs";
+import { branch as gitBranch, changedPaths, git, isClean } from "./git.mjs";
 import { matchesAny, relativeTo, resolveRealPath, toPosix } from "./glob.mjs";
+import { LESSONS_FILE } from "./group-lessons.mjs";
 import { runArgv } from "./proc.mjs";
 import { resolveRun } from "./run.mjs";
 import { SwarmError, fail } from "./errors.mjs";
@@ -292,12 +293,15 @@ export function readCommittedJson(repoRoot, ref, relPosixPath, gitOpts = {}) {
   }
 }
 
-export function isPlanClosedOnBranch(repoRoot, branchName, handoverRelPosix, gitOpts = {}) {
+/** The text of a committed handover, "" when the branch has none. */
+export function handoverOnBranch(repoRoot, branchName, handoverRelPosix, gitOpts = {}) {
   const res = git(repoRoot, ["show", `refs/heads/${branchName}:${handoverRelPosix}`], gitOpts);
-  if (res.error || res.status !== 0) return false;
-  const firstLine = String(res.stdout ?? "").replace(/\r\n/g, "\n").split("\n")[0]?.trim();
-  return firstLine === "Outcome: closed";
+  return res.error || res.status !== 0 ? "" : String(res.stdout ?? "");
 }
+
+const startsWith = (outcome) => (...args) => handoverOnBranch(...args).split("\n", 1)[0].trim() === outcome;
+export const isPlanClosedOnBranch = startsWith("Outcome: closed");
+export const isPlanParkedOnBranch = startsWith("Outcome: parked");
 
 function parseMergeTreeConflicts(stdout) {
   const lines = String(stdout ?? "").replace(/\r\n/g, "\n").split("\n");
@@ -398,6 +402,120 @@ export function dryRunMergeGroup(repoRoot, targetBranch, entries, gitOpts = {}) 
     overlaps,
     filesByPlan
   };
+}
+
+/** Runs git and returns its output. Fails with a hint that says what to do next. */
+export function gitOrFail(repoRoot, args, gitOpts = {}, okStatus = [0]) {
+  const res = git(repoRoot, args, gitOpts);
+  if (res.error || !okStatus.includes(res.status)) {
+    const text = `git ${args.find((a) => !a.startsWith("-"))} failed: ${String(res.stderr || res.error?.message || res.stdout || "").trim().slice(-2000)}`;
+    fail("E_INTERNAL", { hint: `${text}; repair it and run the same command again` }, text);
+  }
+  return String(res.stdout ?? "");
+}
+
+const zList = (text) => text.split("\0").filter(Boolean);
+
+/**
+ * Whether the worktree `dir` has a run of this plan, or had one: then an agent was there, whatever `opening` of the
+ * baseline says. An archive that cannot be read counts as used.
+ */
+export function hadRun(dir, planId, fsImpl = fs) {
+  const swarmDir = path.join(dir, ".swarm");
+  if (fsImpl.existsSync(path.join(swarmDir, "current"))) return true;
+  const archive = path.join(swarmDir, "archive");
+  try {
+    return fsImpl.readdirSync(archive).some((spec) =>
+      fsImpl.readdirSync(path.join(archive, spec)).some((name) => {
+        const id = JSON.parse(fsImpl.readFileSync(path.join(archive, spec, name, "run.json"), "utf8"))?.planId;
+        return typeof id !== "string" || id === planId;
+      })
+    );
+  } catch (err) {
+    return !(err?.code === "ENOENT" && err.path === archive); // no archive at all
+  }
+}
+
+/**
+ * What `spec worktree open` finds for one member with `autonomy: "full"`: "missing", "kept" (left alone), or the
+ * half-made rest of an `open` that was cut off, `{ entry }`. Refuses what is neither, because it may hold work.
+ * `opening`: the baseline has the member there, so an `open` did not finish it, or could not note that it did.
+ */
+export function findMemberWorktree(primaryRoot, { planId, targetDir, branchName, opening, baseRef, gitOpts = {}, fsImpl = fs }) {
+  const linked = listWorktrees(primaryRoot, gitOpts).slice(1); // never the primary checkout
+  const target = resolveRealPath(path.resolve(targetDir));
+  const entry = linked.find((w) => w.branch === branchName) ?? linked.find((w) => resolveRealPath(w.path) === target);
+  const hasBranch = branchExists(primaryRoot, branchName, gitOpts);
+  const dir = entry?.path ?? target;
+  const there = fsImpl.existsSync(dir);
+  if (!entry && !hasBranch && !there) return "missing";
+
+  if (opening && !hadRun(dir, planId, fsImpl)) {
+    const tips = [hasBranch ? `refs/heads/${branchName}` : null, /[1-9a-f]/.test(entry?.head ?? "") ? entry.head : null].filter(Boolean);
+    const own = tips.length > 0 && gitOrFail(primaryRoot, ["rev-list", "-n1", ...tips, "--not", "HEAD", baseRef], gitOpts) !== "";
+    // git notes a worktree right after it made the folder, so an unknown folder with files is not from `open`.
+    if (!own && (entry || !there || fsImpl.readdirSync(dir).length === 0)) return { entry };
+  }
+  if (entry && there && hasBranch) return "kept";
+  const text = there
+    ? `Worktree directory already exists: ${dir}`
+    : `Branch already exists: ${branchName}. It has no worktree and may hold work: ${entry ? "run git worktree prune, then " : ""}add one with git worktree add, or let a human delete the branch`;
+  fail("E_RUN_EXISTS", { targetDir: dir, branch: branchName, hint: text }, text);
+}
+
+/** Removes what `findMemberWorktree` returned as half made. */
+export function removeHalfMade(primaryRoot, { entry, targetDir, branchName, gitOpts = {}, fsImpl = fs }) {
+  if (entry) {
+    const args = ["worktree", "remove", "-f", "-f", entry.path];
+    const res = git(primaryRoot, args, gitOpts);
+    if (res.error || res.status !== 0) {
+      // git refuses a folder whose .git file is missing, but not a missing folder.
+      fsImpl.rmSync(entry.path, { recursive: true, force: true });
+      gitOrFail(primaryRoot, args, gitOpts);
+    }
+  } else if (fsImpl.existsSync(targetDir)) {
+    fsImpl.rmdirSync(targetDir); // empty
+  }
+  if (branchExists(primaryRoot, branchName, gitOpts)) gitOrFail(primaryRoot, ["branch", "-D", branchName], gitOpts);
+}
+
+/** The paths that a merge of `ref` into HEAD changes. */
+function mergePaths(repoRoot, ref, gitOpts) {
+  const tree = gitOrFail(repoRoot, ["merge-tree", "--write-tree", "HEAD", ref], gitOpts, [0, 1]).split("\n", 1)[0].trim(); // 1: conflicts
+  return zList(gitOrFail(repoRoot, ["diff", "--name-only", "--no-renames", "-z", "HEAD", tree], gitOpts));
+}
+
+/**
+ * Undoes the step in which `verify-merge --apply` was cut off (C-08): its paths go back to HEAD, and MERGE_HEAD goes.
+ * Returns the changed paths that are not from that step; when there are any, nothing was undone.
+ */
+export function undoGroupMerge({ paths, gitOpts = {}, fs: fsImpl = fs }, baseline) {
+  const { repoRoot, swarmDir } = paths;
+  const swarm = `${path.basename(swarmDir)}/`;
+  // The index too: a staged text can be missing in the working files.
+  const changed = [...new Set([...changedPaths(repoRoot, "HEAD", gitOpts), ...zList(gitOrFail(repoRoot, ["diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"], gitOpts))])].filter((p) => !p.startsWith(swarm));
+  if (changed.length > 0) {
+    const spec = readCommittedJson(repoRoot, "HEAD", `${baseline.specDir}/spec.json`, gitOpts);
+    const own = new Set([LESSONS_FILE]);
+    for (const { id } of (spec?.plans ?? []).filter((p) => p.group === baseline.merging.group)) {
+      const br = worktreeBranchFor(spec.id, id);
+      const handover = `${baseline.specDir}/plans/${id}/handover.md`;
+      if (Object.hasOwn(baseline.parked, id) || isPlanParkedOnBranch(repoRoot, br, handover, gitOpts)) own.add(handover);
+      else if (isPlanClosedOnBranch(repoRoot, br, handover, gitOpts)) for (const p of mergePaths(repoRoot, `refs/heads/${br}`, gitOpts)) own.add(p);
+    }
+    const foreign = changed.filter((p) => !own.has(p));
+    if (foreign.length > 0) return foreign;
+  }
+
+  gitOrFail(repoRoot, ["reset", "-q"], gitOpts); // removes MERGE_HEAD too, and works without one
+  if (changed.length === 0) return [];
+  const inHead = new Set(zList(gitOrFail(repoRoot, ["ls-tree", "-r", "--name-only", "-z", "HEAD"], gitOpts)));
+  for (const p of changed.filter((p) => !inHead.has(p))) fsImpl.rmSync(path.join(repoRoot, p), { force: true });
+  const restore = changed.filter((p) => inHead.has(p));
+  if (restore.length > 0) {
+    gitOrFail(repoRoot, ["--literal-pathspecs", "restore", "--source=HEAD", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], { ...gitOpts, input: restore.join("\0") });
+  }
+  return [];
 }
 
 /** Holds the commit from before a group merge until the tests pass. A ref, so every linked worktree sees it. Encoded, because git cannot keep both `feat` and `feat/x`. */

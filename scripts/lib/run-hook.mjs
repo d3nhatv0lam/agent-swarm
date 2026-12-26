@@ -328,6 +328,8 @@ export function decide(harness, raw, { env = process.env, bundleRoot = BUNDLE_RO
           : PASS;
     }
     if (guardResult && guardResult.verdict !== "pass") {
+      // No human is there to answer a question.
+      if (guardResult.verdict === "ask" && env?.SWARM_UNATTENDED === "1") return { ...guardResult, verdict: "deny" };
       return guardResult;
     }
     return PASS;

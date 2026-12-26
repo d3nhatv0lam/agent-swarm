@@ -11,8 +11,9 @@ import {
   generateToken,
   hashToken
 } from "./common.mjs";
+import { assertBaseline, assertNotHalted, assertSinglePlan, ensureBaseline, isFull, readBaseline } from "../baseline.mjs";
 import { branch, head, isClean, planFp } from "../git.mjs";
-import { resolveRealPath } from "../glob.mjs";
+import { relativeTo, resolveRealPath } from "../glob.mjs";
 import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
@@ -88,6 +89,7 @@ export async function run(args = [], ctx = {}) {
   const {
     cwd = process.cwd(),
     now = () => new Date(),
+    sleep,
     bundleRoot = DEFAULT_BUNDLE_ROOT,
     fs: fsOverride,
     spawn
@@ -150,6 +152,25 @@ export async function run(args = [], ctx = {}) {
     }
 
     const resolvedPlanDir = path.resolve(cwd, rawPlanDir);
+
+    // Before the plan is validated: a deleted plan.md is a change, not an invalid plan.
+    const full = isFull(configObj);
+    const baseCtx = { paths, bundleRoot, fs: fsImpl, gitOpts, now, sleep };
+    let baseline = null;
+    if (full) {
+      const realPlanDir = resolveRealPath(resolvedPlanDir);
+      const baseSpecDir = path.resolve(realPlanDir, "..", "..");
+      const planId = path.basename(realPlanDir);
+      if (relativeTo(baseSpecDir, realRepo) !== null) {
+        assertNotHalted(baseCtx, baseSpecDir);
+        baseline = readBaseline(baseCtx, baseSpecDir);
+        if (baseline && Object.hasOwn(baseline.parked, planId)) {
+          fail("E_PLAN_PARKED", { planId, branch: baseline.parked[planId].branch }, `Plan "${planId}" is parked: ${baseline.parked[planId].reason}`);
+        }
+        if (baseline) await assertBaseline(baseCtx, baseline, { planId });
+      }
+    }
+
     let planDirReal = null;
     try {
       const st = fsImpl.statSync(resolvedPlanDir);
@@ -354,6 +375,8 @@ export async function run(args = [], ctx = {}) {
       }
     }
 
+    if (full && !specJsonExists) assertSinglePlan(baseCtx, specDir);
+
     // 5. Refuse if bundleRoot is equal to or inside repoRoot
     const realBundle = resolveRealPath(bundleRoot);
     if (realBundle === realRepo || realBundle.startsWith(realRepo + path.sep)) {
@@ -418,6 +441,9 @@ export async function run(args = [], ctx = {}) {
       );
     }
 
+    // Another worktree of the group may have made the baseline in the meantime, so compare here, too.
+    if (full && !baseline) await assertBaseline(baseCtx, await ensureBaseline(baseCtx, specDir), { planId: planObj.id });
+
     createRun(paths, runObj, snapshot, { bundleRoot });
     const warnings = [...checkRes.warnings];
     for (const role of SKILL_ROLES) {
@@ -434,7 +460,7 @@ export async function run(args = [], ctx = {}) {
     }
     return {
       exitCode: 0,
-      result: envelope({ runId: runObj.runId, token, warnings })
+      result: envelope({ runId: runObj.runId, token, warnings, ...(full ? { guide: path.resolve(bundleRoot, "spec", "AUTONOMY_FULL.md") } : {}) })
     };
   } catch (err) {
     if (err instanceof SwarmError) {

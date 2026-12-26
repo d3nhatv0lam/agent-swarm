@@ -167,6 +167,9 @@ export function allowedWrite(
     if (relativeTo(realTarget, path.join(realCurrent, "reviews", `${kind}.md`)) === "") {
       return true;
     }
+    if (role === "spec-reviewer" && run.proposal && relativeTo(realTarget, path.join(realCurrent, "reviews", "amend.md")) === "") {
+      return true;
+    }
     const relScratch = relativeTo(realTarget, path.join(realCurrent, "scratch", kind));
     if (relScratch !== null && relScratch !== "") {
       return true;

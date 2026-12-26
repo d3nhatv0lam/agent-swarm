@@ -1,0 +1,181 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "07-finish",
+  "title": "finish: draft PR, merge and release by code",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN the config holds finish, THE SYSTEM SHALL validate it as C-10 states, and the question for a config edit SHALL explain it."
+    },
+    {
+      "id": "AC-2",
+      "ears": "IF a run exists, a plan is still open, the tree is not clean, HEAD is detached or on a protected branch, or a group merge is unverified, THEN finish SHALL refuse, name the reason and push nothing."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN finish reaches draft-pr, THE SYSTEM SHALL run the final test on the last commit and only after a pass push the feature branch to the branch of the same name, without force, and create or update one draft PR whose title and body fit the present state of the plans."
+    },
+    {
+      "id": "AC-4",
+      "ears": "IF the open PR is not a draft and finish did not make it ready, or no plan is closed, THEN finish SHALL push nothing and say why."
+    },
+    {
+      "id": "AC-5",
+      "ears": "IF publish.mode is not allow, a plan is not closed, a guarded file changed since startCommit, a commit is missing in the ledger, the config differs from the baseline, or checks is empty, THEN finish SHALL stop at the draft PR and name each reason."
+    },
+    {
+      "id": "AC-6",
+      "ears": "WHEN every check in finish.checks passed for exactly the pushed commit, THE SYSTEM SHALL mark the PR ready and merge it with mergeMethod and that commit; IF one fails, is skipped, or is missing after 60 minutes, THEN the PR SHALL stay a draft."
+    },
+    {
+      "id": "AC-7",
+      "ears": "IF GitHub does not report the PR as merged afterwards, THEN THE SYSTEM SHALL switch off auto-merge, turn the PR back into a draft and report the reason."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN level is release and the merged tree equals the tested tree or the checks are green on the merge commit, THE SYSTEM SHALL run each release command once, in order, in a temporary worktree at the merge commit, without input and with a limit of 30 minutes each."
+    },
+    {
+      "id": "AC-9",
+      "ears": "IF a release was started before, THEN finish SHALL never run a release command again, also with two calls at once or a damaged record, and SHALL report how far it came."
+    },
+    {
+      "id": "AC-10",
+      "ears": "WHEN an agent calls finish, THE SYSTEM SHALL do at most the draft PR, and the hook SHALL deny agents the commands in finish.release, gh workflow run and the ways to remove the baseline that C-09 names; above it a human SHALL confirm in a terminal, or the watcher SHALL be the caller."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests-pr",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/finish-pr.test.mjs",
+        "tests/v3/fixtures/fake-gh.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "A wrong pass here pushes or merges.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "tests-merge",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/finish-merge.test.mjs",
+        "tests/v3/autonomy-full-hook.test.mjs",
+        "tests/v3/autonomy-full-prompts.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Merge and release cannot be undone.",
+      "deps": [
+        "tests-pr"
+      ],
+      "acs": [
+        "AC-3",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "draft-pr",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/finish.mjs",
+        "scripts/lib/finish-plan.mjs",
+        "scripts/lib/github.mjs",
+        "scripts/lib/config-edit.mjs",
+        "scripts/schemas/config.schema.json",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Decides the level and pushes.",
+      "deps": [
+        "tests-pr"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "merge",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/finish-merge.mjs",
+        "scripts/lib/guard-v3.mjs",
+        "scripts/lib/publish.mjs",
+        "scripts/lib/hook-rules.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Merge and release.",
+      "deps": [
+        "tests-merge",
+        "draft-pr"
+      ],
+      "acs": [
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "prompts",
+      "role": "code-agent",
+      "globs": [
+        "spec/AUTONOMY_FULL.md"
+      ],
+      "weight": "normal",
+      "weightReason": "Replaces the push and PR steps for full.",
+      "deps": [
+        "merge"
+      ],
+      "acs": [
+        "AC-3",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md",
+        "spec/SWARM_SPEC.md",
+        "spec/TOOL_POLICY.md",
+        "CHANGELOG.md"
+      ],
+      "weight": "light",
+      "weightReason": "Describes what is built.",
+      "deps": [
+        "prompts"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-10"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality",
+    "security"
+  ]
+}

@@ -88,7 +88,7 @@ function writeFileFsynced(filePath, content) {
   }
 }
 
-function writeFileAtomicSync(filePath, content) {
+export function writeFileAtomicSync(filePath, content) {
   const tmp = `${filePath}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
   try {
     writeFileFsynced(tmp, content);

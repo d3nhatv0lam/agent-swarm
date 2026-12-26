@@ -1,9 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { head } from "../git.mjs";
-import { dispatchFor, loadModels, modelList, pickEntry } from "../models.mjs";
+import { dispatchFor, loadModels, matchesModel, modelList, pickEntry } from "../models.mjs";
 import { RUN_FILE_RESERVE, resolveRun, writeRun } from "../run.mjs";
-import { SwarmError, envelope, exitFor, fail as throwFail, parseFlags, readRetryCaps } from "./common.mjs";
+import { SwarmError, envelope, capHint, exitFor, fail as throwFail, parseFlags, readRetryCaps } from "./common.mjs";
 import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -106,7 +106,7 @@ export async function start(args = [], ctx = {}) {
     if (task.state === "blocked") {
       throwFail(
         "E_ATTEMPTS_EXHAUSTED",
-        { task: id, attempts: task.attempts },
+        { task: id, attempts: task.attempts, ...capHint(paths, run, { bundleRoot, fs: fsImpl }) },
         "Task is blocked after failed attempts"
       );
     }
@@ -119,17 +119,34 @@ export async function start(args = [], ctx = {}) {
     }
 
     const models = loadModels(bundleRoot);
-    const list = modelList(task.weight, { plan: snapshotPlan(snapshot), models, paths, bundleRoot, fs: fsImpl });
+    // After an escalation, what already went wrong gets the stronger models.
+    const heavy =
+      run.escalated !== undefined &&
+      task.history.some(
+        (h) =>
+          (h.event === "fail" && h.exit === "error") ||
+          (h.event === "reopen" && Date.parse(h.at) > Date.parse(run.escalated.at))
+      );
+    const weight = heavy ? "heavy" : task.weight;
+    const list = modelList(weight, { plan: snapshotPlan(snapshot), models, paths, bundleRoot, fs: fsImpl });
     const entry = pickEntry(list, model, effort);
     if (entry === null) {
       throwFail(
         "E_MODEL_NOT_ALLOWED",
         { allowed: Array.isArray(list) ? list.map((e) => e.model) : [] },
-        `Model "${model}" is not allowed for weight "${task.weight}"`
+        `Model "${model}" is not allowed for weight "${weight}"`
       );
     }
 
     const nextEffort = entry.effort ?? null;
+    const warnings = [];
+    const used = task.history.flatMap((h) => (typeof h.model === "string" ? [h.model] : []));
+    if (heavy && used.includes(model)) {
+      const unused = list
+        .filter((e) => e.model.startsWith(`${run.owner.harness}:`) && !used.some((m) => matchesModel(e, m)))
+        .map((e) => e.model);
+      if (unused.length > 0) warnings.push({ kind: "model-reused", unused });
+    }
     const histEntry = { at: now().toISOString(), event: "start", model };
     const nextTasks = run.tasks.map((t) =>
       t.id === id
@@ -147,7 +164,7 @@ export async function start(args = [], ctx = {}) {
     const dispatch = dispatchFor(entry, { agySubagent: models.agySubagent });
     return {
       exitCode: 0,
-      result: envelope({ task: id, model, effort: nextEffort, dispatch })
+      result: envelope({ task: id, model, effort: nextEffort, dispatch, ...(warnings.length > 0 ? { warnings } : {}) })
     };
   } catch (err) {
     if (err instanceof SwarmError) {
@@ -235,7 +252,7 @@ export async function fail(args = [], ctx = {}) {
       throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task must be running");
     }
 
-    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl });
+    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl, run });
     let attempts = task.attempts;
     let quotaRetries = task.quotaRetries;
     let state;
@@ -288,7 +305,14 @@ export async function fail(args = [], ctx = {}) {
     }
     return {
       exitCode: 0,
-      result: envelope({ task: id, state, attempts, quotaRetries, ...(warnings.length > 0 ? { warnings } : {}) })
+      result: envelope({
+        task: id,
+        state,
+        attempts,
+        quotaRetries,
+        ...(state === "blocked" ? capHint(paths, run, { bundleRoot, fs: fsImpl }) : {}),
+        ...(warnings.length > 0 ? { warnings } : {})
+      })
     };
   } catch (err) {
     if (err instanceof SwarmError) {
@@ -319,12 +343,12 @@ export async function reopen(args = [], ctx = {}) {
       throwFail("E_BAD_TASK_STATE", { task: id, state: task.state }, "Task must be done to reopen");
     }
 
-    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl });
+    const caps = readRetryCaps(paths, { bundleRoot, fs: fsImpl, run });
     const prevReopens = typeof task.reopens === "number" ? task.reopens : 0;
     if (prevReopens >= caps.maxReopens) {
       throwFail(
         "E_ATTEMPTS_EXHAUSTED",
-        { task: id, reopens: prevReopens, maxReopens: caps.maxReopens },
+        { task: id, reopens: prevReopens, maxReopens: caps.maxReopens, ...capHint(paths, run, { bundleRoot, fs: fsImpl }) },
         `Task "${id}" reached reopen limit (${caps.maxReopens}); ask the human to run plan amend without --token, or abort`
       );
     }

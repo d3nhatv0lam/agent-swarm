@@ -1,0 +1,164 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "08-watcher",
+  "title": "Watcher that carries a spec across sessions",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN auto starts, THE SYSTEM SHALL check every condition of \"Check before the start\" in design.md, show the summary, and start only after a human typed the spec id in a terminal; every --as value except claude, and Windows, SHALL be refused."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN a session starts, THE SYSTEM SHALL use the command and environment of C-11, and IF its first system/init event names a permission mode other than auto, or the session ends without one, THEN THE SYSTEM SHALL end it and stop, unless the quota is the cause."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN a session ends or is stopped, and when auto starts after an earlier watcher died, THE SYSTEM SHALL end every process that carries the stored session id before it starts another one, and IF one is left, THEN THE SYSTEM SHALL stop."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHEN a session ended, THE SYSTEM SHALL run settle in every checkout of the spec and then choose the next step from the state of the repo and the last quota event, never from the exit code or the final text."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN the quota is used up and returns before the deadline, THE SYSTEM SHALL wait until two minutes after the reset; IF it returns later, THEN THE SYSTEM SHALL report and end; IF no time is known, THEN THE SYSTEM SHALL try again after 15, 30 and then every 60 minutes."
+    },
+    {
+      "id": "AC-6",
+      "ears": "THE SYSTEM SHALL end at max-hours by the clock, at max-sessions, after max-stalled sessions in a row without progress as design.md defines it, or when the config changed since the start."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHEN a session writes no event for 60 minutes and is not waiting for quota, or paid usage is active, THE SYSTEM SHALL stop it."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN every plan is closed, parked or blocked by a parked one, THE SYSTEM SHALL call finish as the watcher, and a deadline SHALL NOT interrupt a release that has begun."
+    },
+    {
+      "id": "AC-9",
+      "ears": "WHEN auto ends for any reason, also after SIGINT, SIGTERM, SIGHUP or an error, THE SYSTEM SHALL write the report, release the lock and leave no session running; a new start SHALL continue the same spec with the same baseline."
+    },
+    {
+      "id": "AC-10",
+      "ears": "THE SYSTEM SHALL process a session stream of any length without keeping it in memory, and lines that are not JSON or of an unknown type SHALL NOT end it."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests-rules",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/watch-rules.test.mjs",
+        "tests/v3/fixtures/claude-stream/**"
+      ],
+      "weight": "heavy",
+      "weightReason": "All limits and waiting times.",
+      "deps": [],
+      "acs": [
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "tests-auto",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/auto.test.mjs",
+        "tests/v3/fixtures/fake-claude.mjs",
+        "tests/v3/finish-pr.test.mjs",
+        "tests/v3/finish-merge.test.mjs",
+        "tests/v3/fixtures/fake-gh.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Processes, signals and restarts.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-8",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "rules",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/watch-rules.mjs"
+      ],
+      "weight": "normal",
+      "weightReason": "Pure functions with exact limits.",
+      "deps": [
+        "tests-rules"
+      ],
+      "acs": [
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "watcher",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/auto.mjs",
+        "scripts/lib/session.mjs",
+        "scripts/swarm.mjs",
+        "scripts/lib/github.mjs",
+        "scripts/lib/cmd/finish.mjs",
+        "scripts/lib/finish-merge.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Runs alone for a day.",
+      "deps": [
+        "tests-auto",
+        "rules"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md",
+        "spec/SWARM_SPEC.md",
+        "CHANGELOG.md",
+        "docs/BACKLOG.md"
+      ],
+      "weight": "light",
+      "weightReason": "Describes what is built.",
+      "deps": [
+        "watcher"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-6"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality",
+    "security"
+  ]
+}

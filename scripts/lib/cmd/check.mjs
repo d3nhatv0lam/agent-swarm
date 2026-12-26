@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
+import { isFull, readBaseline } from "../baseline.mjs";
+import { relativeTo, resolveRealPath } from "../glob.mjs";
 import {
   checkPlan,
   checkSpec,
@@ -10,7 +12,7 @@ import {
   specStatus as computeSpecStatus
 } from "../plancheck.mjs";
 import { readRun, resolveRun } from "../run.mjs";
-import { loadSchemas } from "../schema.mjs";
+import { loadSchemas, readConfig } from "../schema.mjs";
 import { listWorktrees } from "../worktree.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -70,6 +72,13 @@ export async function planCheck(args = [], ctx = {}) {
   }
 }
 
+/** The parked plans of the baseline, which only a spec with autonomy "full" has. */
+function parkedPlans(ctx, specDir) {
+  if (!isFull(readConfig(ctx.paths, { bundleRoot: ctx.bundleRoot, fs: ctx.fs }).config)) return [];
+  if (relativeTo(resolveRealPath(specDir), resolveRealPath(ctx.paths.repoRoot)) === null) return [];
+  return Object.keys(readBaseline(ctx, specDir)?.parked ?? {});
+}
+
 export async function specCheck(args = [], ctx = {}) {
   const {
     cwd = process.cwd(),
@@ -90,7 +99,8 @@ export async function specCheck(args = [], ctx = {}) {
     const { specId, errors, plans, warnings } = checkSpec(absSpecDir, {
       schemas,
       testGlobs,
-      fs: fsImpl
+      fs: fsImpl,
+      parked: parkedPlans({ paths, bundleRoot, fs: fsImpl, gitOpts }, absSpecDir)
     });
 
     const allErrors = [...errors, ...plans.flatMap((p) => p.errors ?? [])];
@@ -190,7 +200,8 @@ export async function specStatus(args = [], ctx = {}) {
       testGlobs,
       fs: fsImpl,
       run,
-      runs
+      runs,
+      parked: parkedPlans({ paths, bundleRoot, fs: fsImpl, gitOpts }, absSpecDir)
     });
 
     return {

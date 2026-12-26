@@ -1,8 +1,16 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { isFull } from "../baseline.mjs";
+import { readReviewVerdict } from "../evidence.mjs";
 import { head } from "../git.mjs";
 import { confirmHuman, createDefaultIo } from "../human.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
-import { SwarmError, envelope, exitFor, fail, generateToken, hashToken } from "./common.mjs";
+import { readConfig } from "../schema.mjs";
+import { SwarmError, envelope, exitFor, fail, generateToken, hashToken, readJsonCapped } from "./common.mjs";
+import { assertNotParking, assertPlanUnchanged, parkingInfo } from "./guards.mjs";
 
+const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_HARNESSES = new Set(["claude", "agy", "codex", "generic"]);
 
 function parseOwnerArgs(args = [], { allowAs = false, requireAs = false } = {}) {
@@ -57,6 +65,26 @@ async function requireHuman(expect, io, action) {
   }
 }
 
+/** What a new session must know: `reviews` are the kinds that were started and have no verdict; `guide` is there only with autonomy "full". */
+function openWork(paths, run, fsImpl, bundleRoot = DEFAULT_BUNDLE_ROOT) {
+  const verdictOf = (kind) => readReviewVerdict(fsImpl, paths.currentDir, kind)?.verdict ?? null;
+  let planChanged = false;
+  try {
+    assertPlanUnchanged(paths, run, readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json")), { fs: fsImpl });
+  } catch (err) {
+    if (!(err instanceof SwarmError)) throw err;
+    planChanged = true;
+  }
+  return {
+    running: run.tasks.filter((t) => t.state === "running").map((t) => t.id),
+    reviews: Object.keys(run.reviews).filter((kind) => verdictOf(kind) === null),
+    proposal: run.proposal ? { verdict: verdictOf("amend") } : null,
+    planChanged,
+    parking: parkingInfo(run),
+    ...(isFull(readConfig(paths, { bundleRoot, fs: fsImpl }).config) ? { guide: path.resolve(bundleRoot, "spec", "AUTONOMY_FULL.md") } : {})
+  };
+}
+
 export async function pause(args = [], ctx = {}) {
   const {
     cwd = process.cwd(),
@@ -70,6 +98,7 @@ export async function pause(args = [], ctx = {}) {
     parseOwnerArgs(args, { allowAs: false, requireAs: false });
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
+    assertNotParking(run);
     if (run.status === "PAUSED") {
       return { exitCode: 0, result: envelope({ status: "PAUSED" }) };
     }
@@ -98,6 +127,7 @@ export async function takeover(args = [], ctx = {}) {
     const { harness } = parseOwnerArgs(args, { allowAs: true, requireAs: true });
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
+    assertNotParking(run);
     await requireHuman(run.planId, io, "takeover");
     const token = generateToken();
     const nextOwner = {
@@ -121,15 +151,16 @@ export async function resume(args = [], ctx = {}) {
     io = createDefaultIo(),
     now = () => new Date(),
     bundleRoot,
+    fs: fsOverride,
     spawn
   } = ctx;
+  const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const gitOpts = spawn ? { spawn } : {};
 
   try {
     const { harness } = parseOwnerArgs(args, { allowAs: true, requireAs: false });
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
-    const running = run.tasks.filter((t) => t.state === "running").map((t) => t.id);
 
     if (run.status === "ACTIVE") {
       if (!harness) {
@@ -148,8 +179,9 @@ export async function resume(args = [], ctx = {}) {
         tokenHash: hashToken(token),
         since: now().toISOString()
       };
+      const open = openWork(paths, run, fsImpl, bundleRoot); // before the write: an error after it would lose the token
       writeRun(paths, { ...run, owner: nextOwner }, run.rev, { bundleRoot });
-      return { exitCode: 0, result: envelope({ token, running }) };
+      return { exitCode: 0, result: envelope({ token, ...open }) };
     }
 
     if (harness && harness !== run.owner.harness) {
@@ -194,8 +226,9 @@ export async function resume(args = [], ctx = {}) {
       tokenHash: hashToken(token),
       since: now().toISOString()
     };
+    const open = openWork(paths, nextRun, fsImpl, bundleRoot);
     writeRun(paths, nextRun, run.rev, { bundleRoot });
-    return { exitCode: 0, result: envelope({ token, running }) };
+    return { exitCode: 0, result: envelope({ token, ...open }) };
   } catch (err) {
     if (err instanceof SwarmError) {
       return { exitCode: exitFor(err.code), result: envelope(err) };

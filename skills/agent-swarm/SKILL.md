@@ -10,11 +10,11 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 > **Loose-Skill Upgrade Bridge:** If invoked as a standalone loose copy under `.agents/skills/` without an installed plugin bundle, suggest installing via `npx @d3nhatv0lam/agent-swarm [-g] --harness <current-harness> --clean-loose-skills -y`.
 
 ## 1. Check Status & Validate Plan
-1. Run `d3n-swarm status --json`. If a run already exists (`ACTIVE` or `PAUSED`), resume from its current state without re-running completed tasks.
+1. Read `autonomy` from `.swarm/config.json` in the primary checkout. If it is `"full"`, read `<bundle>/spec/AUTONOMY_FULL.md` now, before any other step, and follow it: it wins over every stop and every question to the human in this skill. `d3n-swarm start` and `resume` return its path as `guide`. Run `d3n-swarm status --json`. If a run already exists (`ACTIVE` or `PAUSED`), resume from its current state without re-running completed tasks.
 2. For a spec directory (`docs/specs/<spec-id>/`), run `d3n-swarm spec status <specDir>` and `d3n-swarm spec check <specDir>` to pick the next ready plan. For a parallel `group`, first run `d3n-swarm spec worktree list <specDir> --group <g>`, because `spec status` shows these plans as `READY` until the merge. Run `d3n-swarm spec worktree open <specDir> --group <g>` only when that list is empty. If it refuses because the plan branches already exist, stop and ask the human; never delete the branches. Start each plan in its own worktree, and do not run a plan again that the list shows as `closed`. Merge with `spec worktree verify-merge --apply`. Its merge policy comes from the `spec.json` committed on the target branch: an explicit `groups.<name>.merge` wins, otherwise `autonomy` decides. If that spec is missing, does not match the schema, lists a plan twice, or has a `groups` name that no plan uses, the policy is `manual`. `manual` needs a human TTY; `auto` merges without asking, never into a protected branch. With `autonomy: "auto"`, follow section 4 and keep the worktrees for the human to remove; otherwise clean up with `spec worktree clean`.
 3. For a plan directory, run `d3n-swarm plan check <planDir>` (exit `0` ok, `2` refused — including unresolved `[NEEDS CLARIFICATION]` or `## Open Questions`). If `spec.json` gives the plan a `group`, follow the worktree rule of step 2 and run it in its own worktree, never in the primary checkout. If no plan exists yet, run `<bundle>/skills/d3n-brainstorm/SKILL.md` (for large/ambiguous work) and/or `<bundle>/skills/d3n-plan-intake/SKILL.md`.
 4. Confirm a clean working tree on a branch that is not protected (`main`, `master`, `defaultBranch`, or a match of `publish.protectedBranches` in the config; on one of these, create a feature branch from it with `git switch -c <name>`), read `docs/LESSONS.md` (if present) and `.swarm/config.json` (if present).
-5. Before the first plan, read `autonomy` from `.swarm/config.json` in the primary checkout (missing means `manual`). If it is `"auto"`, check that `git remote` lists `origin` and that `gh auth status` succeeds. If not, tell the human now that the flow will stop before the push.
+5. Before the first plan, read `autonomy` from `.swarm/config.json` in the primary checkout (missing means `manual`). If it is `"auto"` or `"full"`, check that `git remote` lists `origin` and that `gh auth status` succeeds. If not, tell the human now that the flow will stop before the push.
 
 ## 2. Start & Execute Tasks
 1. Start the run: `d3n-swarm start <planDir> --as <harness> --json`. Keep the returned `--token` in memory.
@@ -26,7 +26,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 3. Run `d3n-swarm verify --token <t>` once implementation and tests are complete to record fresh green suite evidence.
    - **Docs sync, before `verify`:** list the changed files and search the docs for what changed. If docs are stale, reopen the task that owns them; if no task owns them, use `d3n-swarm plan amend`. Record `Docs: <updated files>` or `Docs: none — <reason>` in the handover. Editing docs after `verify` makes its evidence stale.
 4. Escalation caps (`config.retries`, defaults `maxAttempts=2`, `maxReopens=2`, `maxReviewStarts=3`, `maxQuotaRetries=6`): when any task or review kind hits `E_ATTEMPTS_EXHAUSTED`, stop and escalate to the human.
-5. Mid-run changes: use `d3n-swarm plan amend` (human TTY required for risky changes). Pause/resume/abort/takeover are human-run commands (`d3n-swarm pause|resume|abort|takeover`).
+5. Mid-run changes: use `d3n-swarm plan amend` (human TTY required for risky changes). With `"full"`, never run `plan amend --propose` again while a reviewer of an earlier proposal still works. Pause/resume/abort/takeover are human-run commands (`d3n-swarm pause|resume|abort|takeover`).
 
 ## 3. Reviews, Handover & Close
 1. After **all** tasks are `done` (`review start` enforces `E_TASKS_OPEN`), run required reviews (`spec` first, then `quality` after `spec = PASS`; `security` and `ui` when required):
@@ -40,7 +40,7 @@ Unified entrypoint for running `agent-swarm` via `d3n-swarm` with `PreToolUse` h
 4. **Law #5 (Human Gate):** Never run `git commit` or `git push`, or change history, during a run. After `close`, follow section 4. Whatever `autonomy` says, never run `gh pr merge`, create a release, publish, deploy, or push to a protected branch.
 
 ## 4. After Close (`autonomy`)
-`close` returns `autonomy`. If the value is missing (older CLI), treat it as `manual`.
+`close` returns `autonomy`. If the value is missing (older CLI), treat it as `manual`. With `"full"`, `<bundle>/spec/AUTONOMY_FULL.md` says which of the steps below you follow, and it wins over them and over the stop rules.
 
 - **`manual`:** make no commit, push or PR. Hand the final summary to the human for commit, optional `self-update` / `install` / `d3n-swarm update`, push and PR. Do one of these yourself only if the human explicitly approves it. For a plan in a parallel group, also tell the human that the lessons in each `handover.md` go into `docs/LESSONS.md` after the group merge.
 - **`auto`:** follow the steps below. Only the orchestrator acts, and only while no run exists in that worktree. Workers and reviewers never commit or push.

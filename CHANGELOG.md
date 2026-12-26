@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `autonomy: "full"`: like `"auto"`, but a stuck plan does not stop the run. The orchestrator escalates once, lets a `spec-reviewer` judge plan changes, parks what it cannot finish, goes on with the other plans and ends with `finish`, which for an agent stops at a draft PR, or halts the spec. No agent can lower criteria, remove reviews or contracts, change `verify`, `models` or `packages`, merge, release, publish or deploy. **Code that nobody has read leaves your machine** as a pushed feature branch and a draft PR. The steps are in `spec/AUTONOMY_FULL.md`; `start` and `resume` return its path as `guide`. Tried with live Claude Code sessions on Linux in small temporary repositories (a plan at its retry cap, a session that died inside a task, a rejected amendment, a half-open parallel group). Not tried: Windows, macOS, Codex CLI, Antigravity, merge queues and auto-merge, and large specs. `finish` was tried on Linux with one small private GitHub repository and real GitHub Actions, including a merge and a release that were confirmed in code, not typed in a terminal.
+- `d3n-swarm auto <spec-dir> --as claude` (`"full"` only, Claude Code only, not Windows; macOS not tried): a watcher that you start in a terminal. It runs one session after the other, waits while the quota is used up, commits closed or parked plans and ends with `finish`, within `--max-hours` (24), `--max-sessions` (10) and `--max-stalled` (3). It writes `report.md` and the session logs to `.swarm/auto/<spec folder>/`. **It works for hours without a person and uses your quota; turn off paid extra usage, and with `finish.level` `merge` or `release` it merges and releases without a further question.** Three live runs, on Linux, with Haiku as the orchestrator, each on two small plans in a private GitHub repository: one session was killed in each: while it called `finish` (the watcher finished the work), during a review and in a code task (a new session resumed the run). All ended with a draft PR, green CI, a merge and one harmless release command. Not seen live: a half-written file, Ctrl-C, a real quota refusal, macOS, large specs. With `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` set, sessions may be billed to that key. The form of a real quota refusal in the stream was not seen yet, so this part is only tested with built events.
+- `d3n-swarm finish <spec-dir|plan-dir>` (`"full"` only): final test, push of the feature branch and draft PR. With the new config key `finish` (`level`, `mergeMethod`, `checks`, `release`, `guardedFiles`) and `publish.mode: "allow"` it can also merge the PR after the named checks are green, and run your release commands at most once, after you type the spec folder name in a terminal. Anything in doubt stops it at the draft PR, with the reasons in `lowered`. **With `merge` or `release`, code that no human read reaches your main branch or the public.** GitHub only.
+- Commands for `"full"`: `escalate`, `plan amend --propose|--reviewed|--discard`, `park` (with a run or for a plan folder, `--needs-human`), `settle` (`--message`), `halt`, and for you `spec approve <specDir> [--retry <planId>]` in a terminal. Parked work is kept in the local branch `swarm-parked/<specId>/<runId>`.
+- Error codes `E_BASELINE_CHANGED` (R-043), `E_SPEC_HALTED` (R-044), `E_PLAN_PARKED` (R-045) and `E_UNATTENDED_BLOCKED` (R-046, returned by `finish` and `auto`).
+- `spec status` shows `PARKED`. With `"full"`, `spec worktree open` and `verify-merge` skip parked and blocked group members, and `verify-merge --apply` also commits their handovers and the lessons of the merged plans.
+- `resume` returns `reviews`, `proposal`, `planChanged` and `parking`, and `status` returns `parking`, in every mode.
+
+### Changed
+- `plan amend --reset-task` without a human works once per task and run, in every `autonomy` mode, including `"manual"` and `"auto"`. Before, it had no limit. A reset that a human confirms does not count.
+- The hook refuses writes to `.swarm/auto` of any checkout, and with `SWARM_UNATTENDED=1` denies what it would ask.
+- With `"full"`, the hook treats `publish.mode: "allow"` as `"pr-only"` and denies a forced `git clean` and `git stash -u`/`-a`. Commands of `finish.release` and `gh workflow run` count as a release: it asks in a main session that can ask, and denies otherwise.
+- In every mode, the hook denies removing or moving the `.swarm` folder of any checkout, not only of the current one.
+
+### Upgrade note
+- Versions up to 0.7.2 refuse a `.swarm/config.json` with `"autonomy": "full"`, so update every install (`d3n-swarm update`) before setting it.
+
 ## [0.7.2] - 2026-12-25
 
 ### Added

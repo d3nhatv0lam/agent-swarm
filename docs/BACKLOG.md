@@ -47,6 +47,29 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **No PR follow-up:** the agent does not watch CI or answer review comments.
   - **GitHub only:** the PR step needs `gh`; on other hosts the PR is opened by hand.
 
+- **Reviewed amendments: accepted limits and small gaps** *(2026-12-26, plan [`03-reviewed-amend`](specs/2026-12-25-autonomy-full/plans/03-reviewed-amend/handover.md), all rated unlikely)*
+  - **Edit committed before `start`** *(accepted)*: `contractUsers()` should refuse when `spec.json`, another `plan.json` or its `handover.md` at `run.base` does not match `baseline.files`. Fix it at the latest before `finish` may merge on its own.
+  - **`--discard` rewrites baseline entries** *(accepted)*: call `approveTexts()` only when the last amendment of this plan has another `newFp` than `run.planFp`.
+  - **Late PASS of an older proposal** *(accepted)*: let the reviewer quote `newFp` in `amend.md` and compare it.
+  - **Small ones:** resolve contract names of other plans before comparing; filter `compare()` by name instead of position; fence `--reason` in `amend.diff.md`; do not follow a linked file in `--discard`.
+
+- **`park` and `settle`: small gaps** *(2026-12-26, all in the [handover of `04-park-settle`](specs/2026-12-25-autonomy-full/plans/04-park-settle/handover.md))*
+  - **Can stop an unattended run:** `git check-ignore` in `park` should warn instead of halting; `node_modules/` that only the parked run ignored makes the next `start` refuse.
+  - **Proof of `settle`:** it does not see an executable bit or a new file in the spec folder that no plan names.
+
+- **Parallel groups with "full": small gaps** *(2026-12-26, all in the [handover of `05-parallel-groups`](specs/2026-12-25-autonomy-full/plans/05-parallel-groups/handover.md))*
+  - **`merging` should hold the target branch,** and be cleared after a failure that is no cut-off. Otherwise a merge can go on in another branch, or a later undo can revert an uncommitted edit.
+  - **`perf-p2.test.mjs` misses its 150 ms p95 on a busy machine,** with and without the new group tests. `powershell-tool.test.mjs` had the same problem and now measures up to three times with the same limit. Do not raise the limits.
+
+- **A worker can run on another model than the record names** *(2026-12-26)*
+  - **Problem:** in `"manual"` and `"auto"` the prompts do not tell the orchestrator to pass the model of `dispatch` to a worker subagent.
+  - **Seen:** in two live sessions with a Haiku orchestrator, 14 of 14 subagent calls had no model, so all ran on the session's own model while the run record named Sonnet and Opus. Both sessions ran with `"full"`, before the fix; `"manual"` and `"auto"` were not measured.
+  - **Status:** fixed for `"full"` in [`spec/AUTONOMY_FULL.md`](../spec/AUTONOMY_FULL.md); open for the other two values.
+
+- **Autonomy "full": two small gaps** *(2026-12-26)*
+  - **TC-10 in `tests/v3/autonomy-full-groups.test.mjs`:** its call counter no longer counts `git config`, so an extra call of that kind under `"auto"` would pass unnoticed.
+  - **`park <planDir>`** writes the handover before the baseline, so a kill between the two makes the next `settle` halt (very short window).
+
 ## Design Quality
 
 - **Order of the next work** *(2026-12-23, agreed with the user)*
@@ -255,6 +278,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The prompt tests in `tests/v3/` each have their own copy of `section()`, `read` and `count`; they could move to `tests/v3/helpers.mjs`.
 
 - **Hands-off runs that never wait (`autonomy: "full"`)** *(2026-12-25, asked by the user; next design, planned for 0.8.0, before `skill add`)*
+  - **Status:** design approved on 2026-12-25 in [`2026-12-25-autonomy-full`](specs/2026-12-25-autonomy-full/design.md); eight plans are written and audited. Plans 01 to 08 are built (2026-12-26). `finish` was tried in a private GitHub repository: draft PR, merge, and a harmless release. Tried with live Claude Code sessions on Linux in small temporary repositories (a plan at its retry cap, a session that died inside a task, a rejected amendment, a half-open parallel group). Not tried: Windows, macOS, Codex CLI, Antigravity, large specs. `d3n-swarm auto` had three live runs (Linux, Haiku as orchestrator, two small plans, private GitHub repository): one session was killed in each: while it called `finish`, during a review and in a code task, which a new session resumed; all ended with a draft PR, green CI, merge and a harmless release. Not seen live with it: a half-written file, Ctrl-C, a real quota refusal, macOS, large specs.
   - **Problem:** `auto` still stops for a human at every exhausted cap, risky amendment or stuck plan, and nothing continues when the orchestrator itself runs out of quota.
   - **Idea, plan 1 (never wait):** one more round with a stronger model, then park the plan and continue with those that do not need it; an independent reviewer approves amendments that do not lower a requirement; the draft PR says what is unfinished. `plan amend --reset-task` needs no human today, so an agent can reset a blocked task without limit: give it a budget here.
   - **Idea, plan 2 (watcher):** a small process without a model, for example `d3n-swarm auto <specDir>`, starts the orchestrator, waits while the quota is used up and starts a new session. `resume --as` already works without a human for the same harness; `takeover` to another one does not.
@@ -319,6 +343,25 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - whether a private repo works with the git login of the user, and what the command says when it does not.
   - **Tests:** a local git repo as the source, so no network; a link that leaves the repo; a skill name twice in one repo; an existing folder with the same name; a source without `SKILL.md`; one skill for each of the three levels; a reference to a skill that exists, one that does not, and two skills that refer to each other; an edited copy on `update`; `remove` with a helper that is still needed, one that is not, one that is also assigned to a role, and two that only refer to each other; a run in another worktree; no terminal; Windows paths. The hook must refuse `skill add`, `update` and `remove` for agents (`spec/TOOL_POLICY.md` and the "never run" lists too).
   - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
+
+- **`close` refuses `- Lessons: none — <reason>` as a list item** *(2026-12-26, seen twice in one live run)*
+  - It wants the line without the dash, so the session repairs the handover and calls `close` again. Accept the dash too.
+
+- **Set up a new project (`d3n-swarm init`)** *(2026-12-26, asked by the user; same round as `skill add`, after `autonomy: "full"` is released)*
+  - **Problem:** the installer brings the CLI, the hooks and the bundled skills, but nobody prepares the project itself. By hand today:
+    - write `.swarm/config.json` (`verify.test`, `autonomy`, protected branches). Without `verify.test`, a group merge runs `npm test`, which a project without npm does not have.
+    - create `.swarm/`. Before the first run the publish gate does not work there.
+    - after a global install, add `.swarm/` to `.gitignore`; only a local install does it.
+    - check git, a first commit, `origin` and the login of `gh`. Hands-off runs notice a missing one late.
+  - **Idea:** one command that
+    1. finds the test command (npm, pytest, cargo, go) and asks the human to confirm it;
+    2. asks for `autonomy`, default `manual`;
+    3. writes the config and the line in `.gitignore`, and never overwrites a file or a value that exists;
+    4. checks git, `origin`, `gh` and the hooks, and lists what is missing with the command for it;
+    5. offers the favorite skills, once `skill add` has them.
+  - **Not:** installing the CLI or a harness, creating a remote, committing.
+  - **To decide:** how it treats an agent without a terminal (the config needs the approval of a human), and whether `.swarm/config.json` should be committed although `.swarm/` is ignored.
+  - **Before the design,** install agent-swarm in an empty project once and write down each place where a new user gets stuck.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.

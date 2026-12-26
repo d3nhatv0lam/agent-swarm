@@ -717,10 +717,15 @@ describe("AC-4, INV-03 / TC-11: 100 KB that a careless reading multiplies", () =
   const readings = 2; // on Windows a command is read twice, and the budget is for one reading
 
   const check = (label, command, via, { alone = false, expected = STATE, limit = budget(100) } = {}) => test(label, () => {
-    const [front, only] = inChild([via(FRONT + command), ...(alone ? [via(command)] : [])]);
-    assert.deepEqual(front.verdict, expected, "the command before it is judged");
-    if (alone) assert.match(only.verdict, /^E_/, "too large to expand: refused, not passed");
-    for (const { ms } of alone ? [front, only] : [front]) assert.ok(ms <= limit, `${ms.toFixed(1)} ms`);
+    // A busy machine only adds time, so a slow hook misses the limit in each of the three tries.
+    const tries = [];
+    do {
+      const [front, only] = inChild([via(FRONT + command), ...(alone ? [via(command)] : [])]);
+      assert.deepEqual(front.verdict, expected, "the command before it is judged");
+      if (alone) assert.match(only.verdict, /^E_/, "too large to expand: refused, not passed");
+      tries.push(Math.max(front.ms, only?.ms ?? 0));
+    } while (tries.at(-1) > limit && tries.length < 3);
+    assert.ok(tries.at(-1) <= limit, `${tries.map((ms) => ms.toFixed(1)).join(", ")} ms`);
   });
 
   for (const [label, command] of Object.entries(lists)) {

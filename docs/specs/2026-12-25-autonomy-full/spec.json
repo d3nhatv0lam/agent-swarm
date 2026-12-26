@@ -1,0 +1,53 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-25-autonomy-full",
+  "title": "autonomy full: runs that finish without a human",
+  "plans": [
+    {
+      "id": "01-baseline",
+      "deps": []
+    },
+    {
+      "id": "02-retries",
+      "deps": [
+        "01-baseline"
+      ]
+    },
+    {
+      "id": "03-reviewed-amend",
+      "deps": [
+        "02-retries"
+      ]
+    },
+    {
+      "id": "04-park-settle",
+      "deps": [
+        "03-reviewed-amend"
+      ]
+    },
+    {
+      "id": "05-parallel-groups",
+      "deps": [
+        "04-park-settle"
+      ]
+    },
+    {
+      "id": "06-prompts",
+      "deps": [
+        "05-parallel-groups"
+      ]
+    },
+    {
+      "id": "07-finish",
+      "deps": [
+        "06-prompts"
+      ]
+    },
+    {
+      "id": "08-watcher",
+      "deps": [
+        "07-finish"
+      ]
+    }
+  ]
+}

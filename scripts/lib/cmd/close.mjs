@@ -14,7 +14,7 @@ import {
   planDirAbs,
   readJsonCapped
 } from "./common.mjs";
-import { diffGate, resolveContractPaths } from "./guards.mjs";
+import { assertNotParking, diffGate, resolveContractPaths } from "./guards.mjs";
 import { checkGreen, readReviewVerdict } from "../evidence.mjs";
 import { contentFp, head, planFp } from "../git.mjs";
 import { matchesAny, toPosix } from "../glob.mjs";
@@ -59,6 +59,7 @@ export async function run(args = [], ctx = {}) {
     const { token } = parseArgs(args);
     const paths = resolveRun(cwd, gitOpts);
     const { run: runObj } = readRun(paths, { bundleRoot });
+    assertNotParking(runObj);
     const absPlanDir = planDirAbs(paths, runObj, fsImpl);
 
     const failures = [];

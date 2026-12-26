@@ -1,0 +1,142 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "04-park-settle",
+  "title": "Park a stuck plan and commit finished ones",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN park runs, THE SYSTEM SHALL save every changed file outside .swarm in one commit on swarm-parked/<specId>/<runId>, without moving HEAD, before it touches the index or the working tree."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN a second look at the files gives the same tree, THE SYSTEM SHALL restore exactly those paths to HEAD, also in the index; IF it differs, a path cannot be saved, or a nested repository is new, THEN THE SYSTEM SHALL stop and leave every file as it was."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN park ends, THE SYSTEM SHALL have written the handover with Outcome: parked, the reason, failed attempts, open findings and the branch, archived the run as parked, and stored the plan in the baseline."
+    },
+    {
+      "id": "AC-4",
+      "ears": "IF a task is running, or the run was not escalated and --needs-human is missing, THEN park SHALL refuse and change nothing."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN park runs again after it was cut off at any point, THE SYSTEM SHALL finish the remaining steps without overwriting the saved commit, and until then resume SHALL say that parking has begun and every command except status, resume, abort and park SHALL refuse."
+    },
+    {
+      "id": "AC-6",
+      "ears": "spec status SHALL show a parked plan as PARKED and the plans that depend on it as BLOCKED, start SHALL refuse a parked plan with E_PLAN_PARKED, and spec check SHALL not report errors of a parked plan."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHEN settle finds a closed plan whose HEAD, plan and content fingerprints match the archived run, THE SYSTEM SHALL commit it with the git hooks of the repo and add the commit to the ledger, also when an earlier call died between the two."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN close was cut off between the archive and the last rename, settle SHALL finish the handover before it commits."
+    },
+    {
+      "id": "AC-9",
+      "ears": "IF the proof or the commit fails, THEN settle SHALL commit nothing, store a halt and return E_SPEC_HALTED; IF a run is active in this checkout or the tree is clean, THEN it SHALL succeed and commit nothing."
+    },
+    {
+      "id": "AC-10",
+      "ears": "WHEN a human confirms spec approve --retry, THE SYSTEM SHALL make the parked plan READY again and commit that."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests-park",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-park.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Lost work is the worst failure of this spec.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "tests-settle",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-settle.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "They prove what may be committed without a human.",
+      "deps": [],
+      "acs": [
+        "AC-7",
+        "AC-8",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "park",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/git.mjs",
+        "scripts/lib/cmd/park.mjs",
+        "scripts/lib/cmd/spec-control.mjs",
+        "scripts/lib/cmd/guards.mjs",
+        "scripts/lib/cmd/close.mjs",
+        "scripts/lib/cmd/amend.mjs",
+        "scripts/lib/cmd/owner.mjs",
+        "scripts/lib/cmd/status.mjs",
+        "scripts/lib/cmd/check.mjs",
+        "scripts/lib/plancheck.mjs",
+        "scripts/schemas/run.schema.json",
+        "scripts/schemas/spec.schema.json"
+      ],
+      "weight": "heavy",
+      "weightReason": "It removes files from the working tree.",
+      "deps": [
+        "tests-park"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "settle",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/settle.mjs",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "It commits without a human.",
+      "deps": [
+        "tests-settle",
+        "park"
+      ],
+      "acs": [
+        "AC-7",
+        "AC-8",
+        "AC-9"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality",
+    "security"
+  ]
+}

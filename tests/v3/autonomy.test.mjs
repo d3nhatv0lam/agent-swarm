@@ -28,19 +28,19 @@ function startRun(cwd, planRelDir) {
 }
 
 describe("autonomy setting", () => {
-  test("AC-1 (TC-01): only manual and auto are valid", (t) => {
+  test("AC-1 (TC-01): only manual, auto and full are valid", (t) => {
     const { repoRoot } = makeTestFirstRepo(t);
     const read = (o) => {
       fs.writeFileSync(configFile(repoRoot), configText(o));
       return readConfig(resolveRun(repoRoot), { bundleRoot: REPO_ROOT });
     };
-    for (const autonomy of ["manual", "auto"]) {
+    for (const autonomy of ["manual", "auto", "full"]) {
       const res = read({ autonomy });
       assert.equal(res.status, "ok", `${autonomy}: ${JSON.stringify(res.errors)}`);
       assert.equal(res.config.autonomy, autonomy);
     }
     assert.equal(read({}).status, "ok");
-    for (const autonomy of ["AUTO", "", true, null]) assert.equal(read({ autonomy }).status, "invalid", JSON.stringify(autonomy));
+    for (const autonomy of ["AUTO", "FULL", "", true, null]) assert.equal(read({ autonomy }).status, "invalid", JSON.stringify(autonomy));
   });
 
   test("AC-2 (TC-02): the main session is asked with old value, new value and explanation; a subagent is denied", (t) => {
@@ -59,6 +59,19 @@ describe("autonomy setting", () => {
       assert.equal(denied.verdict, "deny", denied.reason);
       assert.match(denied.reason, /main session/);
     }
+  });
+
+  // docs/specs/2026-12-25-autonomy-full, plan 01.
+  test("AC-1 (TC-01, full): the question for a config edit names what full allows", (t) => {
+    const { repoRoot } = makeTestFirstRepo(t);
+    fs.writeFileSync(configFile(repoRoot), configText({ autonomy: "auto" }));
+    const asked = propose(repoRoot, configText({ autonomy: "full" }));
+    assert.equal(asked.verdict, "ask", asked.reason);
+    assert.ok(asked.reason.includes('autonomy "auto" -> "full"'), asked.reason);
+    const added = asked.reason.split(EXPLANATION)[1];
+    assert.equal(typeof added, "string", `the present sentence stays: ${asked.reason}`);
+    // With "full", `finish` can merge and release (contracts.md, INV-04).
+    for (const word of [/\bfull\b/, /\bmerg/, /\breleas/]) assert.match(added, word);
   });
 
   test("AC-2, AC-6 (TC-02, TC-12): with auto, a run still blocks commit, push and changes to the setting", (t) => {

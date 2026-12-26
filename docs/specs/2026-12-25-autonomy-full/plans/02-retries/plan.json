@@ -1,0 +1,98 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "02-retries",
+  "title": "One escalation round and limits for retries",
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN escalate runs with full for the first time in a run, THE SYSTEM SHALL raise all four caps of that run by one and turn blocked tasks into failed ones."
+    },
+    {
+      "id": "AC-2",
+      "ears": "IF the run was already escalated, THEN escalate SHALL refuse with E_ATTEMPTS_EXHAUSTED; IF autonomy is not full, THEN it SHALL refuse with E_HUMAN_REQUIRED."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN a task that failed with an error, or was reopened after the escalation, starts in an escalated run, THE SYSTEM SHALL use the heavy model list; for every other task it SHALL keep the list of its weight."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHEN an escalated task starts with a model that already worked on it while the list has another entry of the owner harness, THE SYSTEM SHALL return the warning model-reused and still start the task."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN plan amend resets the same task a second time in a run without a human, THE SYSTEM SHALL refuse with E_ATTEMPTS_EXHAUSTED and change nothing, in every autonomy mode."
+    },
+    {
+      "id": "AC-6",
+      "ears": "WHEN a human confirms the reset at a terminal, THE SYSTEM SHALL always reset and SHALL not count it."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHEN a review starts with full after a resume and the earlier start of that kind has no verdict, THE SYSTEM SHALL count it as interrupted and not as an attempt, at most 6 times per kind."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN resume succeeds, THE SYSTEM SHALL return and print the running tasks and the reviews without a verdict."
+    }
+  ],
+  "contracts": [
+    "contracts.md"
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/v3/autonomy-full-retries.test.mjs",
+        "tests/v3/tasks-reviews-amend.test.mjs"
+      ],
+      "weight": "heavy",
+      "weightReason": "Limits are easy to test at the wrong side of the boundary.",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8"
+      ]
+    },
+    {
+      "id": "retries",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/escalate.mjs",
+        "scripts/lib/cmd/common.mjs",
+        "scripts/lib/cmd/task.mjs",
+        "scripts/lib/cmd/review.mjs",
+        "scripts/lib/cmd/amend.mjs",
+        "scripts/lib/cmd/owner.mjs",
+        "scripts/schemas/run.schema.json",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "normal",
+      "weightReason": "One counter rule at each known place.",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

@@ -265,18 +265,27 @@ export function isTestShaped(glob, testGlobs = DEFAULT_TEST_GLOBS) {
   return null;
 }
 
-export function isClosed(specDir, planId, fsOverride) {
+function handoverStartsWith(line, specDir, planId, fsOverride) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   if (typeof specDir !== "string" || !specDir || typeof planId !== "string" || !planId) {
     return false;
   }
   const handoverPath = path.join(specDir, "plans", planId, "handover.md");
   const read = readRegularCapped(fsImpl, handoverPath);
-  if (read.status !== "ok") {
-    return false;
+  return read.status === "ok" && read.text.split(/\r?\n/, 1)[0] === line;
+}
+
+export const isClosed = (specDir, planId, fsOverride) => handoverStartsWith("Outcome: closed", specDir, planId, fsOverride);
+export const parkedOutcome = (specDir, planId, fsOverride) => handoverStartsWith("Outcome: parked", specDir, planId, fsOverride);
+
+/** The ids of the plans that need a parked plan, directly or through others. The parked ones are not in it. */
+export function blockedByParked(plans, parkedIds) {
+  const stuck = new Set(parkedIds);
+  for (let before = -1; before < stuck.size; ) {
+    before = stuck.size;
+    for (const p of plans) if ((p.deps ?? []).some((d) => stuck.has(d))) stuck.add(p.id);
   }
-  const firstLine = read.text.split(/\r?\n/, 1)[0];
-  return firstLine === "Outcome: closed";
+  return [...stuck].filter((id) => !parkedIds.includes(id));
 }
 
 export function lessonsFailure(handoverText, changedPaths = []) {
@@ -703,7 +712,8 @@ function readSpecJson(absSpecDir, activeSchemas, fsImpl) {
   return { specObj, errors, planIds, uniqueEntries };
 }
 
-export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs: fsOverride } = {}) {
+/** `parked` holds the ids that the baseline has as parked; a parked handover counts as well. */
+export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs: fsOverride, parked = [] } = {}) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const activeSchemas = schemas ?? getDefaultSchemas();
   const absSpecDir = path.resolve(specDir);
@@ -756,6 +766,10 @@ export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs
         plans.push({ id: p.id, closed: true, errors: [], warnings: [] });
         continue;
       }
+      if (parked.includes(p.id) || parkedOutcome(absSpecDir, p.id, fsImpl)) {
+        plans.push({ id: p.id, closed: false, parked: true, errors: [], warnings: [] });
+        continue;
+      }
       const planPath = path.join(absSpecDir, "plans", p.id);
       const res = checkPlanInternal(planPath, { schemas: activeSchemas, testGlobs, fs: fsImpl });
       plans.push({ id: p.id, closed: false, errors: res.errors, warnings: res.warnings });
@@ -806,7 +820,7 @@ export function checkSpec(specDir, { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs
 
 export function specStatus(
   specDir,
-  { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs: fsOverride, run = null, runs = null } = {}
+  { schemas, testGlobs = DEFAULT_TEST_GLOBS, fs: fsOverride, run = null, runs = null, parked = [] } = {}
 ) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const activeSchemas = schemas ?? getDefaultSchemas();
@@ -882,6 +896,8 @@ export function specStatus(
     let status;
     if (closedMap.get(p.id)) {
       status = "CLOSED";
+    } else if (parked.includes(p.id) || parkedOutcome(absSpecDir, p.id, fsImpl)) {
+      status = "PARKED";
     } else if (activeInfo) {
       status = activeInfo.status;
     } else if (inCycle.has(p.id) || hasUnknownDep.has(p.id)) {

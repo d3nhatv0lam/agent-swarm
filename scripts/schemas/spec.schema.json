@@ -69,6 +69,7 @@
   },
   "x-derivedStatus": {
     "CLOSED": "plans/<id>/handover.md exists and its first line is `Outcome: closed`",
+    "PARKED": "the first line of handover.md is `Outcome: parked`, or the baseline has the plan in `parked`",
     "ACTIVE": "resolveRun() finds current/run.json with this planId",
     "BLOCKED": "some dep is not CLOSED",
     "READY": "plan check passes and all deps CLOSED",
@@ -76,6 +77,7 @@
   },
   "x-derivedStatusPrecedence": [
     "CLOSED",
+    "PARKED",
     "ACTIVE",
     "PAUSED",
     "INVALID",

@@ -8,16 +8,17 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { loadRoleDefaults } from "./agents.mjs";
+import { isFull } from "./baseline.mjs";
 import { configEditDecision } from "./config-edit.mjs";
 import { MAX_FILE_BYTES } from "./errors.mjs";
 import { git } from "./git.mjs";
 import { relativeTo, resolveRealPath } from "./glob.mjs";
-import { inspect, withDrivePaths } from "./hook-rules.mjs";
+import { gitSub, inspect, withDrivePaths } from "./hook-rules.mjs";
 import { allowedWrite, isAmbiguousUnpinned, resolveV3Session, specDirOf } from "./perm.mjs";
 import { LOCKFILES } from "./plancheck.mjs";
 import { publishDecision } from "./publish.mjs";
 import { readingPaths, readOnlyCommandWrites } from "./readonly-rules.mjs";
-import { PROTECTED_STATE_FILES, readRun } from "./run.mjs";
+import { PROTECTED_STATE_FILES, readRun, runDirOf } from "./run.mjs";
 import { loadSchemas, primaryConfigFileForLinkedWorktree, readConfig } from "./schema.mjs";
 import { plain, scan, scanPowerShell } from "./shell-scan.mjs";
 import { commandStart } from "./wrappers.mjs";
@@ -36,6 +37,20 @@ const IS_WIN = process.platform === "win32";
 const FORBIDDEN_SESSION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const deny = (reason) => ({ verdict: "deny", reason });
+
+/** A real path inside the autonomy baseline folder of any checkout. */
+const STATE_DIR = path.basename(path.dirname(runDirOf(".")));
+const inAutoDir = (real) => real.toLowerCase().split(/[\\/]/).some((name, i, all) => name === "auto" && all[i - 1] === STATE_DIR);
+
+const isCheckout = (dir) => fs.existsSync(path.join(dir, ".git"));
+
+/** A command of the group "lose" that also takes files which git does not know, such as the autonomy baseline. */
+function losesUntracked([prog, ...args]) {
+  const [sub, rest] = prog === "git" ? gitSub(args) : [];
+  if (sub !== "stash") return sub === "clean";
+  const end = rest.indexOf("--");
+  return rest.slice(0, end < 0 ? rest.length : end).some((a) => /^(-[^-m]*[ua]|--(all|include-untracked)$)/.test(a)); // after -m comes the message
+}
 
 function commandEntriesFor(ctx, repoRoot) {
   if (Array.isArray(ctx.commandEntries) && ctx.commandEntries.length === ctx.commands.length) {
@@ -78,10 +93,11 @@ function unresolvable(p, isPs) {
   return p.includes("{") && /[{,][/~]|(^|[{,/}])\.\.($|[{,/}])/.test(p);
 }
 
-/** Where a role may read through a reading command: the repo and the bundle, but of the reviews only its own earlier verdict. */
-function readScope(owns, repoReal, stateReal, bundleReal) {
+/** Where a role may read through a reading command: the repo and the bundle; of the reviews its own earlier verdict and, for the spec-reviewer, the proposed amendment. */
+function readScope({ role, owns }, repoReal, stateReal, bundleReal) {
   const reviews = normAbs(path.join(stateReal, "current", "reviews"));
-  const earlier = (owns ?? []).map((o) => normAbs(path.join(reviews, `${path.basename(o, ".md")}.prev.md`)));
+  const open = (owns ?? []).map((o) => normAbs(path.join(reviews, `${path.basename(o, ".md")}.prev.md`)));
+  if (role === "spec-reviewer") open.push(normAbs(path.join(reviews, "amend.diff.md")));
   const inRepo = (abs) => isSameOrInside(normAbs(abs), repoReal);
   return {
     inRepo,
@@ -94,7 +110,7 @@ function readScope(owns, repoReal, stateReal, bundleReal) {
     mayRead(p, from, isPs) {
       if (unresolvable(p, isPs)) return false;
       const real = normAbs(resolveFrom(from, p));
-      if (isSameOrInside(real, reviews)) return real === reviews || earlier.includes(real);
+      if (isSameOrInside(real, reviews)) return real === reviews || open.includes(real);
       return isSameOrInside(real, repoReal) || isSameOrInside(real, bundleReal);
     }
   };
@@ -119,7 +135,7 @@ function checkRoleCommands(entries, roleEntry, inspected, repoReal, stateReal, w
     : null;
   const declared = (roleEntry.declared ?? []).map((e) => e.split(" ")); // commands.readOnly in the repo config
   if (!allow && !roleEntry.readOnly) return null;
-  const scope = readScope(roleEntry.owns, repoReal, stateReal, bundleReal);
+  const scope = readScope(roleEntry, repoReal, stateReal, bundleReal);
 
   for (let idx = 0; idx < entries.length; idx++) {
     const cmd = entries[idx].command;
@@ -379,11 +395,13 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     : Array.isArray(ctx?.commandEntries)
       ? ctx.commandEntries
       : [];
-  const declared = cmdEntries.length > 0 && paths ? readConfig(paths, bundleRoot ? { bundleRoot } : {}).config?.commands : null;
+  const config = cmdEntries.length > 0 && paths ? readConfig(paths, bundleRoot ? { bundleRoot } : {}).config : null;
+  const declared = config?.commands;
   const wrappers = declared?.wrappers ?? [];
+  const release = isFull(config) ? config.finish?.release : undefined;
   const inspected = cmdEntries.map((entry) => {
     const entryCwd = entry.cwd ? normAbs(entry.cwd) : repoReal;
-    return { cwd: entryCwd, ...inspectEntry(entry.command, { shell: entry.shell, windows: IS_WIN, repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers, longName }) };
+    return { cwd: entryCwd, ...inspectEntry(entry.command, { shell: entry.shell, windows: IS_WIN, repoRoot: repoReal, protectedRoots, cwd: entryCwd, wrappers, release, longName, isCheckout }) };
   });
   const findHit = (...groups) => {
     for (const item of inspected) {
@@ -403,10 +421,14 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const asks = []; // reasons to ask the human; any deny below wins over them
   const allowed = () => (asks.length > 0 ? { verdict: "ask", reason: asks.join("; ") } : PASS);
 
-  // 1. File-tool checks: bundle/hook config (always), protected state/archive and repo config (when paths is present).
+  // 1. File-tool checks: bundle/hook config and any checkout's autonomy baseline (always), protected state/archive and repo config (when paths is present).
   for (const p of editPaths) {
-    if (isBundleOrHookConfig(normAbs(p))) {
+    const real = normAbs(p);
+    if (isBundleOrHookConfig(real)) {
       return deny(`[E_BUNDLE_WRITE] Writing to bundle or hook config is forbidden: ${p}`);
+    }
+    if (inAutoDir(real)) {
+      return deny(`[E_STATE_WRITE] Direct edits to the autonomy baseline are forbidden: ${p}`);
     }
   }
   if (paths) {
@@ -415,7 +437,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
     const protectedFilesReals = [
       ...PROTECTED_STATE_FILES.map((name) => normAbs(path.join(paths.currentDir, name)))
     ];
-    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir) && fs.existsSync(path.join(path.dirname(real), "..", ".git"));
+    const isConfig = (real) => path.basename(real) === path.basename(configReal) && path.basename(path.dirname(real)) === path.basename(paths.swarmDir) && isCheckout(path.join(path.dirname(real), ".."));
     for (const p of editPaths) {
       const real = normAbs(p);
       if (protectedFilesReals.includes(real) || isSameOrInside(real, archiveReal)) {
@@ -473,7 +495,7 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
   const branches = new Map();
   for (const item of inspected) {
     for (const hit of item.hits) {
-      if (hit.group !== "optIn" && hit.group !== "publish" && hit.group !== "deploy") continue;
+      if (!["optIn", "publish", "release", "deploy"].includes(hit.group)) continue;
       const d = publishDecision(hit, {
         paths,
         cwd: item.cwd,
@@ -485,6 +507,14 @@ export function guardV3(ctx, { paths = null, bundleRoot = null, env = process.en
       });
       if (d?.verdict === "deny") return d;
       if (d?.verdict === "ask") asks.push(d.reason);
+    }
+  }
+
+  // With autonomy full such a command can take the baseline away; during a run section 5 refuses it.
+  if (!running && isFull(config)) {
+    h = inspected.flatMap((item) => item.hits).find((hit) => hit.group === "lose" && losesUntracked(hit.argv));
+    if (h) {
+      return deny(`[E_STATE_WRITE] git clean with force, and git stash with untracked or ignored files, are denied with autonomy full: they can take away the autonomy baseline (use git stash without those options, or ask the user to run it): ${said(h)}`);
     }
   }
 

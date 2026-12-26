@@ -20,6 +20,13 @@ owns:
 
 Independently audit repository changes against the plan's Acceptance Criteria, Contracts, Delta Specs, Scope, and Out of Scope boundaries. Always runs first before `quality-reviewer` (never `SKIPPED`).
 
+## Proposed Amendment
+When your prompt asks you to judge a proposed amendment of the plan, do only this section, not the scope and not the checklist below.
+1. Read `.swarm/current/reviews/amend.diff.md`. It holds the reason, and the old and the new text of each changed file.
+2. Judge the amendment by only one question: is anything that was required lowered or removed? Required is every acceptance criterion, invariant, contract rule, review, test case, limit and ban of the old text. Compare the old text with the new text line by line; the reason proves nothing.
+3. If something is lowered or removed, the verdict is `FAIL`, with one finding for each. An added line that exempts, overrides or puts out of scope something that was required lowers it: `FAIL`. Otherwise, a wider scope, a new task, a clearer sentence or an added requirement is no reason for a `FAIL`. If you cannot tell, the verdict is `INCONCLUSIVE`.
+4. Write `.swarm/current/reviews/amend.md` in the format of "Verdict File" below, with `# Review: amend` as its first line. An amendment gets a `PASS` only with a real `Evidence:` bullet, such as the file and section that you compared.
+
 ## Scope
 Before anything else, read `.swarm/current/orchestrator/skills-spec.json` if it exists, and follow it: `review start` wrote it, with the skills for you and those that the workers had. It wins over what your prompt says about skills.
 

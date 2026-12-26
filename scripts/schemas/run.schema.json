@@ -69,7 +69,8 @@
     "outcome": {
       "enum": [
         "closed",
-        "aborted"
+        "aborted",
+        "parked"
       ],
       "description": "Set only in the archived copy."
     },
@@ -98,6 +99,104 @@
     "createdAt": {
       "type": "string",
       "format": "date-time"
+    },
+    "escalated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "reason"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "description": "Set by escalate: every retry cap of this run is one higher."
+    },
+    "parking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "reason",
+        "needsHuman",
+        "commit"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "needsHuman": {
+          "type": "boolean"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "Holds the files of the run; the branch swarm-parked/<specId>/<runId> points at it."
+        }
+      },
+      "description": "Set while park works; until it is finished, only status, resume, abort and park are allowed."
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "oldFp",
+        "newFp",
+        "reason",
+        "model",
+        "effort"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "oldFp": {
+          "$ref": "#/$defs/sha256"
+        },
+        "newFp": {
+          "$ref": "#/$defs/sha256"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            null
+          ]
+        }
+      },
+      "description": "An amendment that waits for the verdict in reviews/amend.md (autonomy full)."
+    },
+    "proposals": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Counts plan amend --propose in this run; limited by maxReviewStarts."
+    },
+    "proposalInterrupts": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "description": "Proposals that did not count, because the session died during the review."
     },
     "tasks": {
       "type": "array",
@@ -210,6 +309,10 @@
                 },
                 "reason": {
                   "type": "string"
+                },
+                "human": {
+                  "type": "boolean",
+                  "description": "On a reset that a human confirmed; such a reset does not count."
                 }
               }
             }
@@ -292,6 +395,11 @@
               "type": "integer",
               "minimum": 1,
               "description": "Counts review start calls for this kind since start or the last plan amend that a human confirmed."
+            },
+            "interrupted": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Starts that did not count as an attempt, because the session died during the review (autonomy full)."
             }
           }
         }
@@ -360,6 +468,10 @@
           "human": {
             "type": "boolean",
             "description": "true when ACs/contracts/invariants changed (R-006)."
+          },
+          "reviewed": {
+            "type": "boolean",
+            "description": "true when a reviewer approved it instead of a human (autonomy full)."
           },
           "rebasedFrom": {
             "type": "string",

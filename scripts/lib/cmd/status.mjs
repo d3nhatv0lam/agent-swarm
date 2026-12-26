@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SwarmError, envelope, exitFor, fail, planDirAbs, readJsonCapped } from "./common.mjs";
-import { resolveContractPaths } from "./guards.mjs";
+import { parkingInfo, resolveContractPaths } from "./guards.mjs";
 import { head, planFp } from "../git.mjs";
 import { readRun, resolveRun } from "../run.mjs";
 
@@ -80,6 +80,7 @@ export async function run(args = [], ctx = {}) {
         base: runObj.base,
         headMoved,
         planChanged,
+        parking: parkingInfo(runObj),
         tasks: runObj.tasks.map((t) => ({
           id: t.id,
           state: t.state,

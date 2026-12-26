@@ -38,10 +38,23 @@ export function resolveContractPaths(absPlanDir, snapshot, fsImpl = fs) {
   return Array.isArray(planObj?.contracts) ? planObj.contracts : [];
 }
 
+/** Once `park` has begun, only `status`, `resume`, `abort` and `park` may touch the run. */
+export function assertNotParking(run) {
+  if (!run.parking) return;
+  fail(
+    "E_BAD_TASK_STATE",
+    { parking: parkingInfo(run), hint: "parking this plan has begun: run d3n-swarm park --token <token> again to finish it (d3n-swarm resume returns a token)" },
+    "Parking this plan has begun"
+  );
+}
+
+/** `parking` in the results of `status` and `resume`. */
+export const parkingInfo = (run) => (run.parking ? { at: run.parking.at, reason: run.parking.reason } : null);
+
 export function loadActive(
   paths,
   token,
-  { bundleRoot, fs: fsOverride, needToken = true, allowPaused = false } = {}
+  { bundleRoot, fs: fsOverride, needToken = true, allowPaused = false, allowParking = false } = {}
 ) {
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const { run } = readRun(paths, { bundleRoot });
@@ -51,6 +64,7 @@ export function loadActive(
   if (!allowPaused && run.status === "PAUSED") {
     fail("E_PAUSED", {}, "Run is PAUSED");
   }
+  if (!allowParking) assertNotParking(run);
   const snapshot = readJsonCapped(fsImpl, path.join(paths.currentDir, "plan.snapshot.json"));
   return { run, snapshot };
 }

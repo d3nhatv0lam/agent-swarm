@@ -90,12 +90,13 @@ function ruleGroup(argv) {
   if (hit(PUBLISH) || (prog === "docker" && /^(build|buildx|compose)$/.test(pos[0]) && args.includes("--push"))) return "publish";
   if ((prog === "mvn" && pos.includes("deploy")) || (prog === "gradle" && pos.some((p) => /(^|:)publish$/.test(p)))) return "publish";
   if (prog === "gh" && pos[0] === "api" && pos.some((p) => /\/pulls\/[^/]+\/merge$/.test(p)) && /(^| )(-X ?|--method[ =])PUT( |$)/i.test(args.join(" "))) return "publish";
+  if (prog === "gh" && pos[0] === "workflow" && pos[1] === "run") return "release";
   if (hit(DEPLOY) || (prog === "vercel" && args.includes("--prod"))) return "deploy";
   if (!args.some((a) => FROZEN.test(a)) && (hit(DEPS) || (prog === "yarn" && pos.length === 0 && args.length === 0))) return "deps";
   return null;
 }
 
-function gitSub(args) {
+export function gitSub(args) {
   let i = 0;
   while (i < args.length && args[i].startsWith("-")) i += VALUE_OPTS.git.has(args[i]) ? 2 : 1;
   return [args[i], args.slice(i + 1)];
@@ -114,18 +115,20 @@ function gitGroup(args) {
 }
 
 const HOOK_FILE = /(^|\/)(\.claude\/settings(\.local)?\.json|\.codex\/(hooks\.json|config\.toml)|\.agents\/hooks\.json)$/i;
-const STATE = /(^|\/)\.swarm($|\/?[*{]|\/(current|archive)($|[/*{])|\/config\.json$)/i;
+const STATE = /(^|\/)\.swarm($|\/?[*{]|\/(current|archive|auto)($|[/*{])|\/config\.json$)/i;
 const PROTECTED_DIR = /(^|\/)\.(swarm|claude|codex|agents)(\/|$)/i;
+const REMOVERS = new Set(words("rm rmdir rd del erase unlink remove-item mv move move-item rename ren rename-item"));
 const fold = (p) => (/^[a-z]:/i.test(p) ? p.toLowerCase() : p), inRoot = (p, root) => Boolean(root) && (fold(p) === fold(root) || fold(p).startsWith(fold(root) + "/"));
 const expandHome = (p) => p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir().replaceAll("\\", "/"));
 
 const DRIVE = /^[A-Za-z]:[/\\]/;
 
 /** "state" | "bundle" | "hookConfig" | null. Absolute and ~ paths count only inside the repo or a protected root, but one with a drive counts anywhere, because the repo may have a second name there; ~ only inside a protected root. */
-function protectedGroup(raw, { repoRoot, protectedRoots, fromCwd = false }) {
+function protectedGroup(raw, prog, { repoRoot, protectedRoots, isCheckout, fromCwd = false }) {
   let p = path.posix.normalize(expandHome(raw ?? "").replace(/^(\$PWD|\$\{PWD\})(?=\/)/, ".")).replace(/(.)\/$/, "$1");
   if (protectedRoots.some((r) => inRoot(p, r))) return "bundle";
-  if (/\/\.swarm\/config\.json$/i.test(p)) return "state"; // any checkout's
+  if (/\/\.swarm\/(config\.json$|auto($|[/*{]))/i.test(p)) return "state"; // any checkout's
+  if (REMOVERS.has(prog) && /\/\.swarm($|\/?[*{])/i.test(p) && isCheckout(p.replace(/\/\.swarm[^/]*(\/[^/]*)?$/i, "/"))) return "state";
   if (/^(~|\$HOME|\$\{HOME\})/.test(raw)) return null;
   if (p.startsWith("/") || (fromCwd && DRIVE.test(p))) { if (!inRoot(p, repoRoot)) return null; p = p.slice(repoRoot.length + 1); }
   if (/(^|\/)\.agents\/plugins\/agent-swarm($|\/)/.test(p)) return "bundle";
@@ -184,11 +187,11 @@ function targetsOf(argv, words, ps, spend) {
   return MAKERS.has(prog) ? plain.filter((p) => !isHookDir(p)) : plain;
 }
 
-/** @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[], tooLarge: boolean}} with `tooLarge` the rest of the command is not judged */
-export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null, wrappers = [], longName = () => null, shell = null } = {}) {
+/** `release`: the commands that only `d3n-swarm finish` may run. @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[], tooLarge: boolean}} with `tooLarge` the rest of the command is not judged */
+export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = null, wrappers = [], release = [], longName = () => null, isCheckout = () => false, shell = null } = {}) {
   protectedRoots = protectedRoots.map((r) => r.replaceAll("\\", "/")); const hits = [], writes = [], writeEntries = [], onDrive = DRIVE.test(cwd ?? repoRoot ?? "");
   const slashed = (p) => (p && onDrive ? p.replaceAll("\\", "/").replace(/\/$/, "") : p); // elsewhere a backslash is part of the name
-  const opts = { repoRoot: slashed(repoRoot), protectedRoots };
+  const opts = { repoRoot: slashed(repoRoot), protectedRoots, isCheckout };
   const isRooted = (p) => /^[/~$]/.test(p) || (onDrive && DRIVE.test(p));
   const keepBase = (p) => (p && (protectedRoots.some((r) => inRoot(expandHome(p), r)) || (!/^(~|\$HOME)/.test(p) && PROTECTED_DIR.test(p))) ? p : "");
   const normDir = (p) => (p ? path.posix.normalize(p.replace(/\\/g, "/")).replace(/(.)\/$/, "$1") : "");
@@ -204,7 +207,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
   }).join("/"));
   // In PowerShell `\a` is on the drive of the current folder.
   const located = (word, dir, ps) => long(ps && onDrive && /^\/(?!\/)/.test(word) ? (cwd ?? repoRoot).slice(0, 2) + word : word, dir);
-  const spend = workLimit();
+  const spend = workLimit(), starts = release.map((entry) => argvOf(entry, wrappers)).filter((entry) => entry.length > 0);
   let moved = false;
   const moves = (prog, args) => {
     if (/^(cd|pushd|popd|chdir|set-location)$/.test(prog) || (prog === "gh" && args[0] === "pr" && args[1] === "checkout")) return true;
@@ -227,7 +230,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
       if (fromCwd) full = path.posix.normalize(`${slashed(cwd)}/${full}`);
       writes.push(full);
       writeEntries.push({ target: curDir && !/^[/~$]/.test(target) && !DRIVE.test(target) ? path.posix.normalize(`${curDir}/${target}`) : target, isMaker });
-      const group = protectedGroup(full, { ...opts, fromCwd }) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, trimmed(expandHome(full)))) ? "bundle" : null);
+      const group = protectedGroup(full, argv[0], { ...opts, fromCwd }) ?? (/^(rm|rmdir|rd|del|remove-item)$/.test(argv[0]) && protectedRoots.some((r) => inRoot(r, trimmed(expandHome(full)))) ? "bundle" : null);
       // The guard lets a worker create its own task folder. It checks the target from here and from the start folder, since a `cd` may fail or end with its subshell.
       if (group) hits.push({ group, argv, ...(isMaker && /^(mkdir|md)$/.test(argv[0]) ? { mkdir: [writeEntries.at(-1).target, target] } : {}) });
     };
@@ -256,6 +259,7 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
         curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(to.startsWith("/") || DRIVE.test(to) || !curDir ? to : `${curDir}/${to}`);
         continue;
       }
+      if (starts.some((entry) => entry.every((w, i) => argv[i]?.replace(/^\.\//, "") === w.replace(/^\.\//, "")))) hits.push({ group: "release", argv });
       if (depth < 3 && (SHELLS.has(prog) || prog === "eval" || (ps && prog === "iex"))) {
         const raw = (seg.raw ?? seg.words).slice(lead.length); // a backslash is no separator in bash
         const i = /^(eval|iex)$/.test(prog) ? 0 : raw.findIndex((a, k) => k > 0 && /^(-[a-z]*c|-command|\/c)$/i.test(a));
