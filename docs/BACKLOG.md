@@ -59,7 +59,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **Parallel groups with "full": small gaps** *(2026-12-26, all in the [handover of `05-parallel-groups`](specs/2026-12-25-autonomy-full/plans/05-parallel-groups/handover.md))*
   - **`merging` should hold the target branch,** and be cleared after a failure that is no cut-off. Otherwise a merge can go on in another branch, or a later undo can revert an uncommitted edit.
-  - **Time limits of the hook tests are missed on a busy machine** since `autonomy-full-groups.test.mjs` (45 s) runs beside them. Make that file lighter; do not raise the limits.
+  - **Time limits of the hook tests are missed on a busy machine,** with and without the new group tests: `PowerShell: pipes after --%` takes 86 ms of 100 when its file runs alone. Measure it more reliably or make the reading faster; do not raise the limit.
 
 ## Design Quality
 

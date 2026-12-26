@@ -41,7 +41,7 @@ Proof: a merge commit enters the ledger by its message and second parent; extra 
 
 Tests: no test for an unreadable archive and for about 12 conditions of low risk (list in the exit record of the test task). The test file takes about 45 s.
 
-The suite became less stable on a busy machine: in 3 of 8 full runs with the new file, time limits of hook tests were missed (`powershell-tool.test.mjs:723` at 109 and 118 ms of 100, `perf-p2.test.mjs`). These files pass alone, the hook did not change, and one run without the new file was green and 20 s shorter. So the load of the new file probably adds to it. The last `verify` before `close` is green. Next: call the commands in-process where nothing is cut off.
+Time limits of hook tests are missed on a busy machine (`powershell-tool.test.mjs:723`, once `perf-p2.test.mjs`). The new test file is not the main cause: in a copy, run in turns, 3 of 4 full runs with it and 2 of 4 without it were red. The heaviest PowerShell case takes 86 ms of its 100 ms when its file runs alone, so the margin is too small. The hook did not change in this plan. The last `verify` before `close` is green.
 
 ## Pitfalls & Lessons
 - A missing marker does not mean that nothing happened: check the archive too before deleting. Added to `docs/LESSONS.md`.
