@@ -13,7 +13,7 @@ import {
   planDirAbs,
   readJsonCapped
 } from "./common.mjs";
-import { snapshotPlan } from "./guards.mjs";
+import { assertNotParking, snapshotPlan } from "./guards.mjs";
 import { approveTexts, contractName, isFull } from "../baseline.mjs";
 import { changesBetween, show } from "../config-edit.mjs";
 import { confirmHuman } from "../human.mjs";
@@ -380,6 +380,7 @@ export async function amend(args = [], ctx = {}) {
     // Pre-checks in AC-7 order (exempt from E_PLAN_CHANGED)
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
+    assertNotParking(run);
     if (run.status === "PAUSED") {
       fail("E_PAUSED", {}, "Run is PAUSED");
     }

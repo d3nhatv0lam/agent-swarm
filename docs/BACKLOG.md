@@ -53,6 +53,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Late PASS of an older proposal** *(accepted)*: let the reviewer quote `newFp` in `amend.md` and compare it.
   - **Small ones:** resolve contract names of other plans before comparing; filter `compare()` by name instead of position; fence `--reason` in `amend.diff.md`; do not follow a linked file in `--discard`.
 
+- **`park` and `settle`: small gaps** *(2026-12-26, all in the [handover of `04-park-settle`](specs/2026-12-25-autonomy-full/plans/04-park-settle/handover.md))*
+  - **Can stop an unattended run:** `git check-ignore` in `park` should warn instead of halting; `node_modules/` that only the parked run ignored makes the next `start` refuse.
+  - **Proof of `settle`:** it does not see an executable bit or a new file in the spec folder that no plan names.
+
 ## Design Quality
 
 - **Order of the next work** *(2026-12-23, agreed with the user)*

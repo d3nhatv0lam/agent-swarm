@@ -53,6 +53,9 @@ function formatCliHelp() {
     "    [--effort <lvl>] [--full] --token <t>                 (a repeat covers only what changed, unless --full)",
     "  escalate --reason <text> --token <t>                    One more round after a retry cap, once per run (autonomy full)",
     "  halt <spec-dir> --reason <text>                         Stop a spec until a human approves it (autonomy full)",
+    "  park --reason <text> [--needs-human] --token <t>        Put a stuck plan aside; its files go to a branch (autonomy full)",
+    "  park <plan-dir> --reason <text>                         Put a plan aside that has no run (autonomy full)",
+    "  settle <spec-dir> [--message <text>]                    Commit a closed or parked plan with proof (autonomy full)",
     "  close --token <t>                                       Verify gates, handover, lessons, and archive run",
     "  pause | resume [--as <h>] | takeover --as <h> | abort   Interactive TTY human controls",
     "  update                                                  Update the CLI, hooks and skills to the latest npm version",
@@ -138,6 +141,16 @@ async function runHalt(rest, ctx) {
   return mod.halt(rest, ctx);
 }
 
+async function runPark(rest, ctx) {
+  const mod = await import("./lib/cmd/park.mjs");
+  return mod.run(rest, ctx);
+}
+
+async function runSettle(rest, ctx) {
+  const mod = await import("./lib/cmd/settle.mjs");
+  return mod.run(rest, ctx);
+}
+
 async function runSpec(rest, ctx) {
   const sub = rest[0];
   if (sub === "approve") {
@@ -178,6 +191,8 @@ const COMMANDS = {
   spec: runSpec,
   halt: runHalt,
   escalate: runEscalate,
+  park: runPark,
+  settle: runSettle,
   verify: runVerify,
   update: runUpdate
 };
@@ -185,6 +200,8 @@ const COMMANDS = {
 function warningLines(warnings) {
   return [`warnings: ${warnings.length}`, ...warnings.map((w) => `warning: ${formatErrorEntry(w)}`)];
 }
+
+const parkingText = (parking) => (parking ? sanitizeLine(parking.reason) : "none");
 
 async function formatHumanSuccess(subcmd, rest, result) {
   switch (subcmd) {
@@ -206,6 +223,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
         `base: ${result.base}`,
         `headMoved: ${result.headMoved}`,
         `planChanged: ${result.planChanged}`,
+        `parking: ${parkingText(result.parking)}`,
         `tasks: ${Array.isArray(result.tasks) ? result.tasks.length : 0}`
       ].join("\n") + "\n";
     case "close":
@@ -219,10 +237,17 @@ async function formatHumanSuccess(subcmd, rest, result) {
         ? result.running.join(", ")
         : "none";
       const proposal = result.proposal ? (result.proposal.verdict ?? "no verdict") : "none";
-      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\nproposal: ${proposal}\nplanChanged: ${result.planChanged}\n`;
+      return `token: ${result.token}\nrunning: ${running}\nreviews: ${result.reviews.join(", ") || "none"}\nproposal: ${proposal}\nplanChanged: ${result.planChanged}\nparking: ${parkingText(result.parking)}\n`;
     }
     case "escalate":
       return `escalated: ${result.escalated}\nunblocked: ${result.unblocked.join(", ") || "none"}\n`;
+    case "park": {
+      const lines = ["parked", "branch", "handover", "archived"].map((key) => `${key}: ${result[key] ?? "none"}`);
+      if (result.warnings.length > 0) lines.push(...warningLines(result.warnings));
+      return `${lines.join("\n")}\n`;
+    }
+    case "settle":
+      return ["committed", "planId", "kind", "active", "merging"].map((key) => `${key}: ${result[key] ?? "none"}\n`).join("");
     case "takeover":
       return `token: ${result.token}\n`;
     case "halt":
@@ -494,8 +519,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|verify|update`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|verify|update"
     );
     const res = envelope(err);
     if (wantsJson) {

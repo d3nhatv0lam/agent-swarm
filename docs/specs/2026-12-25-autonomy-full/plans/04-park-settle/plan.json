@@ -90,6 +90,8 @@
         "scripts/lib/cmd/park.mjs",
         "scripts/lib/cmd/spec-control.mjs",
         "scripts/lib/cmd/guards.mjs",
+        "scripts/lib/cmd/close.mjs",
+        "scripts/lib/cmd/amend.mjs",
         "scripts/lib/cmd/owner.mjs",
         "scripts/lib/cmd/status.mjs",
         "scripts/lib/cmd/check.mjs",

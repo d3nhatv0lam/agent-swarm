@@ -32,6 +32,8 @@ A plan that cannot go on is put aside without losing its files, so that the next
 - `scripts/lib/cmd/park.mjs` — code-agent (`park`)
 - `scripts/lib/cmd/spec-control.mjs` — code-agent (`park`)
 - `scripts/lib/cmd/guards.mjs` — code-agent (`park`)
+- `scripts/lib/cmd/close.mjs` — code-agent (`park`)
+- `scripts/lib/cmd/amend.mjs` — code-agent (`park`)
 - `scripts/lib/cmd/owner.mjs` — code-agent (`park`)
 - `scripts/lib/cmd/status.mjs` — code-agent (`park`)
 - `scripts/lib/cmd/check.mjs` — code-agent (`park`)
@@ -52,7 +54,7 @@ The shared contracts are in `docs/specs/2026-12-25-autonomy-full/contracts.md`; 
 - The list of paths comes from the diff between `HEAD` and that commit, not from `git status`. Deleting is allowed only for a path that is in the commit and not in `HEAD`. Tried in git 2.56: restoring only the files leaves staged entries behind and the next `start` refuses the tree, so the index entries are reset too.
 - The task `settle` owns `scripts/swarm.mjs` and adds both commands there. Tests of `park` therefore call the command function with `makeCmdCtx`; the settle tests also run both through the CLI.
 - The order of the seven steps in C-07 is part of the contract. Each step first looks whether it is done.
-- `loadActive()` in `cmd/guards.mjs` is the one place for the check of `run.parking`.
+- `loadActive()` in `cmd/guards.mjs` checks `run.parking`. `close` and plain `plan amend` do not call it and use the same check.
 - `settle` compares with `run.json` in `.swarm/archive/<specId>/<runId>/`: `base` equals `HEAD`, `planFp()`, and `contentFp()` with the same `excludeDirs` as `close.mjs`. The temporary handover of `close` is `.handover.md.tmp-<pid>-<hex>` in the plan folder.
 - In a linked worktree `.git` is a file; ask git for the path of the index lock.
 - `specStatus()` in `cmd/check.mjs` passes the parked plans of the baseline to `plancheck.mjs`, which reads no baseline itself.

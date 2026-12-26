@@ -69,7 +69,8 @@
     "outcome": {
       "enum": [
         "closed",
-        "aborted"
+        "aborted",
+        "parked"
       ],
       "description": "Set only in the archived copy."
     },
@@ -116,6 +117,35 @@
         }
       },
       "description": "Set by escalate: every retry cap of this run is one higher."
+    },
+    "parking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "reason",
+        "needsHuman",
+        "commit"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "needsHuman": {
+          "type": "boolean"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "Holds the files of the run; the branch swarm-parked/<specId>/<runId> points at it."
+        }
+      },
+      "description": "Set while park works; until it is finished, only status, resume, abort and park are allowed."
     },
     "proposal": {
       "type": "object",

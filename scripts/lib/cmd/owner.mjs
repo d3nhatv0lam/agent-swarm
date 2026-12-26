@@ -5,7 +5,7 @@ import { head } from "../git.mjs";
 import { confirmHuman, createDefaultIo } from "../human.mjs";
 import { readRun, resolveRun, writeRun } from "../run.mjs";
 import { SwarmError, envelope, exitFor, fail, generateToken, hashToken, readJsonCapped } from "./common.mjs";
-import { assertPlanUnchanged } from "./guards.mjs";
+import { assertNotParking, assertPlanUnchanged, parkingInfo } from "./guards.mjs";
 
 const VALID_HARNESSES = new Set(["claude", "agy", "codex", "generic"]);
 
@@ -75,7 +75,8 @@ function openWork(paths, run, fsImpl) {
     running: run.tasks.filter((t) => t.state === "running").map((t) => t.id),
     reviews: Object.keys(run.reviews).filter((kind) => verdictOf(kind) === null),
     proposal: run.proposal ? { verdict: verdictOf("amend") } : null,
-    planChanged
+    planChanged,
+    parking: parkingInfo(run)
   };
 }
 
@@ -92,6 +93,7 @@ export async function pause(args = [], ctx = {}) {
     parseOwnerArgs(args, { allowAs: false, requireAs: false });
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
+    assertNotParking(run);
     if (run.status === "PAUSED") {
       return { exitCode: 0, result: envelope({ status: "PAUSED" }) };
     }
@@ -120,6 +122,7 @@ export async function takeover(args = [], ctx = {}) {
     const { harness } = parseOwnerArgs(args, { allowAs: true, requireAs: true });
     const paths = resolveRun(cwd, gitOpts);
     const { run } = readRun(paths, { bundleRoot });
+    assertNotParking(run);
     await requireHuman(run.planId, io, "takeover");
     const token = generateToken();
     const nextOwner = {

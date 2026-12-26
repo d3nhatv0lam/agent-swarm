@@ -7,7 +7,7 @@ import { MAX_FILE_BYTES, fail } from "./errors.mjs";
 const NULL_DEV = process.platform === "win32" ? "NUL" : "/dev/null";
 const OPTIONS_WITH_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace"]);
 const TEXTCONV_SUBCOMMANDS = new Set(["diff", "log", "show"]);
-const EOL_SUBCOMMANDS = new Set(["status", "diff", "merge"]);
+const EOL_SUBCOMMANDS = new Set(["status", "diff", "merge", "add", "commit", "reset", "checkout", "restore", "read-tree", "write-tree"]);
 const eolFlagsCache = new Map();
 
 // Note: repo clean/smudge `filter.*` drivers can still run under `git status`.
@@ -90,8 +90,9 @@ function systemEolFlags(repoRoot, env, run) {
   return flags;
 }
 
-export function git(repoRoot, args, { spawn = spawnSync, env = process.env, encoding = "utf8" } = {}) {
-  const prefix = ["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${NULL_DEV}`];
+/** `indexFile`: use this index instead of the one of the checkout. `hooks: true`: run the git hooks of the repo. `input`: the text for stdin. */
+export function git(repoRoot, args, { spawn = spawnSync, env = process.env, encoding = "utf8", indexFile, hooks = false, input } = {}) {
+  const prefix = ["-c", "core.fsmonitor=false", ...(hooks ? [] : ["-c", `core.hooksPath=${NULL_DEV}`])];
   let subcmdIndex = -1;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -124,12 +125,14 @@ export function git(repoRoot, args, { spawn = spawnSync, env = process.env, enco
   delete cleanEnv.GIT_OBJECT_DIRECTORY;
   delete cleanEnv.GIT_ALTERNATE_OBJECT_DIRECTORIES;
   cleanEnv.GIT_CONFIG_NOSYSTEM = "1";
+  if (indexFile) cleanEnv.GIT_INDEX_FILE = indexFile;
 
-  const run = (argv, enc = "utf8") =>
+  const run = (argv, enc = "utf8", stdin) =>
     spawn("git", [...prefix, ...argv], {
       cwd: repoRoot,
       env: cleanEnv,
       encoding: enc,
+      ...(stdin === undefined ? {} : { input: stdin }),
       maxBuffer: 64 * 1024 * 1024
     });
 
@@ -137,7 +140,7 @@ export function git(repoRoot, args, { spawn = spawnSync, env = process.env, enco
   const touchesWorkingFiles = EOL_SUBCOMMANDS.has(sub) || (sub === "worktree" && (action === "add" || action === "remove"));
   const eolFlags = touchesWorkingFiles ? systemEolFlags(repoRoot, env, run) : [];
 
-  return run([...eolFlags, ...normalizedArgs], encoding);
+  return run([...eolFlags, ...normalizedArgs], encoding, input);
 }
 
 export function head(repoRoot, opts = {}) {
