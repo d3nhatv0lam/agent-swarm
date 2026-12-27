@@ -1517,6 +1517,9 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     spin.start(wizardQuickUpdate ? "Updating bundle & syncing adapters..." : "Installing bundle & exporting adapters...");
   }
 
+  // Asked before the install writes its own meta file.
+  const firstInstall = !detectExistingInstall({ projectRoot: effectiveProjReal, homeDir: homeReal, preferredTarget: target });
+
   const res = installBundle({
     sourceRoot,
     projectRoot: effectiveProjReal,
@@ -1589,15 +1592,24 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
         stderr.write(`[agent-swarm] warning: ${warn}\n`);
       }
     }
+    const hasCli = Boolean(findCommandOnPath("d3n-swarm", { envPath, platform, homeDir: homeReal }));
+    const cmd = hasCli ? "d3n-swarm" : `node "${path.join(res.dest, "scripts", "swarm.mjs")}"`;
+    if (firstInstall && !res.dryRun) {
+      stdout.write(`Next: run "${cmd} init" in your project\n`);
+      // 128 is "not a repository"; a machine without git gets no note.
+      if (target === "local" && git(effectiveProjReal, ["rev-parse", "--git-dir"]).status === 128) {
+        stdout.write(`Note: ${effectiveProjReal} is not a git repository yet: run git init there first\n`);
+      }
+    }
     if (clack && clackIo) {
-      const hasCli = Boolean(res.shim) || Boolean(findCommandOnPath("d3n-swarm", { envPath, platform, homeDir: homeReal }));
-      const nextCmd = hasCli ? "d3n-swarm --help" : `node "${path.join(res.dest, "scripts", "swarm.mjs")}" --help`;
       clack.outro(
         res.dryRun
           ? "Dry run complete."
           : wizardQuickUpdate
             ? "Done! Everything is up to date."
-            : `Done! Run \`${nextCmd}\` to get started.`,
+            : firstInstall
+              ? `Done! Run \`${cmd} init\` in your project.`
+              : `Done! Run \`${cmd} --help\` to get started.`,
         clackIo
       );
     }

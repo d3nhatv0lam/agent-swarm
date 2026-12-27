@@ -413,7 +413,7 @@ describe("AC-7 (TC-13): close and task done name each failure and file", () => {
 });
 
 describe("AC-7 (TC-12, TC-14): the message of every refusal", () => {
-  const COMMANDS = "start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update";
+  const COMMANDS = "start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init";
   const repo = (t, config = null) => makeTestFirstRepo(t, { config, withSpecJson: true }).repoRoot;
   const cli = (root, ...args) => runSwarmCli(args, { cwd: root });
   const START = ["start", PLAN, "--as", "claude"];
@@ -448,9 +448,12 @@ describe("AC-7 (TC-12, TC-14): the message of every refusal", () => {
 
   test("an unknown command and a missing command", (t) => {
     const root = repo(t);
+    // The contracts fix no place for init in the list: the same names in any order.
+    const listed = linesOf(cli(root, "bogus").stderr)[1].split("Expected: ")[1];
+    assert.deepEqual(listed.split("|").sort(), COMMANDS.split("|").sort());
     for (const [args, command, message] of [
-      [["bogus"], "bogus", `Unknown command "bogus". Expected: ${COMMANDS}`],
-      [[], null, `Missing command. Expected: ${COMMANDS}`]
+      [["bogus"], "bogus", `Unknown command "bogus". Expected: ${listed}`],
+      [[], null, `Missing command. Expected: ${listed}`]
     ]) {
       const expected = { ok: false, code: "E_USAGE", rule: null, message, details: { command } };
       // Without a command, --json is the only argument, so it becomes the command.

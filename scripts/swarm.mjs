@@ -34,6 +34,7 @@ function formatCliHelp() {
     "Usage: d3n-swarm <command> [options]",
     "",
     "Commands:",
+    "  init                                                    Set up this project: config, .gitignore, and what is still missing",
     "  plan check <plan-dir>                                   Validate plan schema, globs, DAG, and open questions",
     "  plan amend --reason <text> [--reset-task <id>...]       Amend an active plan (TTY required for risky edits)",
     "  plan amend --propose --reason <text> --model <m>        Ask a reviewer to approve changed plan files (autonomy full)",
@@ -88,6 +89,11 @@ async function runTask(rest, ctx) {
   }
   const mod = await import("./lib/cmd/task.mjs");
   return mod[sub](rest.slice(1), ctx);
+}
+
+async function runInit(rest, ctx) {
+  const mod = await import("./lib/cmd/init.mjs");
+  return mod.run(rest, ctx);
 }
 
 async function runUpdate(rest, ctx) {
@@ -213,11 +219,37 @@ const COMMANDS = {
   finish: runFinish,
   auto: runAuto,
   verify: runVerify,
-  update: runUpdate
+  update: runUpdate,
+  init: runInit
 };
 
 function warningLines(warnings) {
   return [`warnings: ${warnings.length}`, ...warnings.map((w) => `warning: ${formatErrorEntry(w)}`)];
+}
+
+const openChecks = (checks) => checks.filter((c) => c.ok !== true)
+  .map((c) => clean(`${c.ok === null ? "unknown" : c.level}: ${c.text}: ${c.command}`));
+
+function initLines({ root, written, cancelled, checks }) {
+  return [
+    clean(`project: ${root}`),
+    cancelled ? "cancelled: nothing was written" : `written: ${written.join(", ") || "none"}`,
+    ...openChecks(checks),
+    "next: /d3n-brainstorm or /d3n-plan-intake"
+  ];
+}
+
+/** What `init` would write, when it cannot ask. */
+function proposalLines({ root, config, gitignoreAdded, gitignoreRemoved, checks }) {
+  return [
+    `project: ${root}`,
+    `${path.relative(root, resolveRun(root).configFile).split(path.sep).join("/")}:`,
+    ...JSON.stringify(config, null, 2).split("\n"),
+    ".gitignore:",
+    ...gitignoreRemoved.map((l) => `- ${l}`),
+    ...gitignoreAdded.map((l) => `+ ${l}`),
+    ...openChecks(checks)
+  ];
 }
 
 const guideLines = (guide) => (guide ? [`guide: ${guide}`] : []);
@@ -277,6 +309,8 @@ function refusedLines({ code, details }) {
 
 async function formatHumanSuccess(subcmd, rest, result, changedPaths) {
   switch (subcmd) {
+    case "init":
+      return `${initLines(result).join("\n")}\n`;
     case "start": {
       const lines = [`runId: ${result.runId}`, `token: ${result.token}`, ...guideLines(result.guide)];
       if (result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
@@ -555,7 +589,7 @@ function formatHumanFailure(subcmd, rest, result) {
   if (["finish", "auto"].includes(subcmd) && result.code === "E_UNATTENDED_BLOCKED") lines.push(`reason: ${result.details.reason}`);
   if (["finish", "auto"].includes(subcmd) && result.code === "E_TASKS_OPEN") lines.push(`open: ${result.details.open.join(", ")}`);
   const showErrors =
-    ["start", "auto"].includes(subcmd) ||
+    ["start", "auto", "init"].includes(subcmd) ||
     (subcmd === "plan" && rest[0] === "check") ||
     (subcmd === "spec" && (rest[0] === "check" || rest[0] === "approve"));
   if (showErrors && result?.details && typeof result.details === "object") {
@@ -573,6 +607,7 @@ function formatHumanFailure(subcmd, rest, result) {
       }
     }
   }
+  if (subcmd === "init" && result.code === "E_HUMAN_REQUIRED") lines.push(...proposalLines(result.details));
   lines.push(...refusedLines(result));
   return `${lines.map(clean).join("\n")}\n`; // here, so no line above can forget it
 }
@@ -618,8 +653,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init"
     );
     const res = envelope(err);
     if (wantsJson) {

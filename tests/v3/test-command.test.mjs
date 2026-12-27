@@ -13,7 +13,7 @@ const load = () => import("../../scripts/lib/test-command.mjs");
 const WIN = process.platform === "win32";
 
 const notSet = (why) =>
-  `no test command is set, and npm test cannot work here (${why}). Set verify.test in .swarm/config.json, for example "verify": { "test": ["python", "-m", "pytest"] }, or in plan.json for this plan only`;
+  `no test command is set, and npm test cannot work here (${why}). Run d3n-swarm init in a terminal, or set verify.test in .swarm/config.json, for example "verify": { "test": ["python", "-m", "pytest"] }, or in plan.json for this plan only`;
 const NO_SCRIPT = notSet("no package.json with a test script in the repo root");
 const NO_NPM = notSet("npm is not on PATH");
 const notFound = (name, file) => `the program "${name}" of verify.test (${file}) is not on PATH: install it, or give its path, such as .venv/bin/python`;

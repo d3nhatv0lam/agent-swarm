@@ -40,6 +40,14 @@ test("AC-8: hasSwarmRule knows a rule for the root .swarm, plain or negated", as
   for (const line of none) assert.equal(hasSwarmRule(`${line}\n`), false, line);
 });
 
+test("nextGitignore: a last line without a line break", async () => {
+  const { nextGitignore } = await import("../../scripts/lib/gitignore.mjs");
+  const patterns = ["node_modules/"];
+  assert.equal(nextGitignore("a\n.swarm/", { patterns }), "a\n.swarm/\nnode_modules/\n");
+  assert.equal(nextGitignore("a\r\n.swarm/", { patterns }), "a\r\n.swarm/\r\nnode_modules/\r\n");
+  for (const text of ["a\n.swarm/", "a\r\n.swarm/"]) assert.equal(nextGitignore(text), text, JSON.stringify(text));
+});
+
 describe("AC-8 (TC-15): the installer", () => {
   for (const eol of ["\n", "\r\n"]) {
     test(`leaves the two lines that keep config.json alone, twice (${JSON.stringify(eol)})`, (t) => {

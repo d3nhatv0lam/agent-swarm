@@ -1,6 +1,8 @@
 import nodeFs from "node:fs";
 import path from "node:path";
+import { MAX_FILE_BYTES } from "./errors.mjs";
 import { matchesGlob } from "./glob.mjs";
+import { LOCKFILES } from "./plancheck.mjs";
 
 const WIN_EXTENSIONS = /\.(exe|com|cmd|bat)$/i;
 const WIN_CMD_RUNNERS = /^(npm|npx|pnpm|yarn)$/i;
@@ -37,6 +39,39 @@ function hasTestScript(repoRoot, fs) {
   }
 }
 
+function namesPytest(file, fs) {
+  try {
+    const st = fs.statSync(file);
+    // A pipe would block the read.
+    return st.isFile() && st.size <= MAX_FILE_BYTES && fs.readFileSync(file, "utf8").includes("pytest");
+  } catch {
+    return false;
+  }
+}
+
+/** The test commands that the files of the root suggest, best first. Nothing is run. */
+export function detectTestCommands(root, { env = process.env, platform = process.platform, fs = nodeFs } = {}) {
+  const where = { env, platform, fs };
+  const names = fs.readdirSync(root);
+  const has = (name) => names.includes(name);
+  const commands = [];
+  if (hasTestScript(root, fs)) {
+    const runner = ["pnpm", "yarn", "bun"].find((r) => has(LOCKFILES[r])) ?? "npm";
+    commands.push(runner === "bun" ? ["bun", "run", "test"] : [runner, "test"]);
+  }
+  const py = !isOnPath("python", where) && isOnPath("python3", where) ? "python3" : "python";
+  const pytest = has("pytest.ini") || names
+    .filter((n) => /^(pyproject\.toml|setup\.cfg|tox\.ini|requirements.*\.txt)$/.test(n))
+    .some((n) => namesPytest(path.join(root, n), fs));
+  if (pytest) commands.push([py, "-m", "pytest"]);
+  else if (["pyproject.toml", "setup.py", "requirements.txt"].some(has) || names.some((n) => n.endsWith(".py"))) {
+    commands.push([py, "-m", "unittest", "discover"]);
+  }
+  if (has("Cargo.toml")) commands.push(["cargo", "test"]);
+  if (has("go.mod")) commands.push(["go", "test", "./..."]);
+  return commands;
+}
+
 /** `null` when the run will have a test command that can start, else what to tell the user. */
 export function testCommandProblem({ planObj, config, repoRoot, env = process.env, platform = process.platform, fs = nodeFs }) {
   const command = planObj.verify?.test ?? config?.verify?.test;
@@ -54,5 +89,5 @@ export function testCommandProblem({ planObj, config, repoRoot, env = process.en
   const npm = isOnPath("npm", where);
   if (npm && (script || planObj.tasks.some((t) => t.globs.some((g) => matchesGlob("package.json", g))))) return null;
   const why = script ? "npm is not on PATH" : "no package.json with a test script in the repo root";
-  return `no test command is set, and npm test cannot work here (${why}). Set verify.test in .swarm/config.json, for example "verify": { "test": ["python", "-m", "pytest"] }, or in plan.json for this plan only`;
+  return `no test command is set, and npm test cannot work here (${why}). Run d3n-swarm init in a terminal, or set verify.test in .swarm/config.json, for example "verify": { "test": ["python", "-m", "pytest"] }, or in plan.json for this plan only`;
 }

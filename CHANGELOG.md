@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- `d3n-swarm init [--json]`: sets up a project for its first run. In a terminal it asks for the test command, `autonomy` and whether to share the config, then writes `.gitignore`, `.swarm/config.example.jsonc` and `.swarm/config.json` after you confirm. Existing values stay, and it never runs the test command. It lists what is still missing, with the command for each. Without a terminal, or with `--json`, it only shows the proposal (`E_HUMAN_REQUIRED`, exit 2).
+- `spec/config.example.jsonc` explains every key of `.swarm/config.json`.
+- After a first install, the installer prints a `Next:` line that names `init`, and with `--local` notes a folder that is not a git repository yet. The refusal of `start` without a test command names `init` too.
 - `plan check` warns with `no-test-command` when the plan has no usable test command, and still exits 0.
 - `verify` says why a run did not pass: a program that did not start, the files that the tests changed, a hint about ignoring them, and the last 10 lines of the log. With `--json` it adds `changedFiles`, `changedCount` and `startError`.
 - `spec/AUTONOMY_FULL.md` and `d3n-plan-intake` say what to do about generated files that git does not ignore and about a missing test command.

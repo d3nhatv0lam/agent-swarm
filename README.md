@@ -109,6 +109,22 @@ d3n-swarm status
 node <bundle>/scripts/swarm.mjs --help
 ```
 
+### Set up your project
+
+After the install, run this once in your project, in a terminal:
+
+```bash
+d3n-swarm init
+```
+
+It asks at most a few questions: the test command (it suggests one for npm, pnpm, yarn, bun, Python, Cargo and Go), `autonomy`, and whether to [share the config](#sharing-the-config). A question is left out when the config or `.gitignore` already answers it. It then shows what it will write and asks you to confirm once:
+
+- `.gitignore`: a rule for `.swarm`, and patterns for files that the tests generate, such as `__pycache__/`;
+- `.swarm/config.example.jsonc`: a copy of [`spec/config.example.jsonc`](spec/config.example.jsonc);
+- `.swarm/config.json`. Values that are already there stay; only missing keys are added.
+
+It never runs the test command. Without a terminal, or with `--json`, it asks and writes nothing, only shows the proposal and exits with code 2. At the end, also when you do not confirm, it lists what is still missing, such as a first commit, the remote `origin` or a `gh` login, with the command for each.
+
 ### Updating
 
 ```bash
@@ -265,6 +281,7 @@ flowchart LR
 | Command | Description |
 | :--- | :--- |
 | `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
+| `d3n-swarm init [--json]` | [Set up a project](#set-up-your-project) in a terminal: writes `.gitignore`, `.swarm/config.example.jsonc` and `.swarm/config.json` after one confirmation, and lists what is still missing. Without a terminal, or with `--json`, it only shows the proposal (`E_HUMAN_REQUIRED`, exit 2) |
 | `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers, and (`code-before-tests`) about code tasks that do not wait for the tests of their criteria. For a task with `packages`, fails when its role is not `code-agent` or `test-agent` (`packages-role`), or its globs miss `package.json` or every lockfile (`packages-files`). Also warns (`no-test-command`) when the plan has no usable [test command](#test-command-and-generated-files), and still exits `0` |
 | `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
 | `d3n-swarm plan amend --propose --reason "<text>" --model <model> [--effort <level>] --token <token>` | `full` only. Store the changed plan files as a proposal and return the `dispatch` for a `spec-reviewer` |
@@ -322,7 +339,7 @@ Every install and update, also `--global` and `--dry-run`, stops with exit code 
 
 ## Configuration & Model Routing
 
-Optional per-repository settings go in `.swarm/config.json`. An agent may propose a change to this file, and you approve it; see [Changing the config through an agent](#changing-the-config-through-an-agent).
+Optional per-repository settings go in `.swarm/config.json`. An agent may propose a change to this file, and you approve it; see [Changing the config through an agent](#changing-the-config-through-an-agent). [`d3n-swarm init`](#set-up-your-project) writes a first one. [`spec/config.example.jsonc`](spec/config.example.jsonc) explains every key.
 
 ```json
 {
@@ -393,12 +410,14 @@ With [`full`](#full-the-run-does-not-stop-for-you), the agent proposes an amendm
 
 ### Sharing the config
 
-The installer adds `.swarm/` to `.gitignore`. To commit `.swarm/config.json`, replace that line with these two:
+A local install adds `.swarm/` to `.gitignore`. To commit `.swarm/config.json`, the rules must be these two lines:
 
 ```gitignore
 .swarm/*
 !.swarm/config.json
 ```
+
+[`d3n-swarm init`](#set-up-your-project) asks whether to share the config and writes these two lines for you. It asks only when there is no config file yet and `.gitignore` has no other rule for `.swarm` than one for the whole folder. Otherwise, edit `.gitignore` yourself.
 
 The installer leaves a `.gitignore` with its own rule for `.swarm` as it is. After a local install, it warns when git then does not ignore `.swarm/current/`, `.swarm/archive/` or `.swarm/auto/`.
 

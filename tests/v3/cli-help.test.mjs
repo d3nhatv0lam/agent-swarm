@@ -22,7 +22,7 @@ test("d3n-swarm --help, -h, and help exit 0 and print usage summary", () => {
     assert.equal(res.status, 0, `${flag} should exit 0 (stderr: ${res.stderr})`);
     assert.equal(res.stderr, "");
     assert.match(res.stdout, /Usage: d3n-swarm <command> \[options\]/);
-    for (const cmd of ["plan check", "spec worktree", "start", "status", "task fail", "verify", "review start", "close", "takeover"]) {
+    for (const cmd of ["plan check", "spec worktree", "start", "status", "task fail", "verify", "review start", "close", "takeover", "init"]) {
       assert.ok(res.stdout.includes(cmd), `${flag} output should include "${cmd}"`);
     }
   }
@@ -36,6 +36,7 @@ test("d3n-swarm --help --json returns structured command list", () => {
   assert.ok(Array.isArray(out.commands));
   assert.ok(out.commands.includes("start"));
   assert.ok(out.commands.includes("spec"));
+  assert.ok(out.commands.includes("init"));
 });
 
 test("d3n-swarm --version and -v exit 0 and match package.json version", () => {
