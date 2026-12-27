@@ -17,6 +17,7 @@ Base: 9cd76fadfd70b8b706072f40c113123ed6b4c883
 - AC-9: `spec/config.example.jsonc` — `tests/v3/config-example.test.mjs`
 - AC-10: `scripts/install.mjs` — `tests/v3/install-next.test.mjs`
 - Whole suite: `npm test` -> exit 0 (Linux, Node 26). By hand in an empty Python project: with a terminal, a second time, and without a terminal.
+- Live, after close: one Claude Code session (Sonnet) in a new Python project that was set up only with this installer and `init`. It planned, ran and closed one small plan with both reviews in 4 minutes (1.18 USD). No command was refused; the hook twice stopped a reviewer from reading a verdict, as intended.
 - Docs: `README.md`, `CHANGELOG.md`, `spec/SWARM_SPEC.md`, `docs/BACKLOG.md`
 
 ## Frozen Contracts & Invariants
@@ -40,4 +41,4 @@ Base: 9cd76fadfd70b8b706072f40c113123ed6b4c883
 
 ## Next Exact Action
 
-Try the whole flow live in a new project, then open the draft PR.
+A human reviews the draft PR.
