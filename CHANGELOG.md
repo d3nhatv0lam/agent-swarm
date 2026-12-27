@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### Added
 - `d3n-swarm init [--json]`: sets up a project for its first run. In a terminal it asks for the test command, `autonomy` and whether to share the config, then writes `.gitignore`, `.swarm/config.example.jsonc` and `.swarm/config.json` after you confirm. Existing values stay, and it never runs the test command. It lists what is still missing, with the command for each. Without a terminal, or with `--json`, it only shows the proposal (`E_HUMAN_REQUIRED`, exit 2).
 - `spec/config.example.jsonc` explains every key of `.swarm/config.json`.
