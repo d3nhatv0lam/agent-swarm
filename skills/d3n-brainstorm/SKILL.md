@@ -37,7 +37,7 @@ Walk through unresolved product and architectural branches **one question at a t
 
 ## 4. Mandatory 6-Dimension Engineering Review
 Before drafting `design.md`, explicitly resolve every relevant dimension:
-1. **Functional/Failure** — core user flows, failure modes, retries, partial failures, and rollback behavior.
+1. **Functional/Failure** — core user flows, failure modes, retries, partial failures, and rollback behavior. Play one week of normal use as in section 3 of `<bundle>/skills/d3n-test-audit/SKILL.md`, and settle each surprise with the user.
 2. **Data Scale/NFR** — `Expected Data Scale`, `Performance Budget` (latency/throughput/memory), pagination/virtualization, and hot paths.
 3. **Architecture** — **Deep Modules** (narrow interfaces hiding deep complexity; avoid shallow pass-through wrappers), **Vertical Slices** (end-to-end runnable plan boundaries), state ownership, frozen contracts, invariants, and backward compatibility.
 4. **Security** — trust boundaries, untrusted inputs, authn/authz, path containment, secrets, and dependency risk.

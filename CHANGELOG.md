@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The skill `d3n-ui-design`: what a screen is for, what comes first and where the rest goes. `code-agent` reads it when a task changes what the user sees; no copy and no config is needed. Its ideas come from `impeccable` and `ui-ux-pro-max`, in our own words. In one trial with an expense app, three independent judges who did not know which version had used it all preferred that version; one trial is a signal, not proof.
 - For a new or changed screen, `d3n-brainstorm` puts a screen map and a simple mockup into the design, and you approve them with it. `d3n-plan-intake` copies the map into the contracts, and `ui-agent` reports a deviation from it as `Important`.
 
+### Changed
+- Plans are checked for normal use: `d3n-brainstorm`, `d3n-plan-intake` and the plan audit play one week of it on paper and look for a wrong value, a wrong item or lost data.
+- `spec-reviewer` and `quality-reviewer` report such a defect as at least `Important`, also when the plan asks for it. They name the line of the plan. The orchestrator then asks you whether to change the plan or to keep the behavior, and with `"full"` it adds a criterion or parks the plan. Expect a `FAIL` where a review used to pass.
+- When an agent asks you to approve a plan, it gives the result of the plan audit, or says that the audit did not run.
+
 ## [0.9.0] - 2026-12-27
 
 ### Added

@@ -141,7 +141,7 @@ Still open: `ui-agent` lost 4 harmless reading commands to the hook in two revie
 
 ## Later, one at a time
 
-`security-agent` is the next candidate, because it has no skill. First seed a few defects and measure whether it misses them.
+Skills for `security-agent` and `docs-agent` were tried on 2026-12-27 and dropped, because they did not help: see [`2026-12-27-normal-use`](../2026-12-27-normal-use/design.md).
 
 ## Decisions
 

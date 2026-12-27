@@ -49,6 +49,8 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
    - "Keep this unused helper/wrapper for future extensibility."
 6. Report concrete, verifiable issues with `path:line` only — skip ungrounded style nitpicks.
 
+**Normal use:** A likely case in which somebody who uses the change as intended stores a wrong value, changes the wrong item or loses data without a clear sign is at least `[Important]`, also when the plan or a contract asks for it. Only when the plan names this very effect as accepted by the user, it is `[Minor]`. Try the same action twice in a row, each way in which people write an input, and leaving or cancelling while something runs. When the plan is the cause, cite its line and say that the plan must change: before `start` by an edit, during a run with `plan amend`.
+
 ## Verdict File (`.swarm/current/reviews/quality.md`)
 Write your verdict via `write_file` (full overwrite):
 

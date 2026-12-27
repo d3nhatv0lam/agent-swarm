@@ -711,7 +711,7 @@ Agents cannot change the config during a run, through a shell command, from a su
 | `d3n-nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
 | `d3n-ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
 | `d3n-ui-design` | What a screen is for, what comes first and where the rest goes, before and while a UI is built |
-| `d3n-test-audit` | Edge cases by problem type and tests that would miss a real bug |
+| `d3n-test-audit` | Edge cases by problem type, plans that fail in normal use, and tests that would miss a real bug |
 
 ### Five Core Laws
 

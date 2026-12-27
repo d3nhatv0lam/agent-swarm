@@ -50,5 +50,6 @@ Prefer the strongest property available: roundtrip, comparison with an independe
 
 - Is each acceptance criterion measurable, so that a test can fail on it?
 - Are the error, recovery and rollback behaviors stated?
+- Does normal use hold? Play one week of it on paper, step by step, with what is stored after each step: the same action several times in a row, what each field and selection holds afterwards, every way in which people write an input (separators, units, short forms), a double tap, leaving or cancelling while something runs, coming back later or the next day. If a likely step stores a wrong value, changes the wrong item or loses data without a clear sign, the answer is "no", also when a criterion asks for exactly that.
 
 Settle a "no" before freezing the plan. Do not leave it for the implementer to guess.
