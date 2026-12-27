@@ -294,7 +294,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The refusal of an unquoted range such as `a@>=1` does not say that it needs quotes.
 
 - **Reviewers keep reaching for other verdicts** *(2026-12-25, seen in two live sessions)*
-  - In 5 of 6 reviews the reviewer put a verdict file or `spec.files.json` into a long `cat`, and the hook refused the whole command. Each time it cost one retry. One sentence in the reviewer prompts could avoid it.
+  - In 5 of 6 reviews the reviewer put a verdict file or `spec.files.json` into a long `cat`, and the hook refused the whole command. Each time it cost one retry. In the live trial for 0.9.0 it was 9 of 11 reviews, so the four reviewer prompts now name the only files that they may read there.
   - With the `Read` tool the same file is not refused, because the Claude hook does not see `Read`: one `spec-reviewer` read `quality.md` that way. Decide whether the ban is worth a rule there.
 
 - **Review findings with a scenario, proof, cause and likelihood** *(2026-12-25, asked by the user)*
