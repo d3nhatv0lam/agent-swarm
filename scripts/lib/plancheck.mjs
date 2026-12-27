@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_FILE_BYTES, fail } from "./errors.mjs";
+import { NO_LESSONS } from "./group-lessons.mjs";
 import { globsIntersect, matchesGlob, toPosix } from "./glob.mjs";
 import { loadSchemas, readConfig, validate } from "./schema.mjs";
 
@@ -318,7 +319,7 @@ export function lessonsFailure(handoverText, changedPaths = []) {
     return null;
   }
 
-  const hasNoneLine = lines.some((line) => /^Lessons:\s*none\s*(?:—|–|--|-|:)\s*\S.*$/i.test(line));
+  const hasNoneLine = lines.some((line) => NO_LESSONS.test(line));
   if (!hasNoneLine) {
     return "NO_LESSONS_CHANGE";
   }

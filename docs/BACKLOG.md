@@ -59,7 +59,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **Parallel groups with "full": small gaps** *(2026-12-26, all in the [handover of `05-parallel-groups`](specs/2026-12-25-autonomy-full/plans/05-parallel-groups/handover.md))*
   - **`merging` should hold the target branch,** and be cleared after a failure that is no cut-off. Otherwise a merge can go on in another branch, or a later undo can revert an uncommitted edit.
-  - **`perf-p2.test.mjs` misses its 150 ms p95 on a busy machine,** with and without the new group tests. `powershell-tool.test.mjs` had the same problem and now measures up to three times with the same limit. Do not raise the limits.
+  - **`perf-p2.test.mjs` misses its 150 ms p95 on a busy machine,** with and without the new group tests. `powershell-tool.test.mjs` had the same problem; it now measures up to three times with the same limit, and `npm test` runs it alone. Do not raise the limits.
 
 - **A worker can run on another model than the record names** *(2026-12-26)*
   - **Problem:** in `"manual"` and `"auto"` the prompts do not tell the orchestrator to pass the model of `dispatch` to a worker subagent.
@@ -344,9 +344,6 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Tests:** a local git repo as the source, so no network; a link that leaves the repo; a skill name twice in one repo; an existing folder with the same name; a source without `SKILL.md`; one skill for each of the three levels; a reference to a skill that exists, one that does not, and two skills that refer to each other; an edited copy on `update`; `remove` with a helper that is still needed, one that is not, one that is also assigned to a role, and two that only refer to each other; a run in another worktree; no terminal; Windows paths. The hook must refuse `skill add`, `update` and `remove` for agents (`spec/TOOL_POLICY.md` and the "never run" lists too).
   - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
   - `d3n-swarm init` has a place for it after the config is written.
-
-- **`close` refuses `- Lessons: none — <reason>` as a list item** *(2026-12-26, seen twice in one live run)*
-  - It wants the line without the dash, so the session repairs the handover and calls `close` again. Accept the dash too.
 
 - **Set up a new project (`d3n-swarm init`)** *(2026-12-26, asked by the user; same round as `skill add`, after `autonomy: "full"` is released)*
   - **Problem:** the installer brings the CLI, the hooks and the bundled skills, but nobody prepares the project itself. By hand today:

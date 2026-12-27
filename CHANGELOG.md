@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Refusals print their reason in the plain output. `close` and `task done` also list the refused files, with a hint when there is one.
 
 ### Fixed
+- `close` accepts `- Lessons: none — <reason>` as a list item, and a group merge does not copy that line into `docs/LESSONS.md`.
 - The installer no longer adds `.swarm/` to a `.gitignore` that has its own rules for `.swarm`, which could override a rule that keeps `.swarm/config.json`. After a local install it warns when those rules leave `.swarm/current/`, `.swarm/archive/` or `.swarm/auto/` not ignored.
 
 ### Upgrade note

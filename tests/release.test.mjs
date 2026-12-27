@@ -102,8 +102,13 @@ test("CI can be called by the release workflow and cannot pass without running t
   assert.match(ci, /^  workflow_call:$/m);
   assert.match(ci, /^  pull_request:$/m);
   assert.match(ci, /^permissions:\n  contents: read\n\n/m);
-  const { test: npmTest } = JSON.parse(read("package.json")).scripts;
-  assert.ok(ci.includes(`\n        run: ${npmTest.replace("node --test ", "node --test --test-shard=${{ matrix.shard }} ")}\n`), "CI must run the same files as npm test");
+  const ALL = "tests/**/*.test.mjs";
+  assert.ok(ci.includes(`\n        run: node --test --test-shard=\${{ matrix.shard }} "${ALL}"\n`), "CI must run every test file");
+  // npm test runs the timing tests of powershell-tool alone, so that other files do not slow them down.
+  const parts = JSON.parse(read("package.json")).scripts.test.split(" && ").map((part) => /^node --test "?([^"\s]+)"?$/.exec(part)[1]);
+  const files = (pattern) => fs.globSync(pattern, { cwd: repoRoot }).map((file) => file.replaceAll("\\", "/"));
+  assert.deepEqual(files(parts[1]), ["tests/v3/powershell-tool.test.mjs"]);
+  assert.deepEqual(parts.flatMap(files).sort(), files(ALL).sort(), "npm test must run the same files as CI, each one once");
   assert.match(ci, /^    runs-on: \$\{\{ matrix\.os \}\}$/m);
   const shards = {};
   for (const [, os, shard] of ci.matchAll(/^ +- \{ os: (\S+), shard: (\S+) \}$/gm)) (shards[os] ??= []).push(shard);
