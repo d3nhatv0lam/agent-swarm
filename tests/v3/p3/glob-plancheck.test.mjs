@@ -536,6 +536,10 @@ describe("P3 AC-1, AC-2, AC-4, AC-8 / TC-01..TC-08: glob intersection, plancheck
     assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none - x\n", []), null);
     assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none -- x\n", []), null);
     assert.equal(lessonsFailure("## Pitfalls & Lessons\n- hit edge case\nLessons: none: x\n", []), null);
+    for (const mark of ["-", "*", "+"]) assert.equal(lessonsFailure(`## Pitfalls & Lessons\n${mark} Lessons: none — x\n`, []), null);
+    for (const line of ["- Lessons: none", "- Lessons: none — ", "- No Lessons: none — x", "-Lessons: none — x"]) {
+      assert.equal(lessonsFailure(`## Pitfalls & Lessons\n${line}\n`, []), "NO_LESSONS_CHANGE", line);
+    }
     assert.equal(
       lessonsFailure("## Pitfalls & Lessons\r\n- hit edge case\r\nLessons: none — x\r\n", []),
       null

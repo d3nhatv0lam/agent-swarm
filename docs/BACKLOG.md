@@ -59,7 +59,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **Parallel groups with "full": small gaps** *(2026-12-26, all in the [handover of `05-parallel-groups`](specs/2026-12-25-autonomy-full/plans/05-parallel-groups/handover.md))*
   - **`merging` should hold the target branch,** and be cleared after a failure that is no cut-off. Otherwise a merge can go on in another branch, or a later undo can revert an uncommitted edit.
-  - **`perf-p2.test.mjs` misses its 150 ms p95 on a busy machine,** with and without the new group tests. `powershell-tool.test.mjs` had the same problem and now measures up to three times with the same limit. Do not raise the limits.
+  - **`perf-p2.test.mjs` misses its 150 ms p95 on a busy machine,** with and without the new group tests. `powershell-tool.test.mjs` had the same problem; it now measures up to three times with the same limit, and `npm test` runs it alone. Do not raise the limits.
 
 - **A worker can run on another model than the record names** *(2026-12-26)*
   - **Problem:** in `"manual"` and `"auto"` the prompts do not tell the orchestrator to pass the model of `dispatch` to a worker subagent.
@@ -294,7 +294,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The refusal of an unquoted range such as `a@>=1` does not say that it needs quotes.
 
 - **Reviewers keep reaching for other verdicts** *(2026-12-25, seen in two live sessions)*
-  - In 5 of 6 reviews the reviewer put a verdict file or `spec.files.json` into a long `cat`, and the hook refused the whole command. Each time it cost one retry. One sentence in the reviewer prompts could avoid it.
+  - In 5 of 6 reviews the reviewer put a verdict file or `spec.files.json` into a long `cat`, and the hook refused the whole command. Each time it cost one retry. In the live trial for 0.9.0 it was 13 of 16 reviews, so the four reviewer prompts now name the only files that they may read there: 0 of 15 after that.
   - With the `Read` tool the same file is not refused, because the Claude hook does not see `Read`: one `spec-reviewer` read `quality.md` that way. Decide whether the ban is worth a rule there.
 
 - **Review findings with a scenario, proof, cause and likelihood** *(2026-12-25, asked by the user)*
@@ -345,8 +345,19 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
   - `d3n-swarm init` has a place for it after the config is written.
 
-- **`close` refuses `- Lessons: none — <reason>` as a list item** *(2026-12-26, seen twice in one live run)*
-  - It wants the line without the dash, so the session repairs the handover and calls `close` again. Accept the dash too.
+- **`verify` exits 0 when it does not pass** *(2026-12-27, seen in the live trial for 0.9.0)*
+  - A session ran `verify --token … && review start spec …`. The tests had changed files (`pass: false`), but the exit code was 0, so the review started all the same and the next `verify` came after it. No harm there, because `close` checks the green run, but one review can be wasted.
+  - **To decide:** exit 1 for `pass: false` changes the contract for scripts that read `--json` and stop on another code.
+
+- **A worker can end processes that it did not start** *(2026-12-27, seen once in the live trial for 0.9.0)*
+  - To free its own hanging command, a `test-agent` ran `pkill -u <user> -xf cat`, which ends every plain `cat` of the user, also in other terminals. It said so in its report.
+  - **Idea:** one sentence in the worker prompts: end only processes that you started, by their id. A rule in the hook for `pkill` and `killall` only if it is seen again.
+
+- **Small gaps from the live trial for 0.9.0** *(2026-12-27, all minor)*
+  - **`plan amend` after a wrong answer:** a human who types something else than the plan id in a terminal reads "run d3n-swarm plan amend from an interactive TTY", although they did. Say that nothing was changed and what to type.
+  - **`init`:** in a repository without a commit it lists the same `git add -A; git commit` twice. It does not ask to commit when only a shared `.swarm/config.json` changed.
+  - **A plan without a lane for `README.md`:** the `spec` review can fail on missing docs that no task may edit (seen once; other sessions rated the same gap Minor). `plan check` could warn when a plan adds a command and has no `docs-agent` task.
+  - **Python tests during a run:** the hint of `verify` says that a human adds the pattern to the exclude file of git. The agent found its own way with `PYTHONDONTWRITEBYTECODE=1` and told the human about `.gitignore`. `init` avoids this, because it writes the pattern first.
 
 - **Set up a new project (`d3n-swarm init`)** *(2026-12-26, asked by the user; same round as `skill add`, after `autonomy: "full"` is released)*
   - **Problem:** the installer brings the CLI, the hooks and the bundled skills, but nobody prepares the project itself. By hand today:

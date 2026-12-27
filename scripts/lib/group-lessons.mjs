@@ -3,6 +3,9 @@
  */
 export const LESSONS_FILE = "docs/LESSONS.md";
 
+/** The line of a handover that says why a plan adds no lesson, also as a list item. */
+export const NO_LESSONS = /^(?:[-*+]\s+)?Lessons:\s*none\s*(?:—|–|--|-|:)\s*\S/i;
+
 /** Each bullet with its indented lines, as a list of lines. */
 function bulletsOf(lines) {
   const bullets = [];
@@ -21,7 +24,7 @@ function lessonsIn(handover) {
   if (from === -1) return [];
   const rest = lines.slice(from + 1);
   const end = rest.findIndex((l) => /^##? /.test(l));
-  return bulletsOf(end === -1 ? rest : rest.slice(0, end)).filter((b) => b.length > 1 || !/^\S+\s+none\.?$/i.test(b[0]));
+  return bulletsOf(end === -1 ? rest : rest.slice(0, end)).filter((b) => !NO_LESSONS.test(b[0]) && (b.length > 1 || !/^\S+\s+none\.?$/i.test(b[0])));
 }
 
 const keyOf = ([first, ...more]) => [first.replace(/^\S+\s+/, ""), ...more].join("\n");

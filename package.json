@@ -48,7 +48,7 @@
     "url": "https://github.com/d3nhatv0lam/agent-swarm.git"
   },
   "scripts": {
-    "test": "node --test \"tests/**/*.test.mjs\""
+    "test": "node --test \"tests/**/!(powershell-tool).test.mjs\" && node --test tests/v3/powershell-tool.test.mjs"
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0"

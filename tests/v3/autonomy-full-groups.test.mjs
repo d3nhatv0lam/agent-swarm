@@ -876,7 +876,7 @@ describe("AC-5: what is no lesson", () => {
   test("AC-5: a bullet that says only None is no lesson; one that starts with it is", async (t) => {
     const r = await setup(t, "wts");
     await r.closeIn(A, { lessons: "- None\n- none.\n- None of the retries waits.\n- NONE" });
-    await r.closeIn(D, { lessons: "- None." });
+    await r.closeIn(D, { lessons: "- None.\n- Lessons: none \u2014 collected after the group merge\n- Lessons: none \u2014 a reason\n  of two lines" });
     r.parkIn(B);
     ok(r.merge());
     assert.equal(r.read(LESSONS), `${OLD_LESSONS}- None of the retries waits. \u2014 01-a\n`);

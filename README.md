@@ -139,6 +139,18 @@ It updates the CLI, hooks and skills to the latest npm version, for the harnesse
 - It refuses while a run exists in the repository or one of its worktrees. It cannot see runs in other repositories, so close those before you update a global install.
 - Up to 0.3.0 this command does not exist. Run `npx @d3nhatv0lam/agent-swarm@latest --update` once instead. If you installed with `npm install -g`, also run `npm install -g @d3nhatv0lam/agent-swarm@latest`.
 
+### Uninstalling
+
+There is no command for it. Close or abort every run first. Remove the hooks before the bundle, because a hook without its script prints an error at each tool call. The files are in the project after a `--local` install, and in your home folder after a `--global` one:
+
+1. **Hooks:** in `.claude/settings.json` or `.codex/hooks.json`, delete the entries whose command contains `hook-claude.mjs` or `hook-codex.mjs`. Keep all others.
+2. **Our roles and skills:** delete the [roles](#roles-agentsmd) in `.claude/agents/` or `.codex/agents/`, and the [skills](#bundled-skills-skillsskillmd) in `.claude/skills/` or `.agents/skills/`. For Generic, delete `.agent-swarm/` and the agent-swarm block in `AGENTS.md`.
+3. **Bundle:** delete `~/.agent-swarm/<project>-<hash>` (local), or `~/.agents/plugins/agent-swarm` or `~/.gemini/config/plugins/agent-swarm` (global).
+4. **Command:** delete `d3n-swarm` in your `--shim-dir`. If you used `npm install -g`, run `npm uninstall -g @d3nhatv0lam/agent-swarm`.
+5. **Project state:** delete `.swarm/` when you no longer need its config and archive.
+
+You can install again at any time.
+
 ---
 
 ## Usage
