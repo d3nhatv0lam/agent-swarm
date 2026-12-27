@@ -1,0 +1,138 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "02-init",
+  "title": "d3n-swarm init",
+  "contracts": [
+    "contracts.md"
+  ],
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN init cannot work here, THE SYSTEM SHALL refuse with the code and message of the table in C-06 step 1, before any question and without a write."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN init runs in a terminal, THE SYSTEM SHALL ask only the questions of C-06 step 2 whose condition holds, in that order, take the answers as listed, and ask again after an answer that it refuses."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN init suggests a test command, THE SYSTEM SHALL use the files and the order of C-06 and never run the command."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHEN the human confirms, THE SYSTEM SHALL write the config of C-06 step 3, which the schema accepts, and keep every value that exists; a config with nothing missing SHALL stay byte for byte the same."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN the human confirms, THE SYSTEM SHALL write .gitignore as C-06 step 4 states, so that git gives the chosen result for the config and for the state folders."
+    },
+    {
+      "id": "AC-6",
+      "ears": "IF the human does not confirm, input ends, a run starts, or a file changes while init is open, THEN THE SYSTEM SHALL not write over it, and a repeated init SHALL finish a half-done one."
+    },
+    {
+      "id": "AC-7",
+      "ears": "IF there is no terminal or --json is given, THEN init SHALL write nothing, exit 2 and return and print the proposal as C-06 step 8 states."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN init ends, THE SYSTEM SHALL report the checks of C-06 step 7 with their commands and exit 0."
+    },
+    {
+      "id": "AC-9",
+      "ears": "THE SYSTEM SHALL ship spec/config.example.jsonc with every key of the schema as C-07 states, and init SHALL copy it to .swarm/config.example.jsonc after the confirmation."
+    },
+    {
+      "id": "AC-10",
+      "ears": "WHEN a first install succeeds, the installer SHALL name init and a missing git repository as C-08 states, and the refusal of start SHALL name init too."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/**"
+      ],
+      "weight": "normal",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "init",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/cmd/init.mjs",
+        "scripts/lib/test-command.mjs",
+        "scripts/lib/gitignore.mjs",
+        "scripts/lib/cmd/common.mjs",
+        "scripts/swarm.mjs",
+        "spec/config.example.jsonc"
+      ],
+      "weight": "normal",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10"
+      ]
+    },
+    {
+      "id": "installer",
+      "role": "code-agent",
+      "globs": [
+        "scripts/install.mjs"
+      ],
+      "weight": "light",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-10"
+      ]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "README.md",
+        "CHANGELOG.md",
+        "spec/SWARM_SPEC.md",
+        "docs/BACKLOG.md"
+      ],
+      "weight": "light",
+      "deps": [
+        "init",
+        "installer"
+      ],
+      "acs": [
+        "AC-9",
+        "AC-10"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

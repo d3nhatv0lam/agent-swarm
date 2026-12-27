@@ -1,0 +1,9 @@
+{
+  "schema": "d3n-swarm/spec@1",
+  "id": "2026-12-27-project-init",
+  "title": "first steps in a new project",
+  "plans": [
+    { "id": "01-root-fixes", "deps": [] },
+    { "id": "02-init", "deps": ["01-root-fixes"] }
+  ]
+}
