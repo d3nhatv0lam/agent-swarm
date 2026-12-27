@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - `start` refuses with `E_PLAN_INVALID` (`No usable test command`) and writes nothing, when the program of `verify.test` is not on `PATH`, or no command is set and `npm test` cannot work.
+- With `autonomy: "auto"`, the orchestrator is told to commit in a command of its own, because the hook refuses one that also contains `close`.
 - The four reviewer prompts name the only files that a reviewer may read in `.swarm/current/reviews/`. Before, most reviews lost one command to a refusal of the hook.
 - Refusals print their reason in the plain output. `close` and `task done` also list the refused files, with a hint when there is one.
 
