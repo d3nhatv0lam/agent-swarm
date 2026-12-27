@@ -176,7 +176,7 @@ function targetsOf(argv, words, ps, spend) {
   if (!WRITERS.has(prog)) return [];
   if (prog === "dd") return args.filter((a) => a.startsWith("of=")).map((a) => a.slice(3)).filter(Boolean);
   const plain = prog === "rsync" ? positionals(null, args, (a) => /^(--exclude|--include|--exclude-from|-e)$/.test(a)) : args.filter((a) => !a.startsWith("-"));
-  const isCopy = LAST_ONLY.has(prog), isMove = /^(mv|move)$/.test(prog);
+  const isCopy = LAST_ONLY.has(prog), isMove = /^(mv|move)$/.test(prog), isMode = prog === "chmod" && /^([0-7]{1,5}|[ugoa]*[-+=][-+=,rwxXstugoa]*)$/.test(plain[0] ?? "");
   if (isCopy || isMove) {
     const t = prog === "rsync" ? -1 : args.findIndex((a) => a === "-t" || /^-des\w*$/i.test(a));
     const dest = t >= 0 ? args[t + 1] : plain.at(-1);
@@ -184,7 +184,7 @@ function targetsOf(argv, words, ps, spend) {
     if (!dest) return isMove ? sources : [];
     return copied(sources, dest, isMove);
   }
-  return MAKERS.has(prog) ? plain.filter((p) => !isHookDir(p)) : plain;
+  return MAKERS.has(prog) ? plain.filter((p) => !isHookDir(p)) : plain.slice(isMode ? 1 : 0);
 }
 
 /** `release`: the commands that only `d3n-swarm finish` may run. @returns {{hits: {group: string, argv: string[], moved?: boolean}[], writes: string[], writeEntries: {target: string, isMaker: boolean}[], tooLarge: boolean}} with `tooLarge` the rest of the command is not judged */
