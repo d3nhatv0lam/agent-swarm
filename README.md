@@ -293,7 +293,7 @@ flowchart LR
 | Command | Description |
 | :--- | :--- |
 | `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
-| `d3n-swarm init [--json]` | [Set up a project](#set-up-your-project) in a terminal: writes `.gitignore`, `.swarm/config.example.jsonc` and `.swarm/config.json` after one confirmation, and lists what is still missing. Without a terminal, or with `--json`, it only shows the proposal (`E_HUMAN_REQUIRED`, exit 2) |
+| `d3n-swarm init [--json]` | [Set up a project](#set-up-your-project) in a terminal: writes `.gitignore`, `.swarm/config.example.jsonc` and `.swarm/config.json` after one confirmation, and lists the skills of each role and what is still missing. Without a terminal, or with `--json`, it only shows the proposal (`E_HUMAN_REQUIRED`, exit 2) |
 | `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers, and (`code-before-tests`) about code tasks that do not wait for the tests of their criteria. For a task with `packages`, fails when its role is not `code-agent` or `test-agent` (`packages-role`), or its globs miss `package.json` or every lockfile (`packages-files`). Also warns (`no-test-command`) when the plan has no usable [test command](#test-command-and-generated-files), and still exits `0` |
 | `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
 | `d3n-swarm plan amend --propose --reason "<text>" --model <model> [--effort <level>] --token <token>` | `full` only. Store the changed plan files as a proposal and return the `dispatch` for a `spec-reviewer` |
@@ -438,6 +438,8 @@ The installer leaves a `.gitignore` with its own rule for `.swarm` as it is. Aft
 ### Skills per role (`skills`)
 
 `skills` lists relative folder paths in the repository for each worker or reviewer role. `task brief` includes them for workers, and `review start` hands them to reviewers in a file under `.swarm/current/`.
+
+`d3n-swarm init` shows the skills of each role, built-in and configured. `init` and `start` also name a skill folder in `agent-skills/` that no role lists.
 
 A skill that cannot be found does not stop the run: `start` warns, and the brief or `review start` lists it as missing. A reviewer also does not get a skill whose files changed during the run. `review start` also names the unchanged skills of the workers (`workers`), so that a reviewer does not report what such a skill asks for as unrequested. Next to the list, agents are told that their role, the brief and the plan win over a skill.
 
@@ -697,7 +699,7 @@ Agents cannot change the config during a run, through a shell command, from a su
 | `spec-reviewer` | Read-only | Audits diffs against plan acceptance criteria (`reviews/spec.md`) |
 | `quality-reviewer` | Read-only | Audits maintainability, edge cases, and test strength (`reviews/quality.md`) |
 | `security-agent` | Read-only | Traces untrusted inputs to sinks (`reviews/security.md`) |
-| `ui-agent` | Read-only | Checks layout, contrast, responsiveness, and console errors (`reviews/ui.md`) |
+| `ui-agent` | Read-only | Compares the screen with the approved screen map, checks layout, contrast, responsiveness, and console errors (`reviews/ui.md`) |
 
 ### Bundled Skills (`skills/*/SKILL.md`)
 
@@ -708,6 +710,7 @@ Agents cannot change the config during a run, through a shell command, from a su
 | `agent-swarm` | Runs a `READY` plan end-to-end through `d3n-swarm` |
 | `d3n-nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
 | `d3n-ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
+| `d3n-ui-design` | What a screen is for, what comes first and where the rest goes, before and while a UI is built |
 | `d3n-test-audit` | Edge cases by problem type and tests that would miss a real bug |
 
 ### Five Core Laws

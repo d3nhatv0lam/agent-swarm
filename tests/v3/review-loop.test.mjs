@@ -132,13 +132,33 @@ describe("C-02: the UI skill has 10 checks", () => {
 
 // --- C-02: the agents ---
 
-const SCREENS = "**Screens:** When your task changes what the user sees, read section 4 of `<bundle>/skills/d3n-ui-audit/SKILL.md` before you write, and meet its checks. Name under GAPS the ones you could not try.";
+const SCREENS = "**Screens:** When your task changes what the user sees, read section 4 of `<bundle>/skills/d3n-ui-audit/SKILL.md` before you write, and meet its checks. Name under GAPS the ones you could not try. Read `<bundle>/skills/d3n-ui-design/SKILL.md` too, and follow its sections 1 to 7; a screen map in your brief is binding, except for elements marked with another plan. Save screenshots only next to your exit record, in `.swarm/current/tasks/<id>/`.";
 
 describe("C-02: code-agent and ui-agent know the checks", () => {
   test("AC-4: agents/code-agent.md has the Screens rule, and its rules are numbered without a gap", () => {
     const rules = section(read("agents/code-agent.md"), "Rules").filter((l) => /^\d+\. /.test(l));
     assert.equal(rules.filter((l) => l.replace(/^\d+\. /, "") === SCREENS).length, 1, "the Screens rule, word for word");
     assert.deepEqual(rules.map((l) => parseInt(l, 10)), rules.map((_, i) => i + 1));
+  });
+
+  test("the approved screen map goes from the design through the plan to the worker and the reviewer", () => {
+    const skill = "<bundle>/skills/d3n-ui-design/SKILL.md";
+    const design = lineOf(section(read("skills/d3n-brainstorm/SKILL.md"), "4. Mandatory 6-Dimension Engineering Review"), "5. ");
+    assert.ok(design.includes(skill) && /screen map/.test(design) && /mockup/.test(design), design);
+    assert.match(lineOf(section(read("skills/d3n-brainstorm/SKILL.md"), "8. Ask for Approval"), "1. "), /screen map and the mockup/);
+    assert.match(read("spec/DESIGN.template.md"), /^## Screens$/m);
+    const intake = read("skills/d3n-plan-intake/SKILL.md").split("\n").find((l) => l.startsWith("     **Screens:**"));
+    for (const part of [skill, "screen map", "word for word", "add `ui` to `reviews`", "under `### Screens`", "No copied line may start with `## `", "with the id of that plan"]) assert.ok(intake.includes(part), part);
+    const review = lineOf(section(read("agents/ui-agent.md"), "Checklist"), "2. ");
+    assert.ok(review.includes("d3n-ui-audit") && review.includes("section 8 of `" + skill + "`") && review.includes("`## Contracts`"), review);
+    assert.ok(review.includes("In every ui review"), review);
+    // The places that the prompts send a reader to, and the severities that decide a verdict.
+    const ui = read("skills/d3n-ui-design/SKILL.md");
+    assert.match(ui, /^Screen: <name> — answers: <question>; main action: <action>$/m);
+    for (const re of [/approved screen map\. A missing, moved or added element is `\[Important\]`/, /needs scrolling or guessing is `\[Important\]`/, /follows the approved map there, it is `\[Minor\]`/, /Without an approved map, report the same as `\[Minor\]`/, /Taste is not a finding/]) {
+      assert.match(section(ui, "8. ").join("\n"), re);
+    }
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) assert.match(ui, new RegExp(`^## ${n}\\. `, "m"));
   });
 
   test("AC-4: checklist item 3 of agents/ui-agent.md names the four new topics and keeps the old ones", () => {

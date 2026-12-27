@@ -726,6 +726,36 @@ describe("AC-4: missing skills, symlinks, and start warnings", () => {
   });
 });
 
+test("unlistedSkills skips a plain file and a link loop, and knows a listed link to the folder", async (t) => {
+  const { unlistedSkills } = await import("../../scripts/lib/skills.mjs");
+  const root = makeTempDir(t, "swarm-unlisted-");
+  const dir = path.join(root, "agent-skills");
+  assert.deepEqual(unlistedSkills(root, {}), []);
+  for (const name of ["ok", "loop"]) fs.mkdirSync(path.join(dir, name), { recursive: true });
+  fs.writeFileSync(path.join(dir, "ok", "SKILL.md"), "x");
+  fs.writeFileSync(path.join(dir, "plain.txt"), "x");
+  if (process.platform !== "win32") fs.symlinkSync("SKILL.md", path.join(dir, "loop", "SKILL.md"));
+  assert.deepEqual(unlistedSkills(root, null), ["agent-skills/ok"]);
+  assert.deepEqual(unlistedSkills(root, { skills: { "ui-agent": ["agent-skills/ok"] } }), []);
+  if (process.platform !== "win32") {
+    fs.symlinkSync(path.join("agent-skills", "ok"), path.join(root, "linked"));
+    assert.deepEqual(unlistedSkills(root, { skills: { "ui-agent": ["linked"] } }), []);
+  }
+});
+
+test("start warns once about a copied skill that no role lists, and goes on", (t) => {
+  const { started } = startRun(t, {
+    config: { skills: { "code-agent": ["agent-skills/good-code"] } },
+    extraFiles: skillFiles(["agent-skills/good-code", "agent-skills/forgotten"])
+  });
+  assert.equal(started.status, 0, started.stdout || started.stderr);
+  assert.deepEqual(started.json.warnings, [{
+    kind: "skill-unlisted",
+    path: "agent-skills/forgotten",
+    message: "agent-skills/forgotten has a SKILL.md, but no role lists it under skills in .swarm/config.json"
+  }]);
+});
+
 describe("AC-10: review start names the skills of the workers", () => {
   test("AC-10 / TC-13: every kind gets the unchanged skills of the task roles, also without skills of its own", (t) => {
     const { builder, reviewer } = pickModels();

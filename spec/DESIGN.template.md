@@ -29,6 +29,10 @@ Mark every answer that no human confirmed as `assumption`.
 
 <High-level component boundaries, data flow, and ownership across subsystems.>
 
+## Screens
+
+<Only when a screen is new or changes; otherwise delete this section. The screen map (`d3n-ui-design`, section 2) and a simple text mockup of each screen at phone width.>
+
 ## NFR & Data Scale
 
 - Expected Data Scale: <e.g. 10,000 records per user>

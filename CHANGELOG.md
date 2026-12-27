@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `d3n-swarm init` lists the skills of each role: the built-in ones and those of `skills` in the config. With `--json` they are in `skills`.
+- `init` and `start` name a folder in `agent-skills/` that holds a `SKILL.md` but that no role lists (`skill-unlisted`). The run goes on.
+- The skill `d3n-ui-design`: what a screen is for, what comes first and where the rest goes. `code-agent` reads it when a task changes what the user sees; no copy and no config is needed. Its ideas come from `impeccable` and `ui-ux-pro-max`, in our own words. In one trial with an expense app, three independent judges who did not know which version had used it all preferred that version; one trial is a signal, not proof.
+- For a new or changed screen, `d3n-brainstorm` puts a screen map and a simple mockup into the design, and you approve them with it. `d3n-plan-intake` copies the map into the contracts, and `ui-agent` reports a deviation from it as `Important`.
+
 ## [0.9.0] - 2026-12-27
 
 ### Added

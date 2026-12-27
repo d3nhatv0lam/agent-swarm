@@ -1291,3 +1291,41 @@ test("--help and --help --json name init", (t) => {
   assert.match(cli(root, ["--help"]).stdout, /^\s+init\b/m);
   assert.ok(JSON.parse(cli(root, ["--help", "--json"]).stdout).commands.includes("init"));
 });
+
+describe("which skills each role has", () => {
+  const SKILL = "---\nname: x\n---\n";
+  const setup = (skills, files = {}) => ({
+    ".swarm/config.json": json({ ...COMPLETE, ...(skills ? { skills } : {}) }), ".swarm/config.example.jsonc": exampleSource(), ".gitignore": ".swarm/\n", ...files
+  });
+
+  test("lists the built-in skills from the role prompts and those of the config, for all seven roles", async (t) => {
+    const root = repo(t, setup({ "code-agent": ["agent-skills/mine"] }, { "agent-skills/mine/SKILL.md": SKILL }));
+    const { skills } = assertOk(await init(root, {}));
+    assert.deepEqual(Object.keys(skills.roles), ["code-agent", "test-agent", "docs-agent", "spec-reviewer", "quality-reviewer", "security-agent", "ui-agent"]);
+    assert.ok(skills.roles["code-agent"].builtin.includes("d3n-ui-audit"));
+    assert.deepEqual(skills.roles["code-agent"].config, ["agent-skills/mine"]);
+    assert.deepEqual(skills.roles["docs-agent"], { builtin: [], config: [], missing: [] });
+    assert.deepEqual(skills.unlisted, []);
+  });
+
+  test("names a copied skill that no role lists, but not a folder without SKILL.md", async (t) => {
+    const root = repo(t, setup({ "ui-agent": ["agent-skills/used"], "test-agent": ["agent-skills/typo"] }, {
+      "agent-skills/used/SKILL.md": SKILL, "agent-skills/forgotten/SKILL.md": SKILL, "agent-skills/notes/README.md": "x\n"
+    }));
+    assert.deepEqual(assertOk(await init(root, {})).skills.unlisted, ["agent-skills/forgotten"]);
+    const text = cli(root, ["init"]);
+    const out = text.stdout + text.stderr;
+    assert.match(out, /^skills ui-agent: d3n-ui-audit.*, agent-skills\/used$/m);
+    assert.match(out, /^skills docs-agent: none$/m);
+    assert.match(out, /^skills test-agent: d3n-test-audit, agent-skills\/typo \(not found\)$/m);
+    assert.match(out, /^note: agent-skills\/forgotten has a SKILL\.md, but no role lists it/m);
+  });
+
+  test("the report in a real terminal has them too", { skip: PTY }, async (t) => {
+    const root = repo(t, setup(null, { "agent-skills/forgotten/SKILL.md": SKILL }));
+    const { status, output } = await pty(root, []);
+    assert.equal(status, 0, output);
+    assert.match(output, /^skills code-agent: .*d3n-ui-audit/m);
+    assert.match(output, /^note: agent-skills\/forgotten has/m);
+  });
+});

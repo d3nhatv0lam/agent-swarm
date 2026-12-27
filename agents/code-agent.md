@@ -33,7 +33,7 @@ Implement features and fixes strictly per the task brief, contracts, and reposit
 5. Install packages only when your brief has `## packages`, and only those: from the repo root, as the first command of the call, spelled as in the brief. Every other dependency change is refused during a run unless frozen (`npm ci`, `--frozen-lockfile`, `--immutable`). Name under `GAPS` each package whose install script was blocked.
 6. **4-Step Root-Cause Repair (Cap `N = 2`):** Before each fix (including after `task reopen`): (1) reproduce the minimal failure, (2) trace data back to the first boundary where state diverges, (3) apply one root-cause fix (never patch symptoms at the caller), (4) if 2 hypotheses fail, treat as a contract/design mismatch — stop and escalate to the orchestrator.
 7. Never run `git commit`, `git reset --hard`, `git push`, `self-update`, `install`, `d3n-swarm update`, or deploy commands.
-8. **Screens:** When your task changes what the user sees, read section 4 of `<bundle>/skills/d3n-ui-audit/SKILL.md` before you write, and meet its checks. Name under GAPS the ones you could not try.
+8. **Screens:** When your task changes what the user sees, read section 4 of `<bundle>/skills/d3n-ui-audit/SKILL.md` before you write, and meet its checks. Name under GAPS the ones you could not try. Read `<bundle>/skills/d3n-ui-design/SKILL.md` too, and follow its sections 1 to 7; a screen map in your brief is binding, except for elements marked with another plan. Save screenshots only next to your exit record, in `.swarm/current/tasks/<id>/`.
 
 ## Exit Record
 Write your concise exit record to the path given in your brief:

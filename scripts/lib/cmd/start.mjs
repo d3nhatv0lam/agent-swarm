@@ -17,7 +17,7 @@ import { relativeTo, resolveRealPath } from "../glob.mjs";
 import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId, validateSpecObject } from "../plancheck.mjs";
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
-import { SKILL_ROLES, roleSkills } from "../skills.mjs";
+import { SKILL_ROLES, roleSkills, unlistedSkills, unlistedText } from "../skills.mjs";
 import { testCommandProblem } from "../test-command.mjs";
 import { assertMergeVerified, isProtectedBranch, protectedBranchSet } from "../worktree.mjs";
 
@@ -465,6 +465,9 @@ export async function run(args = [], ctx = {}) {
           message: `${role}: ${m.path} not found`
         });
       }
+    }
+    for (const dir of unlistedSkills(paths.repoRoot, readConfig(paths, { bundleRoot, fs: fsImpl }).config)) {
+      warnings.push({ kind: "skill-unlisted", path: dir, message: unlistedText(dir) });
     }
     return {
       exitCode: 0,
