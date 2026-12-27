@@ -294,7 +294,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - The refusal of an unquoted range such as `a@>=1` does not say that it needs quotes.
 
 - **Reviewers keep reaching for other verdicts** *(2026-12-25, seen in two live sessions)*
-  - In 5 of 6 reviews the reviewer put a verdict file or `spec.files.json` into a long `cat`, and the hook refused the whole command. Each time it cost one retry. In the live trial for 0.9.0 it was 9 of 11 reviews, so the four reviewer prompts now name the only files that they may read there.
+  - In 5 of 6 reviews the reviewer put a verdict file or `spec.files.json` into a long `cat`, and the hook refused the whole command. Each time it cost one retry. In the live trial for 0.9.0 it was 13 of 16 reviews, so the four reviewer prompts now name the only files that they may read there: 0 of 15 after that.
   - With the `Read` tool the same file is not refused, because the Claude hook does not see `Read`: one `spec-reviewer` read `quality.md` that way. Decide whether the ban is worth a rule there.
 
 - **Review findings with a scenario, proof, cause and likelihood** *(2026-12-25, asked by the user)*
@@ -348,6 +348,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 - **`verify` exits 0 when it does not pass** *(2026-12-27, seen in the live trial for 0.9.0)*
   - A session ran `verify --token … && review start spec …`. The tests had changed files (`pass: false`), but the exit code was 0, so the review started all the same and the next `verify` came after it. No harm there, because `close` checks the green run, but one review can be wasted.
   - **To decide:** exit 1 for `pass: false` changes the contract for scripts that read `--json` and stop on another code.
+
+- **A worker can end processes that it did not start** *(2026-12-27, seen once in the live trial for 0.9.0)*
+  - To free its own hanging command, a `test-agent` ran `pkill -u <user> -xf cat`, which ends every plain `cat` of the user, also in other terminals. It said so in its report.
+  - **Idea:** one sentence in the worker prompts: end only processes that you started, by their id. A rule in the hook for `pkill` and `killall` only if it is seen again.
 
 - **Small gaps from the live trial for 0.9.0** *(2026-12-27, all minor)*
   - **`plan amend` after a wrong answer:** a human who types something else than the plan id in a terminal reads "run d3n-swarm plan amend from an interactive TTY", although they did. Say that nothing was changed and what to type.
