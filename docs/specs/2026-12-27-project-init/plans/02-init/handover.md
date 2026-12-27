@@ -32,7 +32,7 @@ Base: 9cd76fadfd70b8b706072f40c113123ed6b4c883
 - With a broader own rule such as `*.json`, a shared config stays ignored and `init` does not say so.
 - The installer can advise `git init` in a repository that git refuses for its owner. Doing it is harmless.
 - A detached HEAD is not listed; `start` refuses it with its own message.
-- Timing tests of `tests/v3/powershell-tool.test.mjs` fail by a few milliseconds on a busy machine. One of them, `New-Item, repeated -Path and -Name`, was compared with the base of plan 01 and failed there too.
+- Timing tests of `tests/v3/powershell-tool.test.mjs` (limit 100 ms) now fail more often in a whole local run: in two alternating pairs of runs the base of plan 01 missed none and this branch missed some each time, by 2 to 50 ms. No module of the hook changed, and the file alone is as fast as at the base, so the likely cause is that the new test files run at the same time. The limits were not raised. Run that file alone when it is red.
 
 ## Pitfalls & Lessons
 
