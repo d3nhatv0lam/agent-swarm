@@ -345,6 +345,10 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
   - `d3n-swarm init` has a place for it after the config is written.
 
+- **`verify` exits 0 when it does not pass** *(2026-12-27, seen in the live trial for 0.9.0)*
+  - A session ran `verify --token … && review start spec …`. The tests had changed files (`pass: false`), but the exit code was 0, so the review started all the same and the next `verify` came after it. No harm there, because `close` checks the green run, but one review can be wasted.
+  - **To decide:** exit 1 for `pass: false` changes the contract for scripts that read `--json` and stop on another code.
+
 - **Set up a new project (`d3n-swarm init`)** *(2026-12-26, asked by the user; same round as `skill add`, after `autonomy: "full"` is released)*
   - **Problem:** the installer brings the CLI, the hooks and the bundled skills, but nobody prepares the project itself. By hand today:
     - write `.swarm/config.json` (`verify.test`, `autonomy`, protected branches). Without `verify.test`, a group merge runs `npm test`, which a project without npm does not have.
