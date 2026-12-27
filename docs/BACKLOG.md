@@ -349,6 +349,12 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - A session ran `verify --token … && review start spec …`. The tests had changed files (`pass: false`), but the exit code was 0, so the review started all the same and the next `verify` came after it. No harm there, because `close` checks the green run, but one review can be wasted.
   - **To decide:** exit 1 for `pass: false` changes the contract for scripts that read `--json` and stop on another code.
 
+- **Small gaps from the live trial for 0.9.0** *(2026-12-27, all minor)*
+  - **`plan amend` after a wrong answer:** a human who types something else than the plan id in a terminal reads "run d3n-swarm plan amend from an interactive TTY", although they did. Say that nothing was changed and what to type.
+  - **`init`:** in a repository without a commit it lists the same `git add -A; git commit` twice. It does not ask to commit when only a shared `.swarm/config.json` changed.
+  - **A plan without a lane for `README.md`:** the `spec` review can fail on missing docs that no task may edit (seen once; other sessions rated the same gap Minor). `plan check` could warn when a plan adds a command and has no `docs-agent` task.
+  - **Python tests during a run:** the hint of `verify` says that a human adds the pattern to the exclude file of git. The agent found its own way with `PYTHONDONTWRITEBYTECODE=1` and told the human about `.gitignore`. `init` avoids this, because it writes the pattern first.
+
 - **Set up a new project (`d3n-swarm init`)** *(2026-12-26, asked by the user; same round as `skill add`, after `autonomy: "full"` is released)*
   - **Problem:** the installer brings the CLI, the hooks and the bundled skills, but nobody prepares the project itself. By hand today:
     - write `.swarm/config.json` (`verify.test`, `autonomy`, protected branches). Without `verify.test`, a group merge runs `npm test`, which a project without npm does not have.
