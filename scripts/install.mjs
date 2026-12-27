@@ -14,6 +14,8 @@ import path from "node:path";
 import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SwarmError } from "./lib/errors.mjs";
+import { git } from "./lib/git.mjs";
+import { hasSwarmRule } from "./lib/gitignore.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 import { runDirOf } from "./lib/run.mjs";
 import { repointShim, writeShim } from "./lib/shim.mjs";
@@ -276,6 +278,13 @@ function validateLocalInstallTargets(projReal, selectedHarnesses, { cleanLoose =
   }
 }
 
+function unignoredSwarmDirs(projectRoot) {
+  // Exit 1 is "not ignored"; no git, no repository or any failure names nothing.
+  return [".swarm/current/", ".swarm/archive/", ".swarm/auto/"].filter(
+    (dir) => git(projectRoot, ["check-ignore", "--no-index", "-q", `${dir}run.json`]).status === 1
+  );
+}
+
 export function ensureGitignoreSwarmEntry(projectRoot, { dryRun = false } = {}) {
   const projAbs = path.resolve(projectRoot);
   const projReal = resolveRealPath(projAbs);
@@ -309,9 +318,8 @@ export function ensureGitignoreSwarmEntry(projectRoot, { dryRun = false } = {}) 
     }
 
     const raw = fs.readFileSync(gitignorePath, "utf8");
-    const lines = raw.split(/\r?\n/);
-    const hasSwarm = lines.some((line) => /^(?:\/)?\.swarm(?:\/|\/\*\*)?$/.test(line.trim()));
-    if (hasSwarm) {
+    // A user who wrote their own rules (to keep config.json, say) must not be overridden.
+    if (hasSwarmRule(raw)) {
       return { updated: false, gitignoreUpdated: false, path: gitignorePath };
     }
 
@@ -1151,6 +1159,10 @@ export function installBundle({
     const adaptersExported = [];
     const preferAbsolute = target === "global";
     const warnings = [];
+    const unignored = target === "local" && gitignore && !gitignoreUpdated ? unignoredSwarmDirs(projReal) : [];
+    if (unignored.length > 0) {
+      warnings.push(`.gitignore has its own rules for .swarm and was left alone, but git does not ignore ${unignored.join(", ")}`);
+    }
     for (const harness of selectedHarnesses) {
       if (harness === "agy") continue;
       exportAdapters({
@@ -1505,6 +1517,9 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
     spin.start(wizardQuickUpdate ? "Updating bundle & syncing adapters..." : "Installing bundle & exporting adapters...");
   }
 
+  // Asked before the install writes its own meta file.
+  const firstInstall = !detectExistingInstall({ projectRoot: effectiveProjReal, homeDir: homeReal, preferredTarget: target });
+
   const res = installBundle({
     sourceRoot,
     projectRoot: effectiveProjReal,
@@ -1577,15 +1592,24 @@ export async function runInstallCli(argv = process.argv.slice(2), ioOpts = {}) {
         stderr.write(`[agent-swarm] warning: ${warn}\n`);
       }
     }
+    const hasCli = Boolean(findCommandOnPath("d3n-swarm", { envPath, platform, homeDir: homeReal }));
+    const cmd = hasCli ? "d3n-swarm" : `node "${path.join(res.dest, "scripts", "swarm.mjs")}"`;
+    if (firstInstall && !res.dryRun) {
+      stdout.write(`Next: run "${cmd} init" in your project\n`);
+      // 128 is "not a repository"; a machine without git gets no note.
+      if (target === "local" && git(effectiveProjReal, ["rev-parse", "--git-dir"]).status === 128) {
+        stdout.write(`Note: ${effectiveProjReal} is not a git repository yet: run git init there first\n`);
+      }
+    }
     if (clack && clackIo) {
-      const hasCli = Boolean(res.shim) || Boolean(findCommandOnPath("d3n-swarm", { envPath, platform, homeDir: homeReal }));
-      const nextCmd = hasCli ? "d3n-swarm --help" : `node "${path.join(res.dest, "scripts", "swarm.mjs")}" --help`;
       clack.outro(
         res.dryRun
           ? "Dry run complete."
           : wizardQuickUpdate
             ? "Done! Everything is up to date."
-            : `Done! Run \`${nextCmd}\` to get started.`,
+            : firstInstall
+              ? `Done! Run \`${cmd} init\` in your project.`
+              : `Done! Run \`${cmd} --help\` to get started.`,
         clackIo
       );
     }

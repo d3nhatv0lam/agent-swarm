@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { contentFp } from "../git.mjs";
+import { fpOfFiles, hashFiles } from "../git.mjs";
 import { toPosix } from "../glob.mjs";
 import { withRunLockAsync } from "../lock.mjs";
 import { specDirOf } from "../perm.mjs";
@@ -30,6 +30,19 @@ function parseArgs(args = []) {
     maxPositionals: 0
   });
   return { token: flags.token, json: flags.json };
+}
+
+/** What differs between two `hashFiles` lists, by path. */
+function diffFiles(before, after) {
+  const old = new Map(before);
+  const changes = [];
+  for (const [file, hex] of after) {
+    if (!old.has(file)) changes.push({ path: file, change: "added" });
+    else if (old.get(file) !== hex) changes.push({ path: file, change: "modified" });
+    old.delete(file);
+  }
+  for (const file of old.keys()) changes.push({ path: file, change: "deleted" });
+  return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
 async function persistVerify(paths, token, verifiedRun, entry, { bundleRoot, fsImpl }) {
@@ -137,21 +150,36 @@ export async function run(args = [], ctx = {}) {
           ...gitOpts,
           ...(fsOverride ? { fs: fsImpl } : {})
         };
-        const fpBefore = contentFp(paths.repoRoot, fpOpts);
+        const before = hashFiles(paths.repoRoot, fpOpts);
+        const fpBefore = fpOfFiles(before);
         const orchDir = path.join(paths.currentDir, "orchestrator");
         fsImpl.mkdirSync(orchDir, { recursive: true });
 
         const logAbs = path.join(orchDir, "verify-green.log");
         const logRel = toPosix(path.relative(paths.repoRoot, logAbs));
-        const { exit, timedOut } = await runArgv(activeRun.verifyCmd, {
-          cwd: paths.repoRoot,
-          env,
-          timeoutMs,
-          logFile: logAbs,
-          append: false
-        });
-        const fpAfter = contentFp(paths.repoRoot, fpOpts);
-        const treeChanged = fpBefore !== fpAfter;
+        const [program] = activeRun.verifyCmd;
+        let exit;
+        let timedOut = false;
+        let startError;
+        try {
+          ({ exit, timedOut } = await runArgv(activeRun.verifyCmd, {
+            cwd: paths.repoRoot,
+            env,
+            timeoutMs,
+            logFile: logAbs,
+            append: false
+          }));
+          if (exit === 127 && fsImpl.statSync(logAbs, { throwIfNoEntry: false })?.size === 0) {
+            startError = `program not found: ${program}`;
+          }
+        } catch (err) {
+          if (!err?.syscall?.startsWith("spawn")) throw err;
+          exit = 126;
+          startError = `cannot start ${program}: ${err.code}`;
+        }
+        const after = hashFiles(paths.repoRoot, fpOpts);
+        const treeChanged = fpBefore !== fpOfFiles(after);
+        const changes = diffFiles(before, after);
         const ok = exit === 0 && !timedOut && !treeChanged;
 
         const entry = {
@@ -165,6 +193,7 @@ export async function run(args = [], ctx = {}) {
 
         return {
           exitCode: 0,
+          changedPaths: changes.map((c) => c.path), // all of them, for the hint of the plain output
           result: envelope({
             mode: "green",
             pass: ok,
@@ -172,7 +201,9 @@ export async function run(args = [], ctx = {}) {
             timedOut,
             treeChanged,
             contentFp: fpBefore,
-            log: logRel
+            log: logRel,
+            ...(treeChanged ? { changedFiles: changes.slice(0, 20), changedCount: changes.length } : {}),
+            startError // --json drops it when undefined
           })
         };
       },

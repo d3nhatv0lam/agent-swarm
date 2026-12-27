@@ -18,6 +18,7 @@ import { DEFAULT_TEST_GLOBS, MAX_SPEC_ID_LEN, checkPlan, isClosed, isValidSpecId
 import { createRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig, validate } from "../schema.mjs";
 import { SKILL_ROLES, roleSkills } from "../skills.mjs";
+import { testCommandProblem } from "../test-command.mjs";
 import { assertMergeVerified, isProtectedBranch, protectedBranchSet } from "../worktree.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -92,7 +93,9 @@ export async function run(args = [], ctx = {}) {
     sleep,
     bundleRoot = DEFAULT_BUNDLE_ROOT,
     fs: fsOverride,
-    spawn
+    spawn,
+    env,
+    platform
   } = ctx;
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const gitOpts = spawn ? { spawn } : {};
@@ -381,6 +384,11 @@ export async function run(args = [], ctx = {}) {
     const realBundle = resolveRealPath(bundleRoot);
     if (realBundle === realRepo || realBundle.startsWith(realRepo + path.sep)) {
       fail("E_BUNDLE_WRITE", { bundleRoot: realBundle }, "Bundle root must be outside repository root");
+    }
+
+    const problem = testCommandProblem({ planObj, config: configObj, repoRoot: paths.repoRoot, env, platform, fs: fsImpl });
+    if (problem) {
+      fail("E_PLAN_INVALID", { errors: [{ path: "verify.test", message: problem }] }, "No usable test command");
     }
 
     // Build run object (AC-1 literal fields)

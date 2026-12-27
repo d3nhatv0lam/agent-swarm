@@ -1,5 +1,4 @@
 # Autonomy `"full"`: the run never waits
-
 This file holds when `autonomy` in `.swarm/config.json` is `"full"`. It wins over the stop rules of your prompt, and over every place there that says "stop", "ask the human" or "tell the human". It also wins wherever the two differ in any other way.
 - Nobody answers during the run: never ask and never wait for a human. Every problem below has a next step. Take it. This holds as soon as the spec is committed; while a spec is still being planned, work with the human as usual.
 - `<t>` is the token of the run in this checkout, `<g>` a group of `spec.json`, `<m>` a model chosen by the rules of your prompt. `<specDir>` is the spec folder; when you were given `<specDir>/plans/<id>`, it is the folder two levels up.
@@ -52,6 +51,7 @@ Do this in this order, before `start` and before any other work, also when you t
 | Situation | Next step |
 |---|---|
 | A cap is reached: `E_ATTEMPTS_EXHAUSTED`, or a task becomes `blocked` | Run `d3n-swarm escalate --reason <text> --token <t>`, which works once per run. When a cap is reached again, or `escalate` itself refuses, then run `d3n-swarm park --reason <text> --token <t>`. |
+| `verify` or `close` is refused because the tests generate files that git does not ignore | Propose an amendment (section 3) with one new task that owns only `.gitignore` and adds the pattern. When it is rejected, run `d3n-swarm park --reason <text> --needs-human --token <t>`. When a `done` task recorded such a file, also run `d3n-swarm task reopen <id> --token <t>` and finish that task again. Never widen the globs of a task to cover generated files, and never write to the exclude file. |
 | `close` refuses again and again, and fixes do not help | Run `d3n-swarm escalate --reason <text> --token <t>` and try once more. Then run `d3n-swarm park --reason <text> --token <t>`. |
 | `plan amend` refuses with `E_AMEND_NEEDS_HUMAN`: the change is forbidden | Follow its hint, if it has one. Otherwise run `d3n-swarm park --reason <text> --needs-human --token <t>`. |
 | The amendment is rejected: the reviewer wrote `FAIL` | Run `d3n-swarm plan amend --discard --token <t>`. When the plan cannot go on without the change, run `d3n-swarm park --reason <text> --needs-human --token <t>`. |

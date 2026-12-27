@@ -8,7 +8,9 @@ import { SwarmError, envelope, exitFor, formatRefusal } from "./lib/cmd/common.m
 import { pause as runPause, resume as runResume, takeover as runTakeover } from "./lib/cmd/owner.mjs";
 import { run as runStart } from "./lib/cmd/start.mjs";
 import { run as runStatus } from "./lib/cmd/status.mjs";
+import { clean, ignoreHint, logTail } from "./lib/explain.mjs";
 import { createDefaultIo } from "./lib/human.mjs";
+import { resolveRun } from "./lib/run.mjs";
 import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 
 const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -32,6 +34,7 @@ function formatCliHelp() {
     "Usage: d3n-swarm <command> [options]",
     "",
     "Commands:",
+    "  init                                                    Set up this project: config, .gitignore, and what is still missing",
     "  plan check <plan-dir>                                   Validate plan schema, globs, DAG, and open questions",
     "  plan amend --reason <text> [--reset-task <id>...]       Amend an active plan (TTY required for risky edits)",
     "  plan amend --propose --reason <text> --model <m>        Ask a reviewer to approve changed plan files (autonomy full)",
@@ -86,6 +89,11 @@ async function runTask(rest, ctx) {
   }
   const mod = await import("./lib/cmd/task.mjs");
   return mod[sub](rest.slice(1), ctx);
+}
+
+async function runInit(rest, ctx) {
+  const mod = await import("./lib/cmd/init.mjs");
+  return mod.run(rest, ctx);
 }
 
 async function runUpdate(rest, ctx) {
@@ -211,11 +219,37 @@ const COMMANDS = {
   finish: runFinish,
   auto: runAuto,
   verify: runVerify,
-  update: runUpdate
+  update: runUpdate,
+  init: runInit
 };
 
 function warningLines(warnings) {
   return [`warnings: ${warnings.length}`, ...warnings.map((w) => `warning: ${formatErrorEntry(w)}`)];
+}
+
+const openChecks = (checks) => checks.filter((c) => c.ok !== true)
+  .map((c) => clean(`${c.ok === null ? "unknown" : c.level}: ${c.text}: ${c.command}`));
+
+function initLines({ root, written, cancelled, checks }) {
+  return [
+    clean(`project: ${root}`),
+    cancelled ? "cancelled: nothing was written" : `written: ${written.join(", ") || "none"}`,
+    ...openChecks(checks),
+    "next: /d3n-brainstorm or /d3n-plan-intake"
+  ];
+}
+
+/** What `init` would write, when it cannot ask. */
+function proposalLines({ root, config, gitignoreAdded, gitignoreRemoved, checks }) {
+  return [
+    `project: ${root}`,
+    `${path.relative(root, resolveRun(root).configFile).split(path.sep).join("/")}:`,
+    ...JSON.stringify(config, null, 2).split("\n"),
+    ".gitignore:",
+    ...gitignoreRemoved.map((l) => `- ${l}`),
+    ...gitignoreAdded.map((l) => `+ ${l}`),
+    ...openChecks(checks)
+  ];
 }
 
 const guideLines = (guide) => (guide ? [`guide: ${guide}`] : []);
@@ -223,8 +257,60 @@ const guideLines = (guide) => (guide ? [`guide: ${guide}`] : []);
 const autoLines = (result) => `reason: ${result.reason}\nreport: ${result.report ?? "none"}\n`;
 const parkingText = (parking) => (parking ? sanitizeLine(parking.reason) : "none");
 
-async function formatHumanSuccess(subcmd, rest, result) {
+/** What `verify` shows about a run that did not pass, after its usual lines. */
+function verifyDetails(result, changedPaths) {
+  const { repoRoot } = resolveRun(process.cwd());
+  const lines = result.startError ? [`reason: ${clean(result.startError)}`] : [];
+  if (result.changedFiles) {
+    lines.push("reason: the tests changed files", ...result.changedFiles.map((f) => `  ${f.change} ${clean(f.path)}`));
+    const more = result.changedCount - result.changedFiles.length;
+    if (more > 0) lines.push(`  +${more} more`);
+    const hint = ignoreHint(repoRoot, changedPaths, { verify: true });
+    if (hint) lines.push(`hint: ${hint}`);
+  }
+  if (result.exit !== 0) { // a timeout is 124, and a command that did not start left no log
+    const tail = logTail(path.resolve(repoRoot, result.log));
+    if (tail.length > 0) lines.push("last lines of the log:", ...tail);
+  }
+  return lines;
+}
+
+/** The files of one failure, 20 at most. */
+function pathLines(code, paths) {
+  const lines = paths.slice(0, 20).map((p) => `${code}: ${clean(p.path)} (${clean(p.reason)})`);
+  if (paths.length > 20) lines.push(`${code}: +${paths.length - 20} more`);
+  return lines;
+}
+
+/** Each failure of `close`, or the files that `task done` refuses, then the hint for those files. */
+function refusedLines({ code, details }) {
+  const lines = [];
+  const files = [];
+  if (Array.isArray(details?.failures)) {
+    for (const f of details.failures) {
+      if (f.paths) {
+        lines.push(...pathLines(f.code, f.paths));
+        files.push(...f.paths);
+      } else {
+        const text = [f.kind, f.reason, f.open?.join(", ")].filter(Boolean).join(" ");
+        lines.push([f.code, text].filter(Boolean).join(": "));
+      }
+    }
+  } else if (code === "E_OUT_OF_SCOPE" && details?.paths) {
+    lines.push(...pathLines(code, details.paths));
+    files.push(...details.paths);
+  }
+  if (files.length > 0) {
+    const hint = ignoreHint(resolveRun(process.cwd()).repoRoot, files.map((p) => p.path));
+    if (hint) lines.push(`hint: ${hint}`);
+  }
+  return lines;
+}
+
+async function formatHumanSuccess(subcmd, rest, result, changedPaths) {
   switch (subcmd) {
+    case "init":
+      return `${initLines(result).join("\n")}\n`;
     case "start": {
       const lines = [`runId: ${result.runId}`, `token: ${result.token}`, ...guideLines(result.guide)];
       if (result.warnings?.length > 0) lines.push(...warningLines(result.warnings));
@@ -407,6 +493,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
       if (result.pass !== undefined) lines.push(`pass: ${result.pass}`);
       if (result.exit !== undefined) lines.push(`exit: ${result.exit}`);
       if (result.log !== undefined) lines.push(`log: ${result.log}`);
+      lines.push(...verifyDetails(result, changedPaths));
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
     case "update": {
@@ -426,7 +513,7 @@ async function formatHumanSuccess(subcmd, rest, result) {
 }
 
 function sanitizeLine(s) {
-  return String(s ?? "").replace(/[\r\n]+/g, " ");
+  return clean(s);
 }
 
 function formatErrorEntry(err) {
@@ -485,8 +572,12 @@ function formatErrorEntry(err) {
 function formatHumanFailure(subcmd, rest, result) {
   if (subcmd === "auto" && !result.code) return autoLines(result); // a limit or a signal, no refusal
   const lines = [formatRefusal(result)];
+  const message = clean(result.message);
+  // These refusals print their reason from the details below.
+  const hasReason =
+    result.code === "E_SPEC_HALTED" || (["finish", "auto"].includes(subcmd) && result.code === "E_UNATTENDED_BLOCKED");
+  if (message && message !== result.code && !clean(lines[0]).includes(message) && !hasReason) lines.push(`reason: ${message}`);
   if (subcmd === "update" && result.details?.path) lines.push(`the run is in ${result.details.path}`);
-  if (result.code === "E_USAGE" && result.details?.specDir) lines.push(result.message);
   if (["E_AMEND_NEEDS_HUMAN", "E_BASELINE_CHANGED"].includes(result.code) && Array.isArray(result.details?.changes)) {
     lines.push(...result.details.changes.map((c) => `change: ${sanitizeLine(c)}`));
   }
@@ -498,7 +589,7 @@ function formatHumanFailure(subcmd, rest, result) {
   if (["finish", "auto"].includes(subcmd) && result.code === "E_UNATTENDED_BLOCKED") lines.push(`reason: ${result.details.reason}`);
   if (["finish", "auto"].includes(subcmd) && result.code === "E_TASKS_OPEN") lines.push(`open: ${result.details.open.join(", ")}`);
   const showErrors =
-    ["start", "auto"].includes(subcmd) ||
+    ["start", "auto", "init"].includes(subcmd) ||
     (subcmd === "plan" && rest[0] === "check") ||
     (subcmd === "spec" && (rest[0] === "check" || rest[0] === "approve"));
   if (showErrors && result?.details && typeof result.details === "object") {
@@ -516,7 +607,9 @@ function formatHumanFailure(subcmd, rest, result) {
       }
     }
   }
-  return `${lines.join("\n")}\n`;
+  if (subcmd === "init" && result.code === "E_HUMAN_REQUIRED") lines.push(...proposalLines(result.details));
+  lines.push(...refusedLines(result));
+  return `${lines.map(clean).join("\n")}\n`; // here, so no line above can forget it
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -560,14 +653,14 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init"
     );
     const res = envelope(err);
     if (wantsJson) {
       process.stdout.write(`${JSON.stringify(res)}\n`);
     } else {
-      process.stderr.write(`${formatRefusal(err)}\n`);
+      process.stderr.write(formatHumanFailure(subcmd, rest, res));
     }
     process.exitCode = exitFor(err.code);
     return;
@@ -582,14 +675,14 @@ async function main(argv = process.argv.slice(2)) {
     fs
   };
 
-  const { exitCode, result } = await COMMANDS[subcmd](rest, ctx);
+  const { exitCode, result, changedPaths } = await COMMANDS[subcmd](rest, ctx);
 
   if (wantsJson) {
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } else if (!result.ok) {
     process.stderr.write(formatHumanFailure(subcmd, rest, result));
   } else {
-    process.stdout.write(await formatHumanSuccess(subcmd, rest, result));
+    process.stdout.write(await formatHumanSuccess(subcmd, rest, result, changedPaths));
   }
 
   process.exitCode = exitCode;

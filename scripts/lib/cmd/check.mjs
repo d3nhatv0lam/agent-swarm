@@ -13,6 +13,7 @@ import {
 } from "../plancheck.mjs";
 import { readRun, resolveRun } from "../run.mjs";
 import { loadSchemas, readConfig } from "../schema.mjs";
+import { testCommandProblem } from "../test-command.mjs";
 import { listWorktrees } from "../worktree.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -31,7 +32,9 @@ export async function planCheck(args = [], ctx = {}) {
     cwd = process.cwd(),
     bundleRoot = DEFAULT_BUNDLE_ROOT,
     fs: fsOverride,
-    spawn
+    spawn,
+    env,
+    platform
   } = ctx;
   const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
   const gitOpts = spawn ? { spawn } : {};
@@ -59,6 +62,11 @@ export async function planCheck(args = [], ctx = {}) {
         allTestGlob ? "Builder task has test-shaped glob" : "Plan check failed"
       );
     }
+
+    const planObj = JSON.parse(fsImpl.readFileSync(path.join(absPlanDir, "plan.json"), "utf8"));
+    const { config } = readConfig(paths, { bundleRoot, schemas, fs: fsImpl });
+    const problem = testCommandProblem({ planObj, config, repoRoot: paths.repoRoot, env, platform, fs: fsImpl });
+    if (problem) warnings.push({ kind: "no-test-command", message: problem });
 
     return {
       exitCode: 0,

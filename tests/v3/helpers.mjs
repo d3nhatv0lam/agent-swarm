@@ -98,6 +98,7 @@ export function makeTempRepo(t, opts = {}) {
     withSpecJson = false,
     contracts = {},
     extraFiles = {},
+    packageJson = { private: true, scripts: { test: "node --test" } },
     skipPlanMd = false,
     skipPlanJson = false,
     commit = true
@@ -111,6 +112,8 @@ export function makeTempRepo(t, opts = {}) {
   fs.writeFileSync(path.join(repoRoot, "README.md"), "# Demo Repo\n", "utf8");
   fs.mkdirSync(path.join(repoRoot, "src"), { recursive: true });
   fs.writeFileSync(path.join(repoRoot, "src", "app.js"), "export const version = 1;\n", "utf8");
+  // `start` refuses a repo without a usable test command (C-01).
+  if (packageJson !== null) fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify(packageJson)}\n`, "utf8");
 
   const specDir = path.join(repoRoot, "docs", "specs", specId);
   const planDir = path.join(specDir, "plans", planId);

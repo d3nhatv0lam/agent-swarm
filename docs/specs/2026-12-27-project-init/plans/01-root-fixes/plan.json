@@ -1,0 +1,145 @@
+{
+  "schema": "d3n-swarm/plan@1",
+  "id": "01-root-fixes",
+  "title": "clear refusals and results for a new project",
+  "contracts": [
+    "contracts.md"
+  ],
+  "acs": [
+    {
+      "id": "AC-1",
+      "ears": "WHEN start finds no usable test command by the rules of C-01, THE SYSTEM SHALL refuse with E_PLAN_INVALID and the text of C-01 and create no run, no baseline and no file."
+    },
+    {
+      "id": "AC-2",
+      "ears": "WHEN a test command is set and its program can be found, is given as a path, or npm test can work or will be made possible by a task that owns package.json, THE SYSTEM SHALL start as before."
+    },
+    {
+      "id": "AC-3",
+      "ears": "WHEN plan check finds no usable test command, THE SYSTEM SHALL warn with no-test-command and exit 0, and spec check SHALL not warn about it."
+    },
+    {
+      "id": "AC-4",
+      "ears": "WHEN the tests change files, verify SHALL name them in the plain output and in changedFiles and changedCount as C-02 states."
+    },
+    {
+      "id": "AC-5",
+      "ears": "WHEN the test command fails, times out or cannot be started, the plain output of verify SHALL show the reason or the last lines of the log as C-02 states, and the failure SHALL be recorded."
+    },
+    {
+      "id": "AC-6",
+      "ears": "WHEN verify, close or task done report files, THE SYSTEM SHALL print the hint of C-03 that fits, and following the hint for untracked files SHALL make verify pass and remove these files from the refusal of close, also in a linked worktree."
+    },
+    {
+      "id": "AC-7",
+      "ears": "WHEN any command refuses, the plain output SHALL hold the message of the error, and for close and task done each failure with its files, without control characters, while --json stays as it is."
+    },
+    {
+      "id": "AC-8",
+      "ears": "WHEN .gitignore has a rule for .swarm, the installer SHALL leave the file byte for byte alone and warn as C-04 states when a state folder is not ignored."
+    },
+    {
+      "id": "AC-9",
+      "ears": "The instructions of d3n-plan-intake and AUTONOMY_FULL SHALL hold the sentences of C-05, and an amendment that adds a task for .gitignore SHALL pass plan amend --propose and --reviewed while the other tasks are done."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tests",
+      "role": "test-agent",
+      "globs": [
+        "tests/**"
+      ],
+      "weight": "normal",
+      "deps": [],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9"
+      ]
+    },
+    {
+      "id": "start",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/test-command.mjs",
+        "scripts/lib/cmd/start.mjs",
+        "scripts/lib/cmd/check.mjs",
+        "scripts/lib/cmd/auto.mjs"
+      ],
+      "weight": "normal",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-1",
+        "AC-2",
+        "AC-3"
+      ]
+    },
+    {
+      "id": "output",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/explain.mjs",
+        "scripts/lib/cmd/verify.mjs",
+        "scripts/swarm.mjs"
+      ],
+      "weight": "normal",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7"
+      ]
+    },
+    {
+      "id": "installer",
+      "role": "code-agent",
+      "globs": [
+        "scripts/lib/gitignore.mjs",
+        "scripts/install.mjs"
+      ],
+      "weight": "light",
+      "deps": [
+        "tests"
+      ],
+      "acs": [
+        "AC-8"
+      ]
+    },
+    {
+      "id": "docs",
+      "role": "docs-agent",
+      "globs": [
+        "skills/d3n-plan-intake/SKILL.md",
+        "spec/AUTONOMY_FULL.md",
+        "spec/SWARM_SPEC.md",
+        "README.md",
+        "CHANGELOG.md"
+      ],
+      "weight": "light",
+      "deps": [
+        "start",
+        "output",
+        "installer"
+      ],
+      "acs": [
+        "AC-9"
+      ]
+    }
+  ],
+  "reviews": [
+    "spec",
+    "quality"
+  ]
+}

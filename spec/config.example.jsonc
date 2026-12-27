@@ -1,0 +1,145 @@
+// Nothing reads this file. It shows every key of .swarm/config.json, and d3n-swarm init replaces it.
+{
+  // The format of the file. Allowed: "d3n-swarm/config@1". Required, no default.
+  "schema": "d3n-swarm/config@1",
+  // How verify tests the project. Default: see the keys.
+  "verify": {
+    // The test command, as a list of program and arguments, run without a shell. Default: ["npm", "test"].
+    "test": ["npm", "test"],
+    // Seconds until a test run is stopped. Allowed: a whole number from 1. Default: 900.
+    "timeoutSec": 900
+  },
+  // Globs of the files that are the user interface; a change of one needs a ui review. Allowed: a list of globs. Default: none.
+  "uiGlobs": [],
+  // The default branch, which is protected too. Allowed: a branch name. Default: "main".
+  "defaultBranch": "main",
+  // How far agents go alone. Allowed: "manual", "auto", "full". Default: "manual".
+  // Warning, widens rights: auto and full let agents commit, push a feature branch and open a draft PR without asking.
+  "autonomy": "manual",
+  // Globs of test files; only a test task may own them. Default: ["tests/**", "**/*.test.*", "**/*.spec.*"].
+  // Warning, widens rights: with fewer globs, a builder can change tests.
+  "testGlobs": ["tests/**", "**/*.test.*", "**/*.spec.*"],
+  // What agents may publish. Default: see the keys.
+  "publish": {
+    // Allowed: "pr-only", "allow". Default: "pr-only".
+    // Warning, widens rights: allow lets agents push to a protected branch and merge.
+    "mode": "pr-only",
+    // Branches that agents do not work on; names or patterns such as release/*. Default: ["main", "master"].
+    "protectedBranches": ["main", "master"]
+  },
+  // How far d3n-swarm finish goes with autonomy full. Default: see the keys.
+  // Warning, widens rights: merge and release change the default branch and run commands.
+  "finish": {
+    // Allowed: "draft-pr", "merge", "release". Default: "draft-pr".
+    // merge and release also need publish.mode allow.
+    "level": "draft-pr",
+    // Allowed: "squash", "merge", "rebase". Default: "squash".
+    "mergeMethod": "squash",
+    // Exact names of the GitHub checks that must pass before a merge. Allowed: a list of non-empty names. Default: none, and nothing is merged.
+    "checks": [],
+    // Commands that release, each a list of program and arguments, run in order after the merge. Default: none.
+    "release": [],
+    // Globs; when the spec changed such a file, finish stops at the draft PR. Default: none; workflows, actions and package.json scripts always count.
+    "guardedFiles": []
+  },
+  // How often something is tried before a human is needed. Default: see the keys.
+  "retries": {
+    // Attempts of one task. Allowed: 1 to 10. Default: 2.
+    "maxAttempts": 2,
+    // Reopens of one task. Allowed: 1 to 10. Default: 2.
+    "maxReopens": 2,
+    // Starts of one kind of review. Allowed: 1 to 10. Default: 3.
+    "maxReviewStarts": 3,
+    // Retries after a quota failure. Allowed: 1 to 20. Default: 6.
+    "maxQuotaRetries": 6
+  },
+  // Model lists of this repo, by preference; "harness:model". Each list replaces the one of models.json. Default: the lists of models.json.
+  "models": {
+    // For light tasks. Default: the list of models.json.
+    "light": [
+      {
+        // Allowed: claude:, agy:, codex: or generic: and a name; one * stands for a version. Required, no default.
+        "model": "claude:sonnet",
+        // Allowed: "low", "medium", "high". Default: that of the harness.
+        "effort": "low"
+      }
+    ],
+    // For normal tasks. Default: the list of models.json.
+    "normal": [
+      {
+        // Allowed: claude:, agy:, codex: or generic: and a name; one * stands for a version. Required, no default.
+        "model": "claude:sonnet",
+        // Allowed: "low", "medium", "high". Default: that of the harness.
+        "effort": "medium"
+      }
+    ],
+    // For heavy tasks. Default: the list of models.json.
+    "heavy": [
+      {
+        // Allowed: claude:, agy:, codex: or generic: and a name; one * stands for a version. Required, no default.
+        "model": "claude:opus",
+        // Allowed: "low", "medium", "high". Default: that of the harness.
+        "effort": "high"
+      }
+    ],
+    // For reviews. Default: the list of models.json.
+    "reviewer": [
+      {
+        // Allowed: claude:, agy:, codex: or generic: and a name; one * stands for a version. Required, no default.
+        "model": "claude:opus",
+        // Allowed: "low", "medium", "high". Default: that of the harness.
+        "effort": "high"
+      }
+    ]
+  },
+  // Command-line tools that the hook does not know. Default: none.
+  // Warning, widens rights: an entry lets a command pass the hook.
+  "commands": {
+    // Tools that run another command; the hook checks the real command. Allowed: plain words. Default: none.
+    // Warning, widens rights.
+    "wrappers": [],
+    // Extra commands per read-only role, matched by whole words. Default: none.
+    // Warning, widens rights: the hook cannot tell whether they write.
+    "readOnly": {
+      // Extra commands of spec-reviewer. Allowed: plain words. Default: none. Warning, widens rights.
+      "spec-reviewer": [],
+      // Extra commands of quality-reviewer. Allowed: plain words. Default: none. Warning, widens rights.
+      "quality-reviewer": [],
+      // Extra commands of security-agent. Allowed: plain words. Default: none. Warning, widens rights.
+      "security-agent": [],
+      // Extra commands of ui-agent. Allowed: plain words. Default: none. Warning, widens rights.
+      "ui-agent": []
+    }
+  },
+  // Linked git worktrees for parallel groups of a spec. Default: see the keys.
+  // Warning, widens rights: it runs a command and copies files.
+  "worktree": {
+    // The folder of the worktrees, from the primary checkout. Allowed: a non-empty path. Default: ../.swarm-worktrees/<name of the repo folder>.
+    "dir": "../.swarm-worktrees/my-project",
+    // A command run in each new worktree, as a list of program and arguments. Default: none.
+    // Warning, widens rights: it runs without asking.
+    "bootstrap": ["npm", "ci"],
+    // Seconds until the bootstrap command is stopped. Allowed: 1 to 3600. Default: 300.
+    "bootstrapTimeoutSec": 300,
+    // Files that are copied into a new worktree. Default: none.
+    // Warning, widens rights: they can hold secrets.
+    "copyFiles": []
+  },
+  // Skill folders per role, relative to the repo root; each holds a SKILL.md. Default: none.
+  "skills": {
+    // Skills of code-agent. Allowed: relative POSIX paths. Default: none.
+    "code-agent": [],
+    // Skills of test-agent. Allowed: relative POSIX paths. Default: none.
+    "test-agent": [],
+    // Skills of docs-agent. Allowed: relative POSIX paths. Default: none.
+    "docs-agent": [],
+    // Skills of spec-reviewer. Allowed: relative POSIX paths. Default: none.
+    "spec-reviewer": [],
+    // Skills of quality-reviewer. Allowed: relative POSIX paths. Default: none.
+    "quality-reviewer": [],
+    // Skills of security-agent. Allowed: relative POSIX paths. Default: none.
+    "security-agent": [],
+    // Skills of ui-agent. Allowed: relative POSIX paths. Default: none.
+    "ui-agent": []
+  }
+}

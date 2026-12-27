@@ -343,6 +343,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
     - whether a private repo works with the git login of the user, and what the command says when it does not.
   - **Tests:** a local git repo as the source, so no network; a link that leaves the repo; a skill name twice in one repo; an existing folder with the same name; a source without `SKILL.md`; one skill for each of the three levels; a reference to a skill that exists, one that does not, and two skills that refer to each other; an edited copy on `update`; `remove` with a helper that is still needed, one that is not, one that is also assigned to a role, and two that only refer to each other; a run in another worktree; no terminal; Windows paths. The hook must refuse `skill add`, `update` and `remove` for agents (`spec/TOOL_POLICY.md` and the "never run" lists too).
   - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
+  - `d3n-swarm init` has a place for it after the config is written.
 
 - **`close` refuses `- Lessons: none — <reason>` as a list item** *(2026-12-26, seen twice in one live run)*
   - It wants the line without the dash, so the session repairs the handover and calls `close` again. Accept the dash too.
@@ -362,6 +363,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Not:** installing the CLI or a harness, creating a remote, committing.
   - **To decide:** how it treats an agent without a terminal (the config needs the approval of a human), and whether `.swarm/config.json` should be committed although `.swarm/` is ignored.
   - **Before the design,** install agent-swarm in an empty project once and write down each place where a new user gets stuck.
+  - **Status:** done in [`2026-12-27-project-init`](specs/2026-12-27-project-init/design.md). Step 5, the favorite skills, waits for `skill add`.
 
 - **Workers try to write `exit.md` with the shell** *(2026-12-24, seen in most of 10 live Claude Code sessions, Sonnet and Haiku, with the prompts of 0.4.2 and 0.4.3)*
   - **Status:** done in [`2026-12-24-backlog-batch`](specs/2026-12-24-backlog-batch/contracts.md), plan `02-exit-record`. The brief and the worker roles say to use a file-writing or file-editing tool, not the shell; the hook did not change.
