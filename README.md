@@ -157,7 +157,7 @@ d3n-swarm task start <task-id> --model <model> --token <token>
 d3n-swarm task brief <task-id>
 d3n-swarm task done <task-id> --token <token>
 
-# 4. Run the test command from .swarm/config.json and record run.verify
+# 4. Run the test command and record run.verify
 d3n-swarm verify --token <token>
 
 # 5. Start independent reviews once all tasks are done
@@ -265,7 +265,7 @@ flowchart LR
 | Command | Description |
 | :--- | :--- |
 | `d3n-swarm --help` / `--version` | Show CLI usage summary or installed version |
-| `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers, and (`code-before-tests`) about code tasks that do not wait for the tests of their criteria. For a task with `packages`, fails when its role is not `code-agent` or `test-agent` (`packages-role`), or its globs miss `package.json` or every lockfile (`packages-files`) |
+| `d3n-swarm plan check <plan-dir>` | Validate `plan.json`, `plan.md`, globs, DAG cycles, and open questions. Warns (`ac-untested`) about acceptance criteria that no `test-agent` task covers, and (`code-before-tests`) about code tasks that do not wait for the tests of their criteria. For a task with `packages`, fails when its role is not `code-agent` or `test-agent` (`packages-role`), or its globs miss `package.json` or every lockfile (`packages-files`). Also warns (`no-test-command`) when the plan has no usable [test command](#test-command-and-generated-files), and still exits `0` |
 | `d3n-swarm plan amend --reason "<text>" [--reset-task <id>...] --token <token>` | Amend an active plan (TTY confirmation required for risky changes) |
 | `d3n-swarm plan amend --propose --reason "<text>" --model <model> [--effort <level>] --token <token>` | `full` only. Store the changed plan files as a proposal and return the `dispatch` for a `spec-reviewer` |
 | `d3n-swarm plan amend --reviewed --token <token>` | `full` only. Apply the proposal after the reviewer wrote `PASS` with evidence |
@@ -284,14 +284,14 @@ flowchart LR
 | `d3n-swarm spec worktree list <spec-dir> [--group <group>]` | List worktrees, branches, run status, and dirty state for a spec |
 | `d3n-swarm spec worktree verify-merge <spec-dir> --group <group> [--into <branch>] [--apply]` | Check merge conflicts and cross-plan overlaps; optionally merge (under the [merge policy](#3-parallel-multi-plan-worktrees-spec-worktree)) and run tests. With `full`, it skips parked and blocked members, and `--apply` also commits their parked handovers and the lessons of the merged plans |
 | `d3n-swarm spec worktree clean <spec-dir> --group <group>\|--plan <id> [--delete-branches]` | Remove clean, closed worktrees (and optionally delete their branches) |
-| `d3n-swarm start <plan-dir> --as <harness> [--json]` | Create `.swarm/current/run.json` and return a one-time `--token`. With `full`, also `guide`, the path of [`spec/AUTONOMY_FULL.md`](spec/AUTONOMY_FULL.md) |
+| `d3n-swarm start <plan-dir> --as <harness> [--json]` | Create `.swarm/current/run.json` and return a one-time `--token`. With `full`, also `guide`, the path of [`spec/AUTONOMY_FULL.md`](spec/AUTONOMY_FULL.md). Refuses (`E_PLAN_INVALID`, `No usable test command`) and writes nothing when there is no usable [test command](#test-command-and-generated-files) |
 | `d3n-swarm status [--json]` | Show active run state, `headMoved`, and `planChanged` |
 | `d3n-swarm task start <id> --model <model> [--effort <level>] --token <token>` | Mark a task `running` and check its dependency and retry gates. With `full`, after `escalate`, it can warn `model-reused` |
 | `d3n-swarm task brief <id>` | Print the task brief with `contractNotes`, completed `testFiles`, and any configured `skills` |
 | `d3n-swarm task done <id> --token <token>` | Lock `task.files` and unlock dependent tasks |
 | `d3n-swarm task fail <id> --exit <quota\|model-unavailable\|error> --token <token>` | Record a task failure (quota/model-unavailable and error exits use separate caps). With `full`, a task that becomes `blocked` gets a `hint` with the next command |
 | `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`) |
-| `d3n-swarm verify --token <token>` | Run `verify.test` from `.swarm/config.json` and save `run.verify` |
+| `d3n-swarm verify --token <token>` | Run the [test command](#test-command-and-generated-files) and save `run.verify`. A run that does not pass also shows why: a program that did not start, the files that the tests changed (20 at most, with a hint), and the last 10 lines of the log. With `--json`: `changedFiles`, `changedCount` and `startError` |
 | `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort), `scope` (a repeated review lists only the files changed since the last one, unless `--full` is given), and any configured `skills` |
 | `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy` and `lessons` (the number of lessons), plus from 40 up `distill`, the path of `spec/DISTILL.md`, which never blocks. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
 | `d3n-swarm update` | [Update](#updating) the CLI, hooks and skills to the latest npm version. Refused while a run exists |
@@ -310,7 +310,7 @@ For `npx @d3nhatv0lam/agent-swarm` (or `agent-swarm` after `npm install -g`). It
 | `--project <dir>` | Target project directory for local install (default: current directory) |
 | `--source <dir>` / `--dest <dir>` | Override the bundle source or destination directory (`--dest` must be outside the project and its git repository, and new, empty or an earlier agent-swarm bundle; the two default global bundle folders are always accepted as a location) |
 | `--clean-loose-skills` | Remove loose bundled skills under `.agents/skills/` before exporting |
-| `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore` |
+| `--no-gitignore` | Skip adding `.swarm/` to `<project>/.gitignore`. A file with its own rule for `.swarm` is [left alone](#sharing-the-config) anyway |
 | `--run-tests` | Run source repository tests before promoting the bundle |
 | `--dry-run` / `--json` / `-y, --yes` | Preview without writing, output JSON, or run non-interactively |
 
@@ -374,6 +374,35 @@ Optional per-repository settings go in `.swarm/config.json`. An agent may propos
 - `commands.wrappers`: tools that run another command, such as `abc git push`. The hook skips them and checks the real command. It refuses names it already checks, such as `git` or `npm`. An option with a separate value must be part of the entry (`"abc -c f"`). For reviewers only the exact entry is skipped, and it must be followed by one plain command. Characters such as `|`, `;`, `>` and `$` are refused there even in quotes (`abc rg "a|b"`), because some wrappers pass the text to a shell. A wrapper that renames commands (`abc del` for `rm`) cannot be recognized.
 - `commands.readOnly`: extra commands for `spec-reviewer`, `quality-reviewer`, `security-agent` or `ui-agent`, matched by whole words. **The hook cannot tell whether a program it does not know writes files:** adding `node` or `npm test` lets that reviewer change the repo. Reviewers can run these commands only inside the repo and outside `.swarm/`. The four read-only roles can already run plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc` and [a few more](spec/TOOL_POLICY.md)) inside the repo and the installed bundle, so add only other commands. An entry such as `cat` here lifts that path limit for the role.
 - `skills`: optional map from role (`code-agent`, `test-agent`, `docs-agent`, `spec-reviewer`, `quality-reviewer`, `security-agent`, `ui-agent`) to relative folder paths in the repo. See [Skills per role](#skills-per-role-skills).
+
+### Test command and generated files
+
+The test command is `verify.test` of `plan.json`, else of `.swarm/config.json`, else `npm test`. `start` refuses a run that has no usable one:
+
+- A command whose program is a bare name, such as `pytest`, needs that program on `PATH`. A path, such as `.venv/bin/python`, is not checked.
+- Without `verify.test`, `npm` must be on `PATH`. Also, `package.json` in the repo root needs a test script, or a task of the plan must own `package.json`.
+
+`verify` does not pass when the tests change files. Make git ignore what the tests generate, such as `__pycache__/`, and commit that before `start`. When a run is already open:
+
+- You can add the pattern to the exclude file of git (`git rev-parse --git-path info/exclude` prints its path). After `close`, move it to `.gitignore`.
+- A change of `.gitignore` during the run is out of scope unless a task owns it.
+- If a done task recorded such a file, also run `task reopen <id>` and finish that task again.
+- If the tests change tracked files, such as snapshots, the task that owns them must update them first. Or change the test command with `plan amend`.
+
+With [`full`](#full-the-run-does-not-stop-for-you), the agent proposes an amendment with a new task for `.gitignore`.
+
+### Sharing the config
+
+The installer adds `.swarm/` to `.gitignore`. To commit `.swarm/config.json`, replace that line with these two:
+
+```gitignore
+.swarm/*
+!.swarm/config.json
+```
+
+The installer leaves a `.gitignore` with its own rule for `.swarm` as it is. After a local install, it warns when git then does not ignore `.swarm/current/`, `.swarm/archive/` or `.swarm/auto/`.
+
+> **Risk:** the config holds rights of agents, such as `autonomy` and `publish.mode`. Once it is committed, a pull or a branch switch can change them.
 
 ### Skills per role (`skills`)
 

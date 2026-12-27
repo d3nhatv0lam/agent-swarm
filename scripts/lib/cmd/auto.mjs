@@ -23,6 +23,7 @@ import { runArgv } from "../proc.mjs";
 import { readRun, resolveRun, runDirOf, writeFileAtomicSync } from "../run.mjs";
 import { loadSchemas, readConfig } from "../schema.mjs";
 import { canFindProcesses, endSession, isSessionId, runSession } from "../session.mjs";
+import { isOnPath } from "../test-command.mjs";
 import { nextStep } from "../watch-rules.mjs";
 import { assertMergeVerified, isProtectedBranch, listWorktrees, resolvePrimaryWorktree, worktreeBranchFor } from "../worktree.mjs";
 import { SwarmError, envelope, exitFor, fail, formatRefusal, parseFlags, readJsonCapped } from "./common.mjs";
@@ -79,7 +80,7 @@ function open(args, ctx) {
   // With --json, stdout holds only the JSON.
   const io = ctx.io ?? { ...createDefaultIo(), ...(flags.json ? { write: (text) => process.stderr.write(text) } : {}) };
   // Not `spawn`: github.mjs would use that one for `gh`, and it does not wait.
-  const c = { paths, bundleRoot, env, fs: fsImpl, gitOpts, now, sleep, io, spawnSession: spawn, finish, settle, config, specDir, maxHours, limits: { maxSessions, maxStalled }, notes: [] };
+  const c = { paths, bundleRoot, env, platform, fs: fsImpl, gitOpts, now, sleep, io, spawnSession: spawn, finish, settle, config, specDir, maxHours, limits: { maxSessions, maxStalled }, notes: [] };
   c.specRel = specRelOf(c, specDir);
   const primary = resolvePrimaryWorktree(paths.repoRoot, gitOpts);
   if (resolveRealPath(primary) !== resolveRealPath(paths.repoRoot)) {
@@ -100,7 +101,7 @@ async function start(c) {
   if (c.io.isTTY !== true) refuse();
   if (!(await canFindProcesses({ ...c, spawn: c.spawnSession }))) blocked("process-scan", "auto cannot find its own processes on this system, so it could not end what a session leaves behind: run the plans yourself");
   await endOldSessions(c); // however this start ends: its watcher is dead, and nobody else would end it
-  if (!isOnPath(c, "claude")) blocked("claude-missing", "Claude Code (`claude`) is not on PATH: install it and log in, then run the command again");
+  if (!isOnPath("claude", c)) blocked("claude-missing", "Claude Code (`claude`) is not on PATH: install it and log in, then run the command again");
   const seen = checkRepo(c);
   const onGitHub = defaultBranchOf(c); // refuses when gh is missing or not logged in
   if (seen.branch === onGitHub) refuseBranch(seen.branch);
@@ -130,18 +131,6 @@ async function endOldSessions(c) {
     } else if (!(await endSession(c, id))) left.push(id);
   }
   if (left.length > 0) refuseLeft(left[0]);
-}
-
-function isOnPath(c, program) {
-  return (c.env.PATH ?? "").split(path.delimiter).some((dir) => {
-    const file = path.join(dir, program);
-    try {
-      c.fs.accessSync(file, fs.constants.X_OK);
-      return c.fs.statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  });
 }
 
 const refuseBranch = (name) => {

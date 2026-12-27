@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { exportAdapters } from "../../scripts/sync-adapters.mjs";
 import * as ownerCmd from "../../scripts/lib/cmd/owner.mjs";
-import { REPO_ROOT, gitRun, makeCmdCtx, makeMockIo, makeTempDir, makeTestFirstRepo, runSwarmCli } from "./helpers.mjs";
+import { REPO_ROOT, gitRun, makeCmdCtx, makeMockIo, makeTempDir, makeTestFirstRepo, loadModels, makePlanObject, runSwarmCli, seedRed } from "./helpers.mjs";
 
 const GUIDE = path.join(REPO_ROOT, "spec", "AUTONOMY_FULL.md");
 const PROMPTS = ["agents/orchestrator.md", "skills/agent-swarm/SKILL.md"];
@@ -178,6 +178,63 @@ test("C-04: --help lists spec approve with --retry, the way back for a parked pl
   const res = runSwarmCli(["--help"], { cwd: REPO_ROOT });
   assert.equal(res.status, 0, res.stderr);
   lineWith(res.stdout, [/^ +spec approve <spec-dir> \[--retry <plan-id>\]( |$)/]);
+});
+
+describe("project-init AC-9 (C-05): what the instructions say about generated files and a missing test command", () => {
+  const skill = () => read("skills/d3n-plan-intake/SKILL.md");
+
+  test("plan intake checks that git ignores what the tests generate", () => {
+    assert.ok(skill().includes("Check that git ignores `node_modules` and everything else that the test command generates, such as `__pycache__/`, before `start`."));
+  });
+  test("section 4 of plan intake names the warning and both places for the command", () => {
+    const section = skill().split(/^## /m).find((s) => /^4\. /.test(s)) ?? "";
+    lineWith(section, [/`no-test-command`/, /`verify\.test` in `\.swarm\/config\.json` \(the user approves it\)/, /in `plan\.json` for one plan only/, /parallel group needs the config/, /`verify-merge` reads only that/, /may stay when an earlier plan creates `package\.json`/]);
+  });
+  test("one row of section 4 gives the way for generated files that git does not ignore", () => {
+    const section = guide().split(/^## /m).find((s) => /^4\. /.test(s)) ?? "";
+    const row = section.split("\n")[lineWith(section, [/^\|/, /`verify`/, /`close`/, /generate/, /`\.gitignore`/])];
+    for (const part of [
+      /refused/,
+      /git does not ignore|not ignored/,
+      /amendment \(section 3\)/,
+      /one new task that owns only `\.gitignore`/,
+      /adds the pattern/,
+      /reject/,
+      PARK_HUMAN,
+      /`done` task/,
+      /reopen/,
+      /\b(never|do not)\b[^.|]*widen[^.|]*globs/i,
+      /\b(never|do not)\b[^.|]*write[^.|]*exclude file/i
+    ]) assert.match(row, part);
+  });
+});
+
+test("project-init AC-9 (TC-16): a new task for .gitignore passes plan amend while the other tasks are done", (t) => {
+  const plan = makePlanObject({ reviews: ["spec"] });
+  const { repoRoot: root, planDir } = makeTestFirstRepo(t, { plan, config: { autonomy: "full" } });
+  const ok = (...args) => {
+    const res = runSwarmCli([...args, "--json"], { cwd: root });
+    assert.equal(res.status, 0, res.stdout || res.stderr);
+    return res.json;
+  };
+  const { token } = ok("start", "docs/specs/2026-12-20-demo/plans/01-demo", "--as", "claude");
+  const { weights, reviewer } = loadModels(REPO_ROOT);
+  seedRed(root, token);
+  ok("task", "start", "t-1", "--model", weights.normal[0].model, "--token", token);
+  fs.writeFileSync(path.join(root, "src", "app.js"), "export const version = 2;\n");
+  ok("task", "done", "t-1", "--token", token);
+
+  const planFile = path.join(planDir, "plan.json");
+  const next = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  next.tasks.push({ id: "t-ignore", role: "code-agent", globs: [".gitignore"], weight: "normal", deps: [], acs: ["AC-1"] });
+  fs.writeFileSync(planFile, `${JSON.stringify(next, null, 2)}\n`);
+  fs.appendFileSync(path.join(planDir, "plan.md"), "\nScope: .gitignore, for generated files.\n");
+  const builders = [weights.normal[0].model];
+  const model = reviewer.find((e) => !builders.includes(e.model)).model;
+  ok("plan", "amend", "--propose", "--reason", "generated files", "--model", model, "--token", token);
+  fs.writeFileSync(path.join(root, ".swarm", "current", "reviews", "amend.md"), "Verdict: PASS\nEvidence:\n- plan.md:3 adds one task for .gitignore\n");
+  ok("plan", "amend", "--reviewed", "--token", token);
+  ok("task", "start", "t-ignore", "--model", weights.normal[0].model, "--token", token);
 });
 
 test("NFR: the file has at most 90 lines", () => {

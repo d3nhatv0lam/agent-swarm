@@ -617,13 +617,13 @@ describe("AC-1, AC-2 (TC-11): a reached cap names the next step", () => {
         assert.doesNotMatch(hint, not);
         const plain = r.plain(...args);
         assert.equal(plain.status, 2);
-        assert.equal(plain.stderr, `E_ATTEMPTS_EXHAUSTED (R-040): ${hint}\n`);
+        assert.equal(plain.stderr, `E_ATTEMPTS_EXHAUSTED (R-040): ${hint}\nreason: ${r.cli(...args).json.message}\n`);
       };
       check(NAMES_ESCALATE, /\bpark\b/);
 
       setConfig(r.root, { autonomy: "auto" });
       assert.equal("hint" in refused(r.cli(...args), "E_ATTEMPTS_EXHAUSTED"), false);
-      assert.equal(r.plain(...args).stderr, `E_ATTEMPTS_EXHAUSTED (R-040): ${OLD_HINT}\n`);
+      assert.equal(r.plain(...args).stderr, `E_ATTEMPTS_EXHAUSTED (R-040): ${OLD_HINT}\nreason: ${r.cli(...args).json.message}\n`);
 
       setConfig(r.root, { autonomy: "full" });
       r.edit((run) => (run.escalated = { at: T, reason: "x" }));

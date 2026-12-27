@@ -14,6 +14,8 @@ import path from "node:path";
 import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SwarmError } from "./lib/errors.mjs";
+import { git } from "./lib/git.mjs";
+import { hasSwarmRule } from "./lib/gitignore.mjs";
 import { relativeTo, resolveRealPath } from "./lib/glob.mjs";
 import { runDirOf } from "./lib/run.mjs";
 import { repointShim, writeShim } from "./lib/shim.mjs";
@@ -276,6 +278,13 @@ function validateLocalInstallTargets(projReal, selectedHarnesses, { cleanLoose =
   }
 }
 
+function unignoredSwarmDirs(projectRoot) {
+  // Exit 1 is "not ignored"; no git, no repository or any failure names nothing.
+  return [".swarm/current/", ".swarm/archive/", ".swarm/auto/"].filter(
+    (dir) => git(projectRoot, ["check-ignore", "--no-index", "-q", `${dir}run.json`]).status === 1
+  );
+}
+
 export function ensureGitignoreSwarmEntry(projectRoot, { dryRun = false } = {}) {
   const projAbs = path.resolve(projectRoot);
   const projReal = resolveRealPath(projAbs);
@@ -309,9 +318,8 @@ export function ensureGitignoreSwarmEntry(projectRoot, { dryRun = false } = {}) 
     }
 
     const raw = fs.readFileSync(gitignorePath, "utf8");
-    const lines = raw.split(/\r?\n/);
-    const hasSwarm = lines.some((line) => /^(?:\/)?\.swarm(?:\/|\/\*\*)?$/.test(line.trim()));
-    if (hasSwarm) {
+    // A user who wrote their own rules (to keep config.json, say) must not be overridden.
+    if (hasSwarmRule(raw)) {
       return { updated: false, gitignoreUpdated: false, path: gitignorePath };
     }
 
@@ -1151,6 +1159,10 @@ export function installBundle({
     const adaptersExported = [];
     const preferAbsolute = target === "global";
     const warnings = [];
+    const unignored = target === "local" && gitignore && !gitignoreUpdated ? unignoredSwarmDirs(projReal) : [];
+    if (unignored.length > 0) {
+      warnings.push(`.gitignore has its own rules for .swarm and was left alone, but git does not ignore ${unignored.join(", ")}`);
+    }
     for (const harness of selectedHarnesses) {
       if (harness === "agy") continue;
       exportAdapters({

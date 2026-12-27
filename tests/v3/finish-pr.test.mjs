@@ -1505,6 +1505,7 @@ describe("AC-3, AC-4 (INV-06): the plain output", () => {
     assert.equal(res.status, 2);
     assert.match(res.stderr, /^E_UNATTENDED_BLOCKED \(R-046\): /);
     assert.match(res.stderr, /^reason: nothing-closed$/m);
+    assert.equal(res.stderr.match(/^reason: /gm).length, 1, res.stderr); // AC-7: no second reason line
 
     const open = setup(t, { plans: { [A]: "closed" } }).cli([SPEC_REL]);
     assert.match(open.stderr, /^E_TASKS_OPEN /);

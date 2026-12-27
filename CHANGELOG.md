@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `plan check` warns with `no-test-command` when the plan has no usable test command, and still exits 0.
+- `verify` says why a run did not pass: a program that did not start, the files that the tests changed, a hint about ignoring them, and the last 10 lines of the log. With `--json` it adds `changedFiles`, `changedCount` and `startError`.
+- `spec/AUTONOMY_FULL.md` and `d3n-plan-intake` say what to do about generated files that git does not ignore and about a missing test command.
+
+### Changed
+- `start` refuses with `E_PLAN_INVALID` (`No usable test command`) and writes nothing, when the program of `verify.test` is not on `PATH`, or no command is set and `npm test` cannot work.
+- Refusals print their reason in the plain output. `close` and `task done` also list the refused files, with a hint when there is one.
+
+### Fixed
+- The installer no longer adds `.swarm/` to a `.gitignore` that has its own rules for `.swarm`, which could override a rule that keeps `.swarm/config.json`. After a local install it warns when those rules leave `.swarm/current/`, `.swarm/archive/` or `.swarm/auto/` not ignored.
+
+### Upgrade note
+- `start` now refuses without a usable test command. In a repository without `npm test`, set `verify.test` in `.swarm/config.json` or in `plan.json`.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
