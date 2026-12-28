@@ -192,7 +192,7 @@ export async function run(args = [], ctx = {}) {
         await persistVerify(paths, token, activeRun, entry, { bundleRoot, fsImpl });
 
         return {
-          exitCode: 0,
+          exitCode: ok ? 0 : 1, // so that `verify && review start` stops
           changedPaths: changes.map((c) => c.path), // all of them, for the hint of the plain output
           result: envelope({
             mode: "green",

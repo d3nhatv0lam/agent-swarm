@@ -207,7 +207,7 @@ describe("P4 / v3.1 gates: FIX_HINTS, RULE_OF, task start/done gates, close orde
         "utf8"
       );
       const failGreen = runSwarmCli(["verify", "--token", tok, "--json"], { cwd: repoRoot, env: VERIFY_ENV });
-      assert.equal(failGreen.status, 0);
+      assert.equal(failGreen.status, 1);
       assert.equal(failGreen.json?.pass, false);
 
       assert.equal(runSwarmCli(["task", "done", "t-test", "--token", tok, "--json"], { cwd: repoRoot }).status, 0);

@@ -332,6 +332,9 @@ export function mergeTasks(run, planObj, { resetReopens = false } = {}) {
   });
 }
 
+const withoutCounts = (reviews) =>
+  Object.fromEntries(Object.entries(reviews ?? {}).map(([kind, { interrupted, ...review }]) => [kind, { ...review, attempts: 0 }]));
+
 /** The next `plan.snapshot.json`. */
 export function storedCopy({ planJson, planMd, contracts, fp }) {
   const snapshot = { planJson, planMd, contracts, planFp: fp };
@@ -408,7 +411,9 @@ export async function amend(args = [], ctx = {}) {
         io,
         prompt: `${
           isRisky ? `This amendment changes:\n${changes.map((c) => `  ${c}`).join("\n")}\n` : "Nothing in this amendment is risky.\n"
-        }It also clears all reviews, which must run again, and resets the review and reopen counts.\n${
+        }${
+          textChanged ? "It also clears all reviews, which must run again," : "It keeps the reviews"
+        } and resets the review and reopen counts.\n${
           resetTasks.length > 0 ? `It resets the retry counts of ${show(resetTasks)}.\n` : ""
         }Type ${run.planId} to confirm ${isRisky ? "risky " : ""}plan amend: `
       });
@@ -457,7 +462,8 @@ export async function amend(args = [], ctx = {}) {
     const nextRun = {
       ...amended,
       // Kept for the retry count: once the plan changed, their planFp no longer fits, so close and the next review ignore the verdict.
-      reviews: byHuman ? {} : run.reviews,
+      // Of the same plan they still count, so the next review can cover only what changed.
+      reviews: !byHuman ? run.reviews : textChanged ? {} : withoutCounts(run.reviews),
       // A result of another test command proves nothing about this one.
       verify: isRisky || canonical(amended.verifyCmd) !== canonical(run.verifyCmd) ? null : (run.verify ?? null)
     };

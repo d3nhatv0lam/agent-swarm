@@ -299,6 +299,51 @@ describe("Delta review: scope", () => {
     assert.deepEqual(again.json.scope, full("first"));
   });
 
+  test("a human who only resets the counts keeps the reviews, so the next one covers what changed", async (t) => {
+    const r = setup(t, { maxReviewStarts: 1 });
+    r.verdict("spec", FAIL);
+    r.file("src/app.js", "export const version = 51;\n");
+    assert.equal(r.start("spec").json.code, "E_ATTEMPTS_EXHAUSTED");
+    const run = readRun(r.paths).run;
+    run.reviews.spec.interrupted = 1;
+    writeRun(r.paths, run, run.rev);
+    let question = "";
+    const mock = makeMockIo(["01-demo"]);
+    const io = { ...mock, isTTY: true, readLine: (prompt) => { question += prompt; return mock.readLine(prompt); }, write: (text) => { question += text; } };
+    const res = await amend(["--reason", "try again"], makeCmdCtx(r.repoRoot, { io }));
+    assert.equal(res.result.human, true, JSON.stringify(res));
+    assert.match(question, /It keeps the reviews and resets the review and reopen counts/);
+    const { attempts, interrupted } = readRun(r.paths).run.reviews.spec;
+    assert.deepEqual([attempts, interrupted], [0, undefined]);
+    const again = r.start("spec");
+    assert.equal(again.json.attempts, 1, again.stdout);
+    assert.deepEqual(again.json.scope, delta("spec", ["src/app.js"]));
+  });
+
+  test("a review that was interrupted before the reset counts as the first attempt after it", async (t) => {
+    const r = setup(t);
+    const configFile = resolveRun(r.repoRoot).configFile;
+    const config = fs.existsSync(configFile) ? JSON.parse(fs.readFileSync(configFile, "utf8")) : { schema: "d3n-swarm/config@1" };
+    fs.writeFileSync(configFile, JSON.stringify({ ...config, autonomy: "full" }));
+    r.scope("spec"); // empties the verdict
+    const run = readRun(r.paths).run;
+    run.owner.since = new Date(Date.parse(run.reviews.spec.startedAt) + 1000).toISOString(); // resumed after that start
+    writeRun(r.paths, run, run.rev);
+    const res = await amend(["--reason", "try again"], makeCmdCtx(r.repoRoot, { io: makeMockIo(["01-demo"]) }));
+    assert.equal(res.result.human, true, JSON.stringify(res));
+    assert.equal(r.start("spec").json.attempts, 1);
+    assert.equal(readRun(r.paths).run.reviews.spec.interrupted, undefined);
+  });
+
+  test("a human who confirms a changed plan clears the reviews", async (t) => {
+    const r = setup(t);
+    r.verdict("spec", FAIL);
+    fs.appendFileSync(path.join(r.repoRoot, r.planRelDir, "plan.md"), "\nA clarification.\n");
+    const res = await amend(["--reason", "clarify"], makeCmdCtx(r.repoRoot, { io: makeMockIo(["01-demo"]) }));
+    assert.equal(res.result.human, true, JSON.stringify(res));
+    assert.deepEqual(readRun(r.paths).run.reviews, {});
+  });
+
   test("without --json, the output still shows the scope, the dispatch and what each warning says", (t) => {
     const r = setup(t);
     const text = (...args) => {

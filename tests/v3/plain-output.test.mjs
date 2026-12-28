@@ -63,7 +63,7 @@ describe("AC-4 (TC-07): verify names the files that the tests changed", () => {
     const r = started(t);
     r.script(CHANGE);
     const plain = r.verify();
-    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(plain.status, 1, plain.stderr);
     assert.deepEqual(linesOf(plain.stdout), [
       ...head(0),
       "reason: the tests changed files",
@@ -128,7 +128,7 @@ describe("AC-4 (TC-07): verify names the files that the tests changed", () => {
 describe("AC-5 (TC-08): the last lines of the log of a failing test", () => {
   const tail = (r, exit = 1, cwd) => {
     const res = r.verify(cwd);
-    assert.equal(res.status, 0, res.stderr);
+    assert.equal(res.status, 1, res.stderr);
     const lines = linesOf(res.stdout);
     assert.deepEqual(lines.slice(0, 4), head(exit), res.stdout);
     return lines.slice(4);
@@ -211,7 +211,7 @@ describe("AC-5 (TC-09): a test command that cannot start", () => {
     const r = started(t, { config: { verify: { test: [program] } } });
     prepare(r.root);
     const plain = r.verify();
-    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(plain.status, 1, plain.stderr);
     assert.deepEqual(linesOf(plain.stdout), [...head(exit), `reason: ${startError}`]);
     const json = r.verifyJson();
     assert.deepEqual([json.exit, json.pass, json.startError], [exit, false, startError]);

@@ -1097,7 +1097,7 @@ describe("AC-7 (TC-11): without a terminal, or with --json", () => {
       assert.deepEqual(d.gitignore.split("\n").filter(Boolean).sort(), [".swarm/", "a", "node_modules/"]);
       assert.deepEqual([...d.gitignoreAdded].sort(), [".swarm/", "node_modules/"]);
       assert.deepEqual(d.gitignoreRemoved, []);
-      assert.equal(d.checks.length, 8);
+      assert.equal(d.checks.length, 9);
       assert.deepEqual(snapshot(root), was);
     });
   }
@@ -1139,7 +1139,7 @@ describe("AC-7 (TC-11): without a terminal, or with --json", () => {
 });
 
 describe("AC-8 (TC-12): the checks", () => {
-  const IDS = ["git-identity", "first-commit", "clean-tree", "branch", "hooks", "cli", "origin", "gh"];
+  const IDS = ["git-identity", "first-commit", "clean-tree", "branch", "hooks", "cli", "origin", "gh", "ui-globs"];
   const byId = (checks) => {
     assert.deepEqual(checks.map((c) => c.id).sort(), [...IDS].sort());
     for (const c of checks) {
@@ -1203,6 +1203,26 @@ describe("AC-8 (TC-12): the checks", () => {
       if (command === null) assert.ok(all[id].command.includes("--shim-dir"), all[id].command);
       else assert.equal(all[id].command, command, id);
     }
+  });
+
+  test("ui-globs: a note with the kinds of UI files that git sees, until the config has uiGlobs", async (t) => {
+    const root = ready(t);
+    put(root, "app/a.css", "");
+    put(root, "main.tsx", "");
+    put(root, "b.css", "");
+    put(root, "node_modules/x/c.vue", "");
+    put(root, ".gitignore", ".swarm/\nnode_modules/\n");
+    const { ok, level, command } = (await checks(root))["ui-globs"];
+    assert.deepEqual([ok, level, command], [false, "note", 'add "uiGlobs": ["**/*.css","**/*.tsx"] to .swarm/config.json']);
+    for (const uiGlobs of [["app/**"], []]) { // [] is a choice too
+      put(root, ".swarm/config.json", json({ ...COMPLETE, uiGlobs }));
+      assert.equal((await checks(root))["ui-globs"].ok, true);
+    }
+  });
+
+  test("the plain output names a command once: the first commit also commits the files", (t) => {
+    const res = cli(repo(t, { "a.txt": "a" }), ["init"]);
+    assert.equal((res.stdout + res.stderr).split("git add -A; git commit").length, 2, res.stdout + res.stderr);
   });
 
   for (const autonomy of ["auto", "full"]) {
@@ -1273,7 +1293,7 @@ describe("AC-8 (TC-12): the checks", () => {
     fs.chmodSync(path.join(root, "gh"), 0o755);
     // "." first: a gh started in the project folder would be this one.
     const res = cli(root, ["init", "--json"], { env: { PATH: pathOf(".", DEFAULT_PATH) } });
-    assert.equal(JSON.parse(res.stdout).details.checks.length, 8, res.stdout + res.stderr);
+    assert.equal(JSON.parse(res.stdout).details.checks.length, 9, res.stdout + res.stderr);
     assert.equal(fs.existsSync(marker), false);
   });
 

@@ -393,7 +393,7 @@
             },
             "attempts": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 0,
               "description": "Counts review start calls for this kind since start or the last plan amend that a human confirmed."
             },
             "interrupted": {

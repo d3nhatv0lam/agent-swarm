@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `init` notes when the project has UI files (such as `.css`, `.tsx` or `.vue`) but the config has no `uiGlobs`, and shows the globs to add.
+
+### Changed
+- `verify` exits with `1` when the run does not pass, so `verify && review start` stops. The JSON is the same: `ok: true` with `pass: false`.
+- `plan amend` without `--token` keeps the reviews when the plan did not change, and only resets the counts. The next review can then cover only what changed, if the last one ended with a verdict and evidence.
+
+### Fixed
+- `init` no longer lists the same commit command twice in a project without a commit.
+
+### Upgrade note
+- A script that runs `d3n-swarm verify` and stops on a non-zero exit code now stops on failing tests.
+- Update every install on the machine together. After such a `plan amend`, version 0.10.0 cannot read `run.json` until the next `review start`.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

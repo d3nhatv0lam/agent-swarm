@@ -31,7 +31,7 @@ function copySkills(mode, bundle) {
 }
 
 /** Hides the home folder, /tmp and this repo, except what Claude needs to start and the case itself. */
-function sandbox(work, cwd, claude) {
+export function sandbox(work, cwd, claude) {
   const home = os.homedir();
   const config = path.join(home, ".claude");
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", home, "--tmpfs", "/tmp"];

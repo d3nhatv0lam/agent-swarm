@@ -167,7 +167,7 @@ export async function start(args = [], ctx = {}) {
     const prevInterrupted = prevReview?.interrupted ?? 0;
     // A resume after the last start, and no verdict: the session died during that review.
     const wasInterrupted =
-      prevReview !== undefined &&
+      prevAttempts > 0 && // 0 after a reset by a human: a new count, not a retry
       prevInterrupted < MAX_INTERRUPTED &&
       Date.parse(run.owner.since) > Date.parse(prevReview.startedAt) &&
       readReviewVerdict(fsImpl, paths.currentDir, kind) === null &&
