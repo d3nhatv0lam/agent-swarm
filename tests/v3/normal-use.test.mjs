@@ -47,3 +47,8 @@ test("a finding caused by the plan goes to the human, or with full to an amendme
   const [row] = linesOf("spec/AUTONOMY_FULL.md", "| A test and the plan contradict each other");
   assert.match(row, /or a review finding holds, and its cause is the plan or a contract \| .*park --reason <text> --needs-human .*Never write that the user accepts the behavior\./);
 });
+
+test("docs tasks get the weight normal, and only small docs edits stay light", () => {
+  const [table] = linesOf("skills/d3n-plan-intake/SKILL.md", "- **Single Weight Table:**");
+  assert.match(table, /core logic and docs `normal`, mechanical work and docs edits of a few lines `light`\.$/);
+});
