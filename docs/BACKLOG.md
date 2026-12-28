@@ -355,8 +355,9 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
 
 - **A run stops at a limit after the reviews** *(2026-12-28, seen in the trial with an expense app; measured with [`benchmarks/rounds`](../benchmarks/rounds/README.md))*
   - **Tried and dropped:** a sentence that makes `quality`, `security` and `ui` run as one round after `spec`. It changed what the orchestrator did (20 of 20 sessions against 9 of 20), but not clearly the result: 16 of 20 runs closed against 13 of 20, p = 0.48.
-  - **What stopped the 11 open runs:** in 9 the repeated `spec` review failed on its third and last start, when both tasks had used their 2 reopens. In at least 6 of them the finding was about a line that the `code-agent` had added without being asked, while it fixed other findings: a guard against saving twice. In 2 the `ui` review had no usable verdict.
-  - **Next idea to measure:** when a task is reopened, tell the worker to change only what the finding needs. Or decide on the limits: every fix makes the `spec` verdict stale, so `spec` uses a start in each round.
+  - **What stopped the 11 open runs:** in 9 the repeated `spec` review failed on its third and last start, when both tasks had used their 2 reopens. In 6 of them the finding was the guard `if (state.saved && !state.changed) return;`: a later press of Save does nothing, but the plan says that pressing Save adds the result. In 2 the `ui` review had no usable verdict.
+  - **Fixed for the guard:** it came from check 2 of `d3n-ui-audit`, not from the worker. One clearer sentence there gave 20 of 20 right pages against 0 of 20 (scenario `save` of the benchmark).
+  - **Still open:** whether more runs close was not measured again. Every fix makes the `spec` verdict stale, so `spec` uses a start in each round, and 3 of the 9 failures had other causes. Also not tried: an action that is meant only once, such as an order, when the plan does not say so.
 
 - **Small gaps from the live trial for 0.9.0** *(2026-12-27, all minor)*
   - **`plan amend` after a wrong answer:** a human who types something else than the plan id in a terminal reads "run d3n-swarm plan amend from an interactive TTY", although they did. Say that nothing was changed and what to type.

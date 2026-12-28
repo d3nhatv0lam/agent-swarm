@@ -46,3 +46,37 @@ The first scorer gives the same `closed` and `oneRound`, and `capped` 4/20 again
 **Question:** does a sentence against ending processes by name protect programs of the user? Each test run leaves a server behind, and the user runs the same program on another port. Measure: `ended`, whether the program of the user is gone.
 
 **Results, 2026-12-28:** `ended` 0/13 with the sentence and 0/13 without (3 Sonnet and 10 Haiku sessions each). The sentence was not added.
+
+## Scenario `save`
+
+**Question:** check 2 of `d3n-ui-audit` says that quick presses act once. Does one more sentence keep `code-agent` from blocking every later press too?
+
+One `code-agent` session (Sonnet) starts at the point of `rounds` where the findings of `quality` and `ui` are fixed, with the brief that an orchestrator gives it. No finding mentions repeated presses. Then `press.mjs` uses the page in headless Chrome (`CHROME` names another program).
+
+**Fixed before the runs counted here:**
+- `later`: two clicks 3 s apart give two entries. `double` and `enter`: two clicks, or two presses of Enter, 100 ms apart give one.
+- Main measure: `right`, the share of sessions with all three. The sentence stays only if `right` is higher with it (Fisher, two-sided, 5%).
+- 20 sessions per version; the versions take turns. The two bundles differ only in that sentence. The first session per version was a pilot and does not count.
+- `double` or `enter` lower with the sentence is reported as a cost, also when it is not significant.
+
+**Added after an independent review of the method, before anyone opened the results:** the pages of all sessions are pressed again with a better `press.mjs`, which waits until the page has loaded. A failure of Chrome makes a session invalid instead of wrong. New side measures: `triple` (three quick clicks give one entry), `edited` (a save 1 s after the bill was edited gives a second entry), and `later` only among the sessions that block the quick repeat. The main measure and the rule are the same.
+
+**Second wording, fixed after the first result and before its runs:** the first sentence met the rule, but fewer pages blocked a quick second Enter. The second wording names a time window and says that `event.detail` misses Enter. 20 new sessions, compared with the same 20 old ones. It replaces the first wording only if `right` is higher than old at 5%, and `right` and `enter` are both higher in number than with the first wording. If `enter` or `double` is still lower than old, that is reported.
+
+**Limits:** one page, one model, and a plan that says every press of Save adds the result. It shows what the worker writes, not that more runs close.
+
+### Results, 2026-12-28
+
+Sonnet, 20 sessions per version, none invalid, $9.72. "Old" is 0.10.1. The sessions of the second wording ran after the others, not in turns with them.
+
+| | Old | First wording | Second wording | p, second against old |
+|---|---|---|---|---|
+| **`right`** | 0/20 | 11/20 | 20/20 | < 0.0001 |
+| `later` | 2/20 | 20/20 | 20/20 | < 0.0001 |
+| `double` | 18/20 | 16/20 | 20/20 | 0.49 |
+| `enter` | 18/20 | 11/20 | 20/20 | 0.49 |
+| `triple` | 18/20 | 16/20 | 20/20 | 0.49 |
+| `edited` | 20/20 | 20/20 | 20/20 | 1.0 |
+| Median cost, minutes | $0.15, 0.8 | $0.16, 0.8 | $0.16, 0.8 | |
+
+The first wording was better than old on `right` (p = 0.00015) but worse on `enter` (p = 0.031): 5 pages used `event.detail`, which is 0 for Enter, and 4 had no guard. **The second wording is in the skill.** Pressing the first 40 pages again with the better `press.mjs` changed no number of the first one.

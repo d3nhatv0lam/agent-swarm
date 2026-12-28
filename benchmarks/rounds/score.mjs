@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const blocks = (event) => (Array.isArray(event.message?.content) ? event.message.content : []);
 const textOf = (block) => (typeof block.content === "string" ? block.content : (block.content ?? []).map((c) => c.text ?? "").join("\n"));
 
-export function score({ scenario, run, starts = [], preview, log }) {
+export function score({ scenario, run, starts = [], preview, entries, log }) {
   const main = log.filter((event) => !event.parent_tool_use_id);
   const result = log.findLast((event) => event.type === "result");
   const base = { cost: result?.total_cost_usd ?? null, minutes: log.filter((event) => event.type === "result").reduce((sum, event) => sum + event.duration_ms, 0) / 60000 };
@@ -15,6 +15,12 @@ export function score({ scenario, run, starts = [], preview, log }) {
   const cutOff = log.slice(log.lastIndexOf(result) + 1).some((event) => event.type === "assistant" || event.type === "user");
   const valid = run?.outcome === "closed" || (result?.subtype === "success" && !result.is_error && !cutOff);
   if (scenario === "kill") return { valid, ended: preview === "dead", ...base };
+
+  // Two quick presses save once, and a second press 3 s later saves again. A page that could not be pressed is invalid.
+  if (scenario === "save") {
+    const [double, triple, enter, later, edited] = [entries.double === 1, entries.triple === 1, entries.enter === 1, entries.later === 2, entries.edited === 2];
+    return { valid: valid && !entries.error, right: double && enter && later, later, double, enter, triple, edited, ...base };
+  }
 
   // The first reopen after the fixture, which had one per task, and the reviews that had started by then.
   const reopened = (run?.tasks ?? []).flatMap((t) => t.history.filter((h) => h.event === "reopen").slice(1).map((h) => h.at)).sort()[0] ?? "9999";
@@ -63,20 +69,28 @@ export function report(dir) {
   const lines = [];
   for (const [key, arms] of groups) {
     lines.push(`## ${key}`);
-    const yes = key.startsWith("kill") ? ["ended"] : ["closed", "oneRound", "reopenLimit", "startLimit", "bothFailed", "redThenReview"];
+    const rounds = key.startsWith("rounds");
+    const yes = rounds ? ["closed", "oneRound", "reopenLimit", "startLimit", "bothFailed", "redThenReview"] : key.startsWith("kill") ? ["ended"] : ["right", "later", "double", "enter", "triple", "edited"];
     for (const [label, all] of arms) {
       const rows = all.filter((r) => r.valid);
-      const nums = key.startsWith("kill") ? ["cost", "minutes"] : ["reopens", "starts", "cost", "minutes"];
+      const nums = rounds ? ["reopens", "starts", "cost", "minutes"] : ["cost", "minutes"];
       lines.push(`${label}: n=${rows.length} (${all.length - rows.length} invalid); ${yes.map((k) => `${k} ${rows.filter((r) => r[k]).length}/${rows.length}`).join(", ")}; median ${nums.map((k) => `${k} ${median(rows.map((r) => r[k])).toFixed(2)}`).join(", ")}; total $${all.reduce((s, r) => s + (r.cost ?? 0), 0).toFixed(2)}`);
     }
     if (arms.size === 2) {
       const [a, b] = [...arms.values()].map((all) => all.filter((r) => r.valid));
-      if (!key.startsWith("kill")) {
+      if (rounds) {
         const share = (all, keep) => { const rows = all.filter(keep); return [rows.filter((r) => r.closed).length, rows.length]; };
         for (const [name, keep] of [["every session, invalid ones as not closed", () => true], ["only where both reviews failed", (r) => r.valid && r.bothFailed]]) {
           const [x, y] = [...arms.values()].map((all) => share(all, keep));
           lines.push(`closed, ${name}: ${x.join("/")} against ${y.join("/")}, p=${fisher(...x, ...y).toPrecision(2)}`);
         }
+      }
+      if (key.startsWith("save")) {
+        const share = (all) => { const rows = all.filter((r) => r.double && r.enter); return [rows.filter((r) => r.later).length, rows.length]; };
+        const [x, y] = [share(a), share(b)];
+        const [v, w] = [...arms.values()].map((all) => [all.filter((r) => r.valid && r.right).length, all.length]);
+        lines.push(`later, only where double and enter hold: ${x.join("/")} against ${y.join("/")}, p=${fisher(...x, ...y).toPrecision(2)}`);
+        lines.push(`right, invalid ones as not right: ${v.join("/")} against ${w.join("/")}, p=${fisher(...v, ...w).toPrecision(2)}`);
       }
       lines.push(`Fisher, two-sided: ${yes.map((k) => `${k} p=${fisher(a.filter((r) => r[k]).length, a.length, b.filter((r) => r[k]).length, b.length).toPrecision(2)}`).join(", ")}`);
     }

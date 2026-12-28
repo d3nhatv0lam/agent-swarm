@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- `d3n-ui-audit` says that a guard against double clicks blocks only the quick repeat, and that a later, deliberate press is a new action unless the plan says otherwise. Before, `code-agent` often blocked every later press of Save too, and the `spec` review then failed. In a benchmark with one page, 20 of 20 sessions got it right, against 0 of 20 with 0.10.1.
+
 ## [0.10.1] - 2026-12-28
 
 ### Added
