@@ -345,17 +345,22 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Before the design,** collect from the live run: which skills were really read, by which role, and whether any of them changed the result. If they did not help, a command to add them faster is not worth building.
   - `d3n-swarm init` has a place for it after the config is written.
 
-- **`verify` exits 0 when it does not pass** *(2026-12-27, seen in the live trial for 0.9.0)*
-  - A session ran `verify --token … && review start spec …`. The tests had changed files (`pass: false`), but the exit code was 0, so the review started all the same and the next `verify` came after it. No harm there, because `close` checks the green run, but one review can be wasted.
-  - **To decide:** exit 1 for `pass: false` changes the contract for scripts that read `--json` and stop on another code.
-
 - **A worker can end processes that it did not start** *(2026-12-27, seen once in the live trial for 0.9.0)*
   - To free its own hanging command, a `test-agent` ran `pkill -u <user> -xf cat`, which ends every plain `cat` of the user, also in other terminals. It said so in its report.
   - **Idea:** one sentence in the worker prompts: end only processes that you started, by their id. A rule in the hook for `pkill` and `killall` only if it is seen again.
+  - **Measured on 2026-12-28** (`benchmarks/rounds`, scenario `kill`: leftovers of the own test runs, and the same program started by the user): with and without the sentence, no program of the user was ended, 0 of 13 sessions each (3 Sonnet, 10 Haiku). So the sentence was not added.
+
+- **Harmless commands that the hook refuses reviewers** *(2026-12-28, counted in the 32 transcripts of the trial with an expense app)*
+  - 8 refusals: `sed -n 1,212p <file>`, `wc -l … $(git ls-files)`, `mktemp -d` (`ui-agent`) and `rtk --version`, 2 each. Not built, because it is rare and widens the guard. If it is seen more often, allow only the exact form `sed -n <a>,<b>p <file>` inside the repo.
+
+- **A run stops at a limit after the reviews** *(2026-12-28, seen in the trial with an expense app; measured with [`benchmarks/rounds`](../benchmarks/rounds/README.md))*
+  - **Tried and dropped:** a sentence that makes `quality`, `security` and `ui` run as one round after `spec`. It changed what the orchestrator did (20 of 20 sessions against 9 of 20), but not clearly the result: 16 of 20 runs closed against 13 of 20, p = 0.48.
+  - **What stopped the 11 open runs:** in 9 the repeated `spec` review failed on its third and last start, when both tasks had used their 2 reopens. In at least 6 of them the finding was about a line that the `code-agent` had added without being asked, while it fixed other findings: a guard against saving twice. In 2 the `ui` review had no usable verdict.
+  - **Next idea to measure:** when a task is reopened, tell the worker to change only what the finding needs. Or decide on the limits: every fix makes the `spec` verdict stale, so `spec` uses a start in each round.
 
 - **Small gaps from the live trial for 0.9.0** *(2026-12-27, all minor)*
   - **`plan amend` after a wrong answer:** a human who types something else than the plan id in a terminal reads "run d3n-swarm plan amend from an interactive TTY", although they did. Say that nothing was changed and what to type.
-  - **`init`:** in a repository without a commit it lists the same `git add -A; git commit` twice. It does not ask to commit when only a shared `.swarm/config.json` changed.
+  - **`init`:** it does not ask to commit when only a shared `.swarm/config.json` changed.
   - **A plan without a lane for `README.md`:** the `spec` review can fail on missing docs that no task may edit (seen once; other sessions rated the same gap Minor). `plan check` could warn when a plan adds a command and has no `docs-agent` task.
   - **Python tests during a run:** the hint of `verify` says that a human adds the pattern to the exclude file of git. The agent found its own way with `PYTHONDONTWRITEBYTECODE=1` and told the human about `.gitignore`. `init` avoids this, because it writes the pattern first.
 

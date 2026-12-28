@@ -222,7 +222,7 @@ describe("AC-1 / TC-01, TC-03, TC-05, TC-06: verify CLI (v3.1 green-only)", () =
     assert.equal(redRemoved.json?.code, "E_USAGE");
   });
 
-  test("AC-1: failing green suite exits 0 with pass=false and replaces run.verify object", (t) => {
+  test("AC-1: failing green suite exits 1 with pass=false and replaces run.verify object", (t) => {
     const scratch = makeTempDir(t, "swarm-verify-toggle-");
     const flagFile = path.join(scratch, "should-pass");
     const script = path.join(scratch, "toggle.mjs");
@@ -245,7 +245,7 @@ describe("AC-1 / TC-01, TC-03, TC-05, TC-06: verify CLI (v3.1 green-only)", () =
     const { token } = startRun(repoRoot, planRelDir);
 
     const failRes = runVerify(repoRoot, ["--token", token, "--json"]);
-    assert.equal(failRes.status, 0);
+    assert.equal(failRes.status, 1);
     assert.equal(failRes.json?.ok, true);
     assert.equal(failRes.json?.pass, false);
     assert.equal(failRes.json?.exit, 1);
@@ -292,7 +292,7 @@ describe("AC-1 / TC-01, TC-03, TC-05, TC-06: verify CLI (v3.1 green-only)", () =
     });
 
     const res = runVerify(repoRoot, ["--token", token, "--json"]);
-    assert.equal(res.status, 0);
+    assert.equal(res.status, 1);
     assert.equal(res.json?.ok, true);
     assert.equal(res.json?.exit, 0);
     assert.equal(res.json?.timedOut, false);
@@ -351,7 +351,7 @@ describe("AC-1 / TC-01, TC-03, TC-05, TC-06: verify CLI (v3.1 green-only)", () =
     const { token } = startRun(repoRoot, planRelDir);
 
     const res = runVerify(repoRoot, ["--token", token, "--json"]);
-    assert.equal(res.status, 0);
+    assert.equal(res.status, 1);
     assert.equal(res.json?.ok, true);
     assert.equal(res.json?.timedOut, true);
     assert.equal(res.json?.exit, 124);

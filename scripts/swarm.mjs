@@ -228,7 +228,9 @@ function warningLines(warnings) {
   return [`warnings: ${warnings.length}`, ...warnings.map((w) => `warning: ${formatErrorEntry(w)}`)];
 }
 
+// Two checks can need the same command: a first commit also commits the changed files.
 const openChecks = (checks) => checks.filter((c) => c.ok !== true)
+  .filter((c, i, open) => open.findIndex((o) => o.command === c.command) === i)
   .map((c) => clean(`${c.ok === null ? "unknown" : c.level}: ${c.text}: ${c.command}`));
 
 const skillLines = ({ roles, unlisted }) => [

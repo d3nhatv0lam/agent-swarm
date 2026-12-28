@@ -17,6 +17,7 @@ import { findTrees, isProtectedBranch, protectedBranchSet } from "../worktree.mj
 import { DEFAULT_RETRIES, SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
 
 const AUTONOMY = new Map([["", "manual"], ["1", "manual"], ["manual", "manual"], ["2", "auto"], ["auto", "auto"], ["3", "full"], ["full", "full"]]);
+const UI_FILE = /\.(css|scss|less|tsx|jsx|vue|svelte)$/;
 const CANCELLED = Symbol("input ended");
 const GH_TIMEOUT_MS = 5000;
 
@@ -211,6 +212,12 @@ function lineChanges(before, after) {
   return { added: [...added, ...is], removed: [...removed, ...was] };
 }
 
+/** Globs for the kinds of UI files that git sees in the project. */
+function uiGlobsOf(root, env) {
+  const files = gitText(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], env)?.split("\0") ?? [];
+  return [...new Set(files.map((f) => UI_FILE.exec(f)?.[0]).filter(Boolean))].sort().map((ext) => `**/*${ext}`);
+}
+
 async function ghStatus(env, cwd) {
   try {
     // Not in the project: Windows looks for a program in the current folder first.
@@ -222,11 +229,12 @@ async function ghStatus(env, cwd) {
 }
 
 /** Step 7. `ok: null` means unknown. */
-async function runChecks({ root, swarmDir }, config, { env, platform, bundleRoot }) {
+async function runChecks({ root, swarmDir, files }, config, { env, platform, bundleRoot }) {
   const where = { env, platform };
   const soft = ["auto", "full"].includes(config?.autonomy) ? "missing" : "note";
   const check = (id, ok, text, command, level = "missing") => ({ id, ok, level, text, command });
   const commit = "git add -A; git commit";
+  const uiGlobs = config?.uiGlobs === undefined ? uiGlobsOf(root, env) : [];
 
   let clear = null;
   try {
@@ -245,7 +253,9 @@ async function runChecks({ root, swarmDir }, config, { env, platform, bundleRoot
     check("cli", isOnPath("d3n-swarm", where) || (platform === "win32" && isOnPath("d3n-swarm.cmd", where)), "put d3n-swarm on PATH",
       "npx @d3nhatv0lam/agent-swarm --shim-dir <folder on PATH>"),
     check("origin", gitText(root, ["remote", "get-url", "origin"], env) !== null, "add the remote origin", "git remote add origin <url>", soft),
-    check("gh", await ghStatus(env, bundleRoot), "log in to GitHub with gh", "gh auth login", soft)
+    check("gh", await ghStatus(env, bundleRoot), "log in to GitHub with gh", "gh auth login", soft),
+    check("ui-globs", uiGlobs.length === 0, "name the UI files, so that a change to them needs a ui review",
+      `add "uiGlobs": ${JSON.stringify(uiGlobs)} to ${shownPath(root, files.config)}`, "note")
   ];
 }
 

@@ -74,7 +74,7 @@ describe("P4 / v3.1 end-to-end failure-recovery scenarios", () => {
     assert.equal(runSwarmCli(["task", "done", "t-1", "--token", tok, "--json"], { cwd: repoRoot }).status, 0);
 
     const badGreen = runSwarmCli(["verify", "--token", tok, "--json"], { cwd: repoRoot, env: VERIFY_ENV });
-    assert.equal(badGreen.status, 0);
+    assert.equal(badGreen.status, 1);
     assert.equal(badGreen.json?.pass, false);
     assert.equal(readRun(paths).run.verify.ok, false);
 
