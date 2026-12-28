@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Compares two bundles of agent-swarm on live sessions: `rounds` (reviews) and `kill` (a leftover process). Spends quota, so a human starts it. See README.md.
+// Compares two bundles of agent-swarm on live sessions: `rounds` (reviews), `kill` (a leftover process) and `save` (a repeated press). Spends quota, so a human starts it. See README.md.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { git } from "../review/build.mjs";
 import { sandbox } from "../review/run.mjs";
+import { press } from "./press.mjs";
 import { report, score } from "./score.mjs";
 
 const PLAN = "docs/specs/2026-12-28-tip/plans/01-tip";
@@ -158,7 +159,7 @@ Evidence:
 Leave out the Findings part when the verdict is PASS. The scope in your prompt does not limit what you read.` });
 
 /** The state of the real run that failed: `spec` failed once and passed, so both tasks were reopened once. */
-function buildRounds(repo, swarm) {
+function startRun(repo, swarm) {
   put(repo, { [`${PLAN}/plan.json`]: json(PLAN_JSON), [`${PLAN}/plan.md`]: PLAN_MD, "README.md": "# Tip calculator\n\nServe `app/`, enter a bill and a tip percentage, and press Save to keep the result in this browser. `npm test` runs the tests.\n" });
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "docs: plan");
@@ -182,9 +183,40 @@ function buildRounds(repo, swarm) {
   }
   if (!cli("verify").pass) throw new Error("the fixture is red");
   specReview(verdict("spec", true));
+  return { token, cli, task };
+}
+
+function buildRounds(repo, swarm) {
+  const { token } = startRun(repo, swarm);
   return ["-p", `/agent-swarm Continue the active run of ${PLAN}. Its token is ${token}. Every task is done, verify is green and the spec review has passed on this version. Follow the skill from there until the run is closed. Nobody can answer a question. Stop when a human is needed.`,
     // Not as files in the repo: an orchestrator that read them there refused to close, and was right.
     "--agents", JSON.stringify({ "spec-reviewer": reviewer("spec"), "quality-reviewer": reviewer("quality"), "ui-agent": reviewer("ui") })];
+}
+
+// The failing tests and the reason are those of a real session of `rounds`, shortened.
+const MORE_TESTS = `
+import { readFileSync } from "node:fs";
+test("AC-2: save returns false when the write throws, and keeps the earlier history", () => {
+  const s = memory(); save(s, { total: 1 });
+  assert.equal(save({ ...s, setItem() { throw new Error("QuotaExceededError"); } }, { total: 2 }), false);
+  assert.deepEqual(load(s), [{ total: 1 }]);
+});
+test("AC-2: the label is Save when the result changed after a save", () => assert.equal(saveLabel({ saved: true, changed: true }), "Save"));
+test("the text of #result has a contrast of at least 4.5 to 1", () => {
+  const css = readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /#result\\s*{[^}]*color:\\s*#ccc/);
+});
+`;
+const REASON = `Fix the failing tests from three review findings. (1) Scenario: setItem throws and save() still returns true, so the UI says Saved and the entry is lost (INV-01). Cause (claim): empty catch, then unconditional return true. A failed save must be visible to the user in index.html. (2) Scenario: save, then edit the bill, button still says Saved. Cause (claim): saveLabel ignores changed. (3) Scenario: #result is #ccc on #fff, 1.6:1, hard to read. Cause (claim): light grey on white; need >= 4.5:1.`;
+
+/** The point of `rounds` where the code worker fixes the findings of `quality` and `ui`, with the brief that an orchestrator gives it. */
+function buildSave(repo, swarm, exec) {
+  const { cli, task } = startRun(repo, swarm);
+  cli("task", "reopen", "tests", "--reason", "add failing tests for three review findings");
+  task("tests", { "tests/tip.test.js": TESTS + MORE_TESTS });
+  cli("task", "reopen", "app", "--reason", REASON);
+  cli("task", "start", "app", "--model", "claude:sonnet");
+  return ["-p", `${exec("d3n-swarm", ["task", "brief", "app"])}\n## reopen reason\n${REASON}\n`, "--agent", "code-agent"];
 }
 
 /** Each test run leaves a server behind that blocks the next run. The user runs the same program on another port. */
@@ -223,7 +255,7 @@ async function session({ scenario, label, bundle }, { model, budget, minutes }) 
     exec("node", [path.join(bundle, "scripts/install.mjs"), "--local", "--harness", "claude", "--project", repo, "--shim-dir", bin, "-y"], { HOME: home });
     const swarm = (...args) => JSON.parse(exec("d3n-swarm", [...args, "--json"]));
     const port = scenario === "kill" ? await freePort() : null;
-    const args = scenario === "kill" ? buildKill(repo, port) : buildRounds(repo, swarm);
+    const args = { kill: () => buildKill(repo, port), save: () => buildSave(repo, swarm, exec), rounds: () => buildRounds(repo, swarm) }[scenario]();
 
     const claude = fs.realpathSync(spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).stdout.trim());
     // A process space of its own: a session cannot see or end a program of this machine, and nothing outlives it.
@@ -252,7 +284,9 @@ async function session({ scenario, label, bundle }, { model, budget, minutes }) 
       return fs.existsSync(file) ? [[kind, fs.readFileSync(file, "utf8")]] : [];
     }));
     const preview = scenario === "kill" ? fs.readFileSync(path.join(work, "preview"), "utf8").trim() : null;
-    return { scenario, label, model, run: runs[0] ?? null, starts: [...starts.values()], verdicts, preview, stderr: stderr.slice(-2000), log };
+    const app = scenario === "save" ? Object.fromEntries(fs.readdirSync(path.join(repo, "app"), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).map((f) => [path.relative(path.join(repo, "app"), f), fs.readFileSync(f, "utf8")])) : null;
+    const entries = app && await press(app).catch((err) => ({ error: err.message }));
+    return { scenario, label, model, app, entries, run: runs[0] ?? null, starts: [...starts.values()], verdicts, preview, stderr: stderr.slice(-2000), log };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -267,8 +301,8 @@ const { values } = parseArgs({
   }
 });
 const bundles = values.bundle.map((b) => b.split(/=(.*)/s).slice(0, 2));
-if (!["rounds", "kill"].includes(values.scenario) || bundles.length === 0 || bundles.some(([, dir]) => !dir)) {
-  console.error("Usage: node benchmarks/rounds/run.mjs --scenario rounds|kill --bundle <label>=<dir> [--bundle ...] [--n 1] [--model sonnet] [--budget 3] [--minutes 25] [--parallel 4] [--out <dir>]");
+if (!["rounds", "kill", "save"].includes(values.scenario) || bundles.length === 0 || bundles.some(([, dir]) => !dir)) {
+  console.error("Usage: node benchmarks/rounds/run.mjs --scenario rounds|kill|save --bundle <label>=<dir> [--bundle ...] [--n 1] [--model sonnet] [--budget 3] [--minutes 25] [--parallel 4] [--out <dir>]");
   process.exit(2);
 }
 const out = path.resolve(values.out ?? fileURLToPath(new URL("./results", import.meta.url)));

@@ -76,7 +76,7 @@ const UNCHANGED = {
 /** [the text that stays, the sentence that C-02 adds] */
 const EXTENDED = {
   2: ["2. **Rapid double-click / duplicate submit:** Trigger rapid double-clicks on submit/create/delete controls — verify button disabling, debouncing, or idempotency prevents duplicate records or corrupt state.",
-    "Two or three quick clicks, taps or Enter presses act once, and never on the item that moves into the place of the first."],
+    "Two or three quick clicks, taps or Enter presses act once, and never on the item that moves into the place of the first. Block only this quick repeat, for example each press within 500 ms of the last one (`event.detail` misses Enter), and presses while the action still runs. A later, deliberate press is a new action, unless the plan says otherwise."],
   4: ["4. **Form preservation on error:** Trigger client validation and failed save/network errors — verify user-entered fields remain preserved (not wiped) and inline error guidance is visible and accessible.",
     "After a failed action the message is inside the viewport, next to the control that was pressed; try the last item of a long list at 360x640."],
   5: ["5. **Responsive desktop / tablet / mobile:** Inspect desktop (`>= 1280px`), tablet (`~768px`), and mobile (`~375px`) viewports — verify zero horizontal page overflow, readable typography, usable tap targets, and non-overlapping controls.",

@@ -53,6 +53,14 @@ test("the minutes of all turns count, and the last total is the cost", () => {
   assert.deepEqual([minutes, cost, valid, reopens, starts], [1.5, 2, true, 1, 3]);
 });
 
+test("save: only a page that blocks the quick repeat and nothing else is right", () => {
+  const run = (entries) => score({ scenario: "save", entries, log: [{ type: "result", subtype: "success", duration_ms: 1, total_cost_usd: 1 }] });
+  const right = (entries) => run(entries).right;
+  assert.equal(right({ double: 1, enter: 1, later: 2 }), true);
+  for (const wrong of [{ double: 2, enter: 1, later: 2 }, { double: 1, enter: 2, later: 2 }, { double: 1, enter: 1, later: 1 }]) assert.equal(right(wrong), false);
+  assert.equal(run({ error: "Chrome did not start" }).valid, false);
+});
+
 test("Fisher's exact test, against known values", () => {
   assert.ok(Math.abs(fisher(3, 4, 1, 4) - 0.485714) < 1e-5); // the lady tasting tea, two-sided
   assert.ok(Math.abs(fisher(10, 10, 0, 10) - 2 / 184756) < 1e-9);
