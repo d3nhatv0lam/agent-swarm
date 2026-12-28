@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-28
+
 ### Added
 - `init` notes when the project has UI files (such as `.css`, `.tsx` or `.vue`) but the config has no `uiGlobs`, and shows the globs to add.
 
