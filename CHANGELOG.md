@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
 ### Added
 - `d3n-swarm init` lists the skills of each role: the built-in ones and those of `skills` in the config. With `--json` they are in `skills`.
 - `init` and `start` name a folder in `agent-skills/` that holds a `SKILL.md` but that no role lists (`skill-unlisted`). The run goes on.
@@ -17,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `spec-reviewer` and `quality-reviewer` report such a defect as at least `Important`, also when the plan asks for it. They name the line of the plan. The orchestrator then asks you whether to change the plan or to keep the behavior, and with `"full"` it adds a criterion or parks the plan. Expect a `FAIL` where a review used to pass.
 - When an agent asks you to approve a plan, it gives the result of the plan audit, or says that the audit did not run.
 - `d3n-plan-intake` gives docs tasks the weight `normal` instead of `light`; `light` stays for docs edits of a few lines. On one large docs task, Gemini passed 10 to 14 of 50 checks at effort `low` and 41 to 48 with the models of `normal`. Docs tasks take longer and use more quota.
+
+### Upgrade note
+- Reviews can now return `FAIL` where they used to pass, because plans and code are checked for normal use.
+- Docs tasks in new plans take longer and use more quota, because their default weight is `normal`.
 
 ## [0.9.0] - 2026-12-27
 
