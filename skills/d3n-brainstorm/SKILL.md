@@ -37,11 +37,11 @@ Walk through unresolved product and architectural branches **one question at a t
 
 ## 4. Mandatory 6-Dimension Engineering Review
 Before drafting `design.md`, explicitly resolve every relevant dimension:
-1. **Functional/Failure** — core user flows, failure modes, retries, partial failures, and rollback behavior.
+1. **Functional/Failure** — core user flows, failure modes, retries, partial failures, and rollback behavior. Play one week of normal use as in section 3 of `<bundle>/skills/d3n-test-audit/SKILL.md`, and settle each surprise with the user.
 2. **Data Scale/NFR** — `Expected Data Scale`, `Performance Budget` (latency/throughput/memory), pagination/virtualization, and hot paths.
 3. **Architecture** — **Deep Modules** (narrow interfaces hiding deep complexity; avoid shallow pass-through wrappers), **Vertical Slices** (end-to-end runnable plan boundaries), state ownership, frozen contracts, invariants, and backward compatibility.
 4. **Security** — trust boundaries, untrusted inputs, authn/authz, path containment, secrets, and dependency risk.
-5. **UI/UX** — responsive states, empty/loading/error/success states, accessibility, keyboard flows, and interaction budgets (or `N/A` for non-UI tasks).
+5. **UI/UX** — responsive states, empty/loading/error/success states, accessibility, keyboard flows, and interaction budgets (or `N/A` for non-UI tasks). For a new or changed screen, write a screen map as in sections 1 and 2 of `<bundle>/skills/d3n-ui-design/SKILL.md`, with a simple text mockup of each screen at phone width, into `## Screens` of `design.md`.
 6. **Verification Layer** — which test layer (`unit`, `integration`, `e2e-browser`, `load`) proves each requirement and NFR without false-green shortcuts.
 
 ## 5. Record Short ADRs
@@ -50,7 +50,7 @@ Capture every resolved architectural choice inside `design.md` as a concise ADR:
 
 ## 6. Write Spec Folder Artifacts
 1. Choose a spec id matching `YYYY-MM-DD-<slug>` and create `docs/specs/<spec-id>/`.
-2. Write `docs/specs/<spec-id>/design.md` following `<bundle>/spec/DESIGN.template.md` (`Context`, `Business Context`, `Goals & Non-Goals`, `Architecture`, `NFR & Data Scale`, `Edge-Case Review (6 Dimensions)`, `ADRs`, `Out of Scope`). Keep its status `DRAFT` until the user approves it.
+2. Write `docs/specs/<spec-id>/design.md` following `<bundle>/spec/DESIGN.template.md` (`Context`, `Business Context`, `Goals & Non-Goals`, `Architecture`, `Screens` for a new or changed screen, `NFR & Data Scale`, `Edge-Case Review (6 Dimensions)`, `ADRs`, `Out of Scope`). Keep its status `DRAFT` until the user approves it.
 
 ## 7. Challenge the Design
 Let someone who did not write the design try to disprove it, before you ask for approval:
@@ -63,6 +63,6 @@ Let someone who did not write the design try to disprove it, before you ask for 
 The challenge never blocks: the human decides.
 
 ## 8. Ask for Approval
-1. Present a concise summary of key decisions, vertical-slice plan split, trade-offs, and `docs/specs/<spec-id>/design.md` for user approval. List the open findings, and the rejected ones with their reasons. Say so when the challenge did not finish or was not independent.
+1. Present a concise summary of key decisions, vertical-slice plan split, trade-offs, and `docs/specs/<spec-id>/design.md` for user approval. List the open findings, and the rejected ones with their reasons. Say so when the challenge did not finish or was not independent. When there is a `## Screens`, show the screen map and the mockup in the request itself; the user approves them with the design.
 2. If the user changes something instead of approving, or answers a finding that was written as a question, follow **Something changed** in section 1.
 3. After approval, set the status in `design.md` to `APPROVED` and hand off to `<bundle>/skills/d3n-plan-intake/SKILL.md`.

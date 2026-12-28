@@ -11,6 +11,7 @@ import { hasSwarmRule, isWholeRule, nextGitignore } from "../gitignore.mjs";
 import { runArgv } from "../proc.mjs";
 import { resolveRun, runDirOf, writeFileAtomicSync } from "../run.mjs";
 import { loadSchemas, readConfig } from "../schema.mjs";
+import { skillsByRole, unlistedSkills } from "../skills.mjs";
 import { detectTestCommands, isOnPath } from "../test-command.mjs";
 import { findTrees, isProtectedBranch, protectedBranchSet } from "../worktree.mjs";
 import { DEFAULT_RETRIES, SwarmError, envelope, exitFor, fail, parseFlags } from "./common.mjs";
@@ -265,6 +266,7 @@ async function init(args, ctx) {
     return { config, gitignore, ...lineChanges(ignoreText, gitignore) };
   };
   const shown = (text) => Buffer.from(text, encoding).toString("utf8");
+  const skillsOf = (config) => ({ roles: skillsByRole(bundleRoot, root, config), unlisted: unlistedSkills(root, config) });
 
   if (flags.json || !io?.isTTY) {
     const p = propose({ command: suggestions[0], autonomy: "manual", share: false });
@@ -275,6 +277,7 @@ async function init(args, ctx) {
       gitignore: shown(p.gitignore),
       gitignoreAdded: p.added.map(shown),
       gitignoreRemoved: p.removed.map(shown),
+      skills: skillsOf(p.config),
       checks: await runChecks(found, p.config, { env, platform, bundleRoot })
     }, "init asks its questions in a terminal");
   }
@@ -291,7 +294,7 @@ async function init(args, ctx) {
   };
   const done = async (config, written, cancelled) => ({
     exitCode: 0,
-    result: envelope({ root, written, cancelled, checks: await runChecks(found, config, { env, platform, bundleRoot }) })
+    result: envelope({ root, written, cancelled, skills: skillsOf(config), checks: await runChecks(found, config, { env, platform, bundleRoot }) })
   });
 
   const configName = shownPath(root, files.config);

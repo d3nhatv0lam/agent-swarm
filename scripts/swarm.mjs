@@ -11,6 +11,7 @@ import { run as runStatus } from "./lib/cmd/status.mjs";
 import { clean, ignoreHint, logTail } from "./lib/explain.mjs";
 import { createDefaultIo } from "./lib/human.mjs";
 import { resolveRun } from "./lib/run.mjs";
+import { unlistedText } from "./lib/skills.mjs";
 import { checkForUpdate, formatUpdateNotice } from "./lib/update-check.mjs";
 
 const BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -230,17 +231,23 @@ function warningLines(warnings) {
 const openChecks = (checks) => checks.filter((c) => c.ok !== true)
   .map((c) => clean(`${c.ok === null ? "unknown" : c.level}: ${c.text}: ${c.command}`));
 
-function initLines({ root, written, cancelled, checks }) {
+const skillLines = ({ roles, unlisted }) => [
+  ...Object.entries(roles).map(([role, s]) => clean(`skills ${role}: ${[...s.builtin, ...s.config.map((dir) => (s.missing.includes(dir) ? `${dir} (not found)` : dir))].join(", ") || "none"}`)),
+  ...unlisted.map((dir) => clean(`note: ${unlistedText(dir)}`))
+];
+
+function initLines({ root, written, cancelled, skills, checks }) {
   return [
     clean(`project: ${root}`),
     cancelled ? "cancelled: nothing was written" : `written: ${written.join(", ") || "none"}`,
+    ...skillLines(skills),
     ...openChecks(checks),
     "next: /d3n-brainstorm or /d3n-plan-intake"
   ];
 }
 
 /** What `init` would write, when it cannot ask. */
-function proposalLines({ root, config, gitignoreAdded, gitignoreRemoved, checks }) {
+function proposalLines({ root, config, gitignoreAdded, gitignoreRemoved, skills, checks }) {
   return [
     `project: ${root}`,
     `${path.relative(root, resolveRun(root).configFile).split(path.sep).join("/")}:`,
@@ -248,6 +255,7 @@ function proposalLines({ root, config, gitignoreAdded, gitignoreRemoved, checks 
     ".gitignore:",
     ...gitignoreRemoved.map((l) => `- ${l}`),
     ...gitignoreAdded.map((l) => `+ ${l}`),
+    ...skillLines(skills),
     ...openChecks(checks)
   ];
 }

@@ -56,13 +56,14 @@ test("TC-04: all 8 v3 agents/*.md are concise (<= 90 lines) and review prompts d
   }
 });
 
-test("TC-05: all 6 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in d3n-plan-intake", () => {
+test("TC-05: all 7 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in d3n-plan-intake", () => {
   for (const { name, maxLines } of [
     { name: "agent-swarm", maxLines: 80 },
     { name: "d3n-plan-intake", maxLines: null },
     { name: "d3n-brainstorm", maxLines: 80 },
     { name: "d3n-nfr-audit", maxLines: 120 },
     { name: "d3n-ui-audit", maxLines: 120 },
+    { name: "d3n-ui-design", maxLines: 120 },
     { name: "d3n-test-audit", maxLines: 90 }
   ]) {
     const raw = fs.readFileSync(path.join(repoRoot, "skills", name, "SKILL.md"), "utf8");

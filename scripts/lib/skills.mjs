@@ -113,6 +113,41 @@ export function roleSkills(paths, role, { bundleRoot, fs, spawn, base } = {}) {
   return read.length > 0 ? { note: SKILLS_NOTE, read, missing } : { read, missing };
 }
 
+// `start` asks after it has created the run, so an odd link must not throw.
+function isSkill(repoRoot, dir) {
+  try {
+    return nodeFs.statSync(path.join(repoRoot, dir, "SKILL.md")).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Per role: the bundled skills that its prompt names, read from the prompt so that no second list can go stale, and those of the config. */
+export function skillsByRole(bundleRoot, repoRoot, config) {
+  return Object.fromEntries(SKILL_ROLES.map((role) => {
+    const prompt = nodeFs.readFileSync(path.join(bundleRoot, "agents", `${role}.md`), "utf8");
+    const builtin = [...new Set([...prompt.matchAll(/<bundle>\/skills\/([\w-]+)\/SKILL\.md/g)].map((m) => m[1]))];
+    const own = config?.skills?.[role] ?? [];
+    return [role, { builtin, config: own, missing: own.filter((dir) => !isSkill(repoRoot, dir)) }];
+  }));
+}
+
+/** Folders in `agent-skills/` that hold a skill, but that no role lists: copied and then forgotten. */
+export function unlistedSkills(repoRoot, config) {
+  // Real paths, because a role may list a link to the folder.
+  const real = (dir) => resolveRealPath(path.join(repoRoot, dir));
+  let names;
+  try {
+    names = nodeFs.readdirSync(path.join(repoRoot, "agent-skills"));
+  } catch {
+    return [];
+  }
+  const listed = new Set(Object.values(config?.skills ?? {}).flat().filter((dir) => isSkill(repoRoot, dir)).map(real));
+  return names.map((n) => `agent-skills/${n}`).filter((dir) => isSkill(repoRoot, dir) && !listed.has(real(dir))).sort();
+}
+
+export const unlistedText = (dir) => `${dir} has a SKILL.md, but no role lists it under skills in .swarm/config.json`;
+
 /** The skills of a reviewer, plus the unchanged ones that the workers were told to follow. */
 export function reviewSkills(paths, role, workerRoles, opts) {
   const own = roleSkills(paths, role, opts);
