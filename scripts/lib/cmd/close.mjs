@@ -14,10 +14,10 @@ import {
   planDirAbs,
   readJsonCapped
 } from "./common.mjs";
-import { assertNotParking, diffGate, resolveContractPaths } from "./guards.mjs";
+import { assertNotParking, diffGate, requiredReviews, resolveContractPaths } from "./guards.mjs";
 import { checkGreen, readReviewVerdict } from "../evidence.mjs";
 import { contentFp, head, planFp } from "../git.mjs";
-import { matchesAny, toPosix } from "../glob.mjs";
+import { toPosix } from "../glob.mjs";
 import { specDirOf } from "../perm.mjs";
 import { lessonsFailure } from "../plancheck.mjs";
 import { archiveRun, readRun, resolveRun } from "../run.mjs";
@@ -118,19 +118,7 @@ export async function run(args = [], ctx = {}) {
     // 7. E_REVIEW_INVALID
     const cfgRes = readConfig(paths, { bundleRoot, fs: fsImpl });
     const config = cfgRes.status === "ok" ? cfgRes.config : null;
-    const specRel = toPosix(specDirOf(runObj)).replace(/^\.\//, "").replace(/\/+$/, "");
-    const nonSpecChanged = changed.filter(
-      (p) => !(specRel && specRel !== "." && (p === specRel || p.startsWith(`${specRel}/`)))
-    );
-    const requiredKinds = [...runObj.requiredReviews];
-    if (
-      Array.isArray(config?.uiGlobs) &&
-      config.uiGlobs.length > 0 &&
-      !requiredKinds.includes("ui") &&
-      nonSpecChanged.some((p) => matchesAny(p, config.uiGlobs))
-    ) {
-      requiredKinds.push("ui");
-    }
+    const requiredKinds = requiredReviews(runObj, changed, config);
 
     const curContentFp = contentFp(paths.repoRoot, {
       excludeDirs: [paths.swarmDir, specDirOf(runObj), "docs/LESSONS.md"],

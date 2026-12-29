@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- Once `spec` has passed, `task reopen` waits until the other required reviews have a verdict on the same files, so that one reopen per task covers the findings of all reviews.
+
 ## [0.10.2] - 2026-12-28
 
 ### Fixed
