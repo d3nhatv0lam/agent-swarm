@@ -1,10 +1,14 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { head } from "../git.mjs";
+import { readReviewVerdict } from "../evidence.mjs";
+import { contentFp, head } from "../git.mjs";
 import { dispatchFor, loadModels, matchesModel, modelList, pickEntry } from "../models.mjs";
+import { specDirOf } from "../perm.mjs";
 import { RUN_FILE_RESERVE, resolveRun, writeRun } from "../run.mjs";
+import { readConfig } from "../schema.mjs";
 import { SwarmError, envelope, capHint, exitFor, fail as throwFail, parseFlags, readRetryCaps } from "./common.mjs";
-import { assertPlanUnchanged, diffGate, findTask, loadActive, snapshotPlan } from "./guards.mjs";
+import { assertPlanUnchanged, diffGate, findTask, loadActive, requiredReviews, snapshotPlan } from "./guards.mjs";
 
 const DEFAULT_BUNDLE_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const VALID_EXITS = new Set(["quota", "model-unavailable", "error"]);
@@ -322,6 +326,29 @@ export async function fail(args = [], ctx = {}) {
   }
 }
 
+/**
+ * Once `spec` has passed on the present files, the required reviews that still have no verdict on them.
+ * Fixing one review before the others have looked costs a reopen per review. A kind at its start limit cannot give a verdict.
+ */
+function pendingReviews(paths, run, caps, { bundleRoot, fs: fsOverride, gitOpts }) {
+  const fsImpl = fsOverride ? { ...fs, ...fsOverride } : fs;
+  if (run.tasks.some((t) => t.state !== "done")) return [];
+  const verdict = (kind) => readReviewVerdict(fsImpl, paths.currentDir, kind)?.verdict;
+  if (!run.reviews?.spec || verdict("spec") !== "PASS") return [];
+  const now = contentFp(paths.repoRoot, {
+    excludeDirs: [paths.swarmDir, specDirOf(run), "docs/LESSONS.md"],
+    ...gitOpts,
+    ...(fsOverride ? { fs: fsImpl } : {})
+  });
+  const current = (kind) => run.reviews[kind]?.planFp === run.planFp && run.reviews[kind].contentFp === now;
+  if (!current("spec")) return [];
+  const { config } = readConfig(paths, { bundleRoot, fs: fsImpl });
+  const { changed } = diffGate(paths, run, { fs: fsOverride, gitOpts });
+  return requiredReviews(run, changed, config).filter(
+    (kind) => !(current(kind) && verdict(kind)) && (run.reviews[kind]?.attempts ?? 0) < caps.maxReviewStarts
+  );
+}
+
 export async function reopen(args = [], ctx = {}) {
   const {
     cwd = process.cwd(),
@@ -351,6 +378,12 @@ export async function reopen(args = [], ctx = {}) {
         { task: id, reopens: prevReopens, maxReopens: caps.maxReopens, ...capHint(paths, run, { bundleRoot, fs: fsImpl }) },
         `Task "${id}" reached reopen limit (${caps.maxReopens}); ask the human to run plan amend without --token, or abort`
       );
+    }
+
+    const pending = pendingReviews(paths, run, caps, { bundleRoot, fs: fsImpl, gitOpts });
+    if (pending.length > 0) {
+      const text = `finish these reviews on the present version first, then fix all findings together: ${pending.join(", ")}`;
+      throwFail("E_REVIEW_INVALID", { task: id, pending, hint: text }, `Reopen refused: ${text}`);
     }
 
     const nextReopens = prevReopens + 1;

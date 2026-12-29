@@ -35,10 +35,11 @@
       "class": "FG",
       "code": "E_REVIEW_INVALID",
       "enforce": [
-        "cli:close"
+        "cli:close",
+        "cli:task reopen"
       ],
       "plan": "P2",
-      "rule": "Close requires every kind in run.requiredReviews (plus `ui` when a changed path matches config.uiGlobs) to say `Verdict: PASS`, be bound to the current {planId, planFp, contentFp}, and list at least one `Evidence:` bullet; reasons MISSING | NOT_PASS | STALE | MISSING_EVIDENCE."
+      "rule": "Close requires every kind in run.requiredReviews (plus `ui` when a changed path matches config.uiGlobs) to say `Verdict: PASS`, be bound to the current {planId, planFp, contentFp}, and list at least one `Evidence:` bullet; reasons MISSING | NOT_PASS | STALE | MISSING_EVIDENCE. Once `spec` has passed on the present files, `task reopen` waits until every required review below its start limit has a verdict on them."
     },
     {
       "id": "R-006",

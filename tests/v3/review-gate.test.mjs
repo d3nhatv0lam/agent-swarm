@@ -141,3 +141,85 @@ describe("Review gate: evidence and effort", () => {
     assert.equal(res.status, 0, res.stdout || res.stderr);
   });
 });
+
+describe("task reopen waits for all required reviews once spec has passed", () => {
+  const BAD = "Verdict: FAIL\nFindings:\n- [Important] src/app.js:1\nEvidence:\n- src/app.js:1\n";
+  function setup(t, config = {}, reviews = ["spec", "quality", "ui"]) {
+    const r = startRepo(t, { plan: makePlanObject({ reviews }), config });
+    seedClosable(r.repoRoot, r.token);
+    const { run } = readRun(r.paths);
+    const code = run.tasks.find((x) => x.role === "code-agent").id;
+    /** The reviews on the present files: a verdict, "" for one that is still running, null for one not started. */
+    const set = (verdicts, change = () => {}) => {
+      const { run: now } = readRun(r.paths);
+      for (const [kind, text] of Object.entries(verdicts)) {
+        if (text === null) delete now.reviews[kind];
+        else now.reviews[kind] = { ...now.reviews.spec };
+        r.write(kind, text ?? "");
+      }
+      change(now);
+      writeRun(r.paths, now, now.rev);
+    };
+    const reopen = (id = code) => runSwarmCli(["task", "reopen", id, "--token", r.token, "--json"], { cwd: r.repoRoot });
+    const held = (pending) => {
+      const before = fs.readFileSync(r.paths.runFile, "utf8");
+      const res = reopen();
+      assert.equal(res.json?.code, "E_REVIEW_INVALID", res.stdout || res.stderr);
+      assert.deepEqual(res.json.details.pending, pending);
+      assert.equal(fs.readFileSync(r.paths.runFile, "utf8"), before);
+    };
+    const free = () => { const res = reopen(); assert.equal(res.status, 0, res.stdout || res.stderr); };
+    return { ...r, run, code, set, reopen, held, free };
+  }
+
+  test("a missing, running or stale review holds it back; any verdict on these files frees it", (t) => {
+    const r = setup(t);
+    r.set({ quality: BAD, ui: null });
+    r.held(["ui"]);
+    r.set({ ui: "" });
+    r.held(["ui"]);
+    r.set({ ui: GOOD }, (run) => { run.reviews.ui.contentFp = `sha256:${"0".repeat(64)}`; });
+    r.held(["ui"]);
+    r.set({ ui: GOOD }, (run) => { run.reviews.ui.planFp = `sha256:${"0".repeat(64)}`; });
+    r.held(["ui"]);
+    r.set({ ui: "Verdict: INCONCLUSIVE\nReason: no browser\n" });
+    r.free();
+  });
+
+  test("the second task of a round is free, also while the first is open or after it changed files", (t) => {
+    const r = setup(t);
+    r.set({ quality: BAD, ui: BAD });
+    r.free();
+    r.set({ ui: null });
+    const other = r.run.tasks.find((x) => x.id !== r.code).id;
+    assert.equal(r.reopen(other).status, 0);
+  });
+
+  test("a spec review that failed, or passed on other files or another plan, holds nothing back", (t) => {
+    for (const [text, change] of [
+      [BAD, () => {}],
+      [GOOD, (run) => { run.reviews.spec.contentFp = `sha256:${"0".repeat(64)}`; }],
+      [GOOD, (run) => { run.reviews.spec.planFp = `sha256:${"0".repeat(64)}`; }]
+    ]) {
+      const r = setup(t);
+      r.set({ spec: text, ui: null }, change);
+      r.free();
+    }
+  });
+
+  test("a review at its start limit is not waited for", (t) => {
+    const r = setup(t, { retries: { maxReviewStarts: 2 } });
+    r.set({ quality: BAD, ui: "" }, (run) => { run.reviews.ui.attempts = 2; });
+    r.free();
+  });
+
+  test("a ui review that only uiGlobs asks for is waited for too", (t) => {
+    const r = setup(t, { uiGlobs: ["src/**"] }, ["spec", "quality"]);
+    fs.writeFileSync(path.join(r.repoRoot, "src/app.js"), "export const version = 9;\n");
+    const { model } = r.run.reviews.spec;
+    assert.equal(r.review("spec", "--model", model).status, 0);
+    r.write("spec", GOOD);
+    r.set({ quality: BAD });
+    r.held(["ui"]);
+  });
+});

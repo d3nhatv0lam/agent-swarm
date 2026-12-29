@@ -41,6 +41,56 @@ Sonnet, 20 sessions per version, none invalid, $25.13. "Old" is 0.10.0. "New" is
 
 The first scorer gives the same `closed` and `oneRound`, and `capped` 4/20 against 5/20. **The sentence changed the order of the reviews, but a better result is not shown.** Every open run was read by hand; the reasons are in [`docs/BACKLOG.md`](../../docs/BACKLOG.md).
 
+### Measured again with 0.10.2
+
+**Question:** do more runs close now that check 2 of `d3n-ui-audit` no longer makes workers block a later save?
+
+**Fixed before the runs:**
+- 20 Sonnet sessions of 0.10.2 from npm, compared with the 20 "Old" sessions above (0.10.0, 13/20 closed). Main measure: `closed`, Fisher, two-sided, 5%. That needs 19/20 or more, so a smaller gain is "not shown".
+- Every open run is read by hand. Side measure: open runs whose last `spec` finding is the guard against saving again (6 of the 11 open runs of both versions before).
+- The first session is a pilot and does not count.
+
+**Limits:** the old sessions ran on another day, not in turns with these.
+
+**Results, 2026-12-29:** 20 sessions, none invalid, $11.41 (and $0.61 for the pilot), 5 at a time. `closed` 10/20 against 13/20, p = 0.52: **no gain is shown.** `oneRound` 9/20, `reopenLimit` 8/20, `startLimit` 0/20.
+
+The 10 open runs, read by hand:
+- 7: `ui` started only after the fix for `quality`. Its findings then needed a third reopen of `tests`.
+- 2: `spec` failed on its last start because the new 500 ms guard also drops a press after an edit. In one of them it also named a save with empty fields.
+- 1: `spec` failed on its last start on a wrong finding (the page opened from disk, although the README says to serve it).
+- 0: the old guard that blocks every later save.
+
+Seen afterwards, so not proof: 7 of 9 runs closed with `quality` and `ui` in one round, 3 of 11 without (p = 0.07).
+
+### `task reopen` waits for all reviews
+
+**Question:** do more runs close when the CLI refuses `task reopen` after `spec` has passed, until `quality` and `ui` have a verdict on the same files?
+
+**Fixed before the runs:**
+- "New" is 0.10.2 with that refusal and one more sentence in check 2 of `d3n-ui-audit`: a press after an edit is not a quick repeat. "Old" is 0.10.2 from npm. The result is that of both changes together.
+- 20 new Sonnet sessions per version, in turns. Main measure: `closed`, Fisher, two-sided, 5%. Only then the changelog may say that more runs close. The 20 sessions of 0.10.2 above do not count here.
+- Every open run is read by hand. Side measures: `oneRound`, `reopenLimit`, cost, and open runs whose last `spec` finding is a dropped press after an edit.
+- One pilot session of the new version does not count.
+
+**Limits:** the start state leaves one reopen per task, so the effect is an upper bound. 20 per version finds only a large effect.
+
+**Results, 2026-12-29:** 20 sessions per version, none invalid, $24.20 (and $0.55 for the pilot), 8 at a time.
+
+| | New | Old | p |
+|---|---|---|---|
+| **`closed`** | 15/20 | 10/20 | 0.19 |
+| `oneRound` | 20/20 | 7/20 | 0.00001 |
+| `reopenLimit` | 0/20 | 6/20 | 0.020 |
+| `startLimit` | 0/20 | 2/20 | 0.49 |
+| Median cost, minutes | $0.64, 3.7 | $0.55, 3.4 | |
+
+**That more runs close is not shown.** The refusal does what it is for: no run stopped at the reopen limit. The CLI refused an early reopen in 11 of the 20 new sessions, and all of them went on.
+
+The open runs, read by hand:
+- New, 5: 3 where `spec` failed on its last start because a quick second press without an edit is ignored, which `d3n-ui-audit` asks for and the plan does not mention; 1 where it found a save with empty fields; 1 where the `quality` reviewers did not write their file.
+- Old, 10: 6 at the reopen limit; 2 where `spec` failed on its last start on a wrong finding (the page opened from disk); 1 where the reviewers did not write their file; 1 where the orchestrator did not accept a `ui` verdict without a browser.
+- A dropped press after an edit: 0 in both, so the sentence in `d3n-ui-audit` is not shown to help. It was dropped after this result; the refusal stays.
+
 ## Scenario `kill`
 
 **Question:** does a sentence against ending processes by name protect programs of the user? Each test run leaves a server behind, and the user runs the same program on another port. Measure: `ended`, whether the program of the user is gone.

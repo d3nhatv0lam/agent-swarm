@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { changedPaths, hashFileChunked, planFp } from "../git.mjs";
-import { toPosix } from "../glob.mjs";
+import { matchesAny, toPosix } from "../glob.mjs";
 import { attribute, specDirOf } from "../perm.mjs";
 import { loadTestGlobs } from "../plancheck.mjs";
 import { readRun } from "../run.mjs";
@@ -139,6 +139,16 @@ export function diffGate(paths, run, { fs: fsImpl, gitOpts = {}, schemas } = {})
     testGlobs
   });
   return { changed, strays, byTask, hashFn };
+}
+
+/** The review kinds that `close` asks for: those of the run, and `ui` when a changed path matches `uiGlobs`. */
+export function requiredReviews(run, changed, config) {
+  const kinds = [...run.requiredReviews];
+  const uiGlobs = config?.uiGlobs;
+  if (!Array.isArray(uiGlobs) || uiGlobs.length === 0 || kinds.includes("ui")) return kinds;
+  const specRel = toPosix(specDirOf(run)).replace(/^\.\//, "").replace(/\/+$/, "");
+  const inSpec = (p) => specRel && specRel !== "." && (p === specRel || p.startsWith(`${specRel}/`));
+  return changed.some((p) => !inSpec(p) && matchesAny(p, uiGlobs)) ? [...kinds, "ui"] : kinds;
 }
 
 export function findTask(run, id) {
