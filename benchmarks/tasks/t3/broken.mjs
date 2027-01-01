@@ -1,0 +1,27 @@
+// One plausible mistake per copy of the reference. The hidden tests must fail on every one: [file, text, replacement, ...].
+export const BROKEN = {
+  "hours by the clock on the wall": ["src/time.mjs", "const worked = (finish(shift) - begin(shift)) / 60_000;", "const worked = clockMinutes(shift);"],
+  "exactly 11 hours of rest are refused": ["src/store.mjs", "gap < REST", "gap <= REST"],
+  "a night shift ignores an absence on its second day": ["src/store.mjs", "lastDay(shift), shift.date);", "shift.date, shift.date);"],
+  "only the first broken rule is named": ["src/store.mjs", "  ].filter(Boolean);", "  ].filter(Boolean).slice(0, 1);"],
+  "moving an assigned shift is not checked": ["src/planner.mjs", '["date", "start", "end", "employee_id"].some((c) => wanted[c] !== old[c])', "wanted.employee_id !== old.employee_id"],
+  "maxHours can go below the plan": ["src/planner.mjs", "    if (needHours(maxHours) < employee.max_hours && overHours(db, id, maxHours)) refuse([\"hours\"]);\n", "    needHours(maxHours);\n"],
+  "approving does not check the rules again": ["src/planner.mjs", "  refuse(findProblems(db, { ...shift, employee_id: offer.taken_by_id }));\n  const", "  const"],
+  "approving leaves the published plan": ["src/planner.mjs", '  db.prepare("UPDATE published SET employee_id = ? WHERE id = ? AND date = ?").run(offer.taken_by_id, shift.id, shift.date);\n', ""],
+  "approving publishes the whole week": ["src/planner.mjs", '  db.prepare("UPDATE published SET employee_id = ? WHERE id = ? AND date = ?").run(offer.taken_by_id, shift.id, shift.date);\n', '  publish(db, addDays(shift.date, -((new Date(shift.date).getUTCDay() + 6) % 7)));\n'],
+  "an absence leaves the offer": ["src/store.mjs", "!(after && samePlace(before, after))", "!after"],
+  "undo forgets the opened shifts": ["src/store.mjs", "  for (const { table, id, before, after } of rows) {", "  for (const { table, id, before, after } of rows.slice(-1)) {"],
+  "undo overwrites an approved offer": ["src/store.mjs", '    need(content(current) === content(after), "An approved offer has changed a shift that this would touch.", 409);\n', ""],
+  "undo can break the rules after an approval": ["src/store.mjs", "if (approvals(db) !== last.approvals) for", "if (false) for"],
+  "a new PIN keeps the sessions": ["src/store.mjs", "(after.removed || after.pin !== before.pin)", "after.removed"],
+  "the lock does not hold for the right PIN": ["src/auth.mjs", "const locked = attempt?.locked_until &&", "const locked = pin !== managerPin && !matches(pin, (key === \"manager\" ? managerPin : findByName(db, key)?.pin) ?? `00:${\"00\".repeat(32)}`) && attempt?.locked_until &&"],
+  "employees see the notes": ["src/planner.mjs", "employee_id AS employeeId, name AS employeeName\n  FROM published p LEFT JOIN", "employee_id AS employeeId, name AS employeeName, (SELECT note FROM shifts s WHERE s.id = p.id) AS note\n  FROM published p LEFT JOIN"],
+  "a changed note counts as unpublished": ["src/planner.mjs", "  return { week: monday, publishedAt, changed: JSON", "  if (publishedAt && inWeek(db, monday).some((s) => s.version > 1)) return { week: monday, publishedAt, changed: true };\n  return { week: monday, publishedAt, changed: JSON"],
+  "formulas reach Excel": ["src/planner.mjs", "/^[=+\\-@]/.test(name) ? `'${name}` : name", "name"],
+  "old versions overwrite": ["src/planner.mjs", '  need(version === shift.version, "Someone else has changed this shift.", 409, { current: showShift(shift) });\n', ""],
+  "page: names are HTML": ["public/app.js", "`${nameOf(s.employeeId)} ${times(s)}`, s.note", "Object.assign(document.createElement(\"span\"), { innerHTML: `${nameOf(s.employeeId)} ${times(s)}` }), s.note"],
+  "page: a refused save closes the form": ["public/app.js", "async (values) => { await work(values); close(); await show(); }", "async (values) => { close(); await work(values); await show(); }"],
+  "page: reload goes to this week": ["public/app.js", "history.pushState(null, \"\", `?week=${week}&view=${view.toLowerCase()}`);", "history.pushState(null, \"\", \"/\"); location.week = week;"],
+  "page: the second save overwrites unseen": ["public/app.js", ".catch(conflict) : api(", ".catch(async (err) => { if (!err.current) throw err; return api(\"PATCH\", `/shifts/${shift.id}`, { version: err.current.version, ...body(v) }); }) : api("],
+  "page: too wide for a phone": ["public/style.css", "@media (max-width: 50rem) { .week { grid-template-columns: minmax(0, 1fr); } }", ".week { min-width: 50rem; }"]
+};

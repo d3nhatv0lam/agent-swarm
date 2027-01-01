@@ -49,8 +49,10 @@ async function build(way) {
     const res = spawnSync("node", [path.join(path.resolve(values.bundle), "scripts/install.mjs"), "--local", "--harness", "claude", "--project", repo, "--shim-dir", bin, "-y"], { cwd: repo, env: { ...env, HOME: home }, encoding: "utf8" });
     if (res.status !== 0) throw new Error(res.stdout + res.stderr);
     fs.appendFileSync(path.join(repo, ".gitignore"), ".swarm/\n");
+    // What a user would add to the config for this kind of project, such as `uiGlobs`.
+    const extra = fs.existsSync(path.join(task, "swarm.json")) ? JSON.parse(fs.readFileSync(path.join(task, "swarm.json"), "utf8")) : {};
     fs.mkdirSync(path.join(repo, ".swarm"), { recursive: true });
-    fs.writeFileSync(path.join(repo, ".swarm/config.json"), `${JSON.stringify({ schema: "d3n-swarm/config@1", autonomy: "full", verify: { test: ["npm", "test"] } }, null, 2)}\n`);
+    fs.writeFileSync(path.join(repo, ".swarm/config.json"), `${JSON.stringify({ schema: "d3n-swarm/config@1", autonomy: "full", verify: { test: ["npm", "test"] }, ...extra }, null, 2)}\n`);
   }
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "chore: start");
