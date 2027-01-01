@@ -1,7 +1,7 @@
 # Plan: the swarm against a single agent
 
 - **Date:** 2027-01-01
-- **Status:** Approved by the user on 2027-01-01 up to step 0 (pilot, ceiling $15). Step 0 is done ([result](../../benchmarks/tasks/README.md)): T1 is too easy. Steps 1 and 2 need their own approval.
+- **Status:** Approved by the user on 2027-01-01 up to step 0 (pilot, ceiling $15). Step 0 is done ([result](../../benchmarks/tasks/README.md)): T1 is too easy. T2 was approved and ran once per way: 54/54 hidden tests for all three, so it is too easy as well. T3, the judges and step 2 need their own approval.
 - **Backlog:** "Level 3" of the benchmark for prompt changes.
 
 ## Question

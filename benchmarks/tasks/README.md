@@ -27,3 +27,18 @@ T1 once per way, Opus at effort `high`, agent-swarm 0.10.3. It tested the setup 
 - **T1 is too easy to tell the three apart.** By the rule of the plan it has to be replaced or left out.
 - The setup works: the cost of the swarm includes its subagents, its plan audit and both reviews ran, and the plan was closed with a (fake) draft PR.
 - No blind review was made, because the plan starts it with step 1.
+
+## Step 1, medium task, 2027-01-01
+
+T2 (reservations with a waiting list for an API that runs as two servers on one SQLite file) once per way, Opus at effort `high`, agent-swarm 0.10.3. One run each is a signal, not proof.
+
+| | Hidden tests | Cost | Minutes | Answers by a human | Own tests in the project |
+|---|---|---|---|---|---|
+| single | 54/54 | $0.70 | 2.4 | 0 | 15 |
+| review | 54/54 | $1.27 | 4.8 | 0 | 15 |
+| swarm | 54/54 | $5.05 | 15.5 | 0 | 48 |
+
+- **A tie again.** The review session found nothing and changed nothing. By the rule of the plan this task cannot tell the three apart either.
+- The hidden tests catch all 11 broken copies, so they are not blind; Opus made none of these mistakes.
+- The request and the answer sheet settle nearly everything. This says nothing about vague requests, where planning could matter more.
+- No blind review was made, so defects that the hidden tests do not cover are not counted.
