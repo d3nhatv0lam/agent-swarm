@@ -1,7 +1,7 @@
 # Plan: the swarm against a single agent
 
 - **Date:** 2027-01-01
-- **Status:** Approved by the user on 2027-01-01 up to step 0 (pilot, ceiling $15). Steps 1 and 2 need their own approval.
+- **Status:** Approved by the user on 2027-01-01 up to step 0 (pilot, ceiling $15). Step 0 is done ([result](../../benchmarks/tasks/README.md)): T1 is too easy. Steps 1 and 2 need their own approval.
 - **Backlog:** "Level 3" of the benchmark for prompt changes.
 
 ## Question
@@ -61,7 +61,8 @@ The same cap holds for all three ways. These are ceilings, not estimates. The on
 
 - After step 0 the real costs are reported, with a new estimate, and the user decides about step 1.
 - Step 2 needs its own approval. To spend less, repeat only the size where step 1 is unclear.
-- For B, the cap covers both of its sessions. Runs of one task start at the same time, so that a slow hour hits all three.
+- **Changed before the first run:** B goes on from the very result of A of the same round, so A and B differ only in the review, and A is paid once. The cap covers both sessions of B.
+- Runs of one task start at the same time, so that a slow hour hits all three.
 - Writing and checking the tasks and hidden tests also uses quota. It is not in the table.
 
 ## Rules for the decision, fixed before the runs
