@@ -86,7 +86,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
       - **Known test gaps that are not the seeded problem:** in `case-12`, two guards against a race (`mkdir` of the target, the empty old value of `update-ref`); in `case-15`, the order of the checks and their messages.
   - **Level 2:** designs with seeded defects, to decide whether the design challenge stays.
     - **Ran as a pilot on 2026-12-23:** a one-sentence prompt found every seeded problem on both models (Opus and Sonnet) in all three rounds, so the full set was skipped. Results are in [`benchmarks/design/README.md`](../benchmarks/design/README.md).
-  - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
+  - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing. **Planned on 2027-01-01:** [`2027-01-01-swarm-vs-single-agent`](plans/2027-01-01-swarm-vs-single-agent.md).
   - **Rules:** the user starts each run because it uses quota; never in CI. One run per case is a signal, not proof. Add every real defect that slips past a review; the misspelled `"manual"` is the first.
   - **Fix before the runners are used again** (Minor review findings, not rechecked since): in `benchmarks/design/run.mjs`, `--all --case <unknown>` starts all paid reviews, `--budget` is not validated, and a `bwrap` that cannot start saves an invalid run with an unknown cost. In `benchmarks/review/run.mjs`, one output line that is not JSON discards the whole stream, also a paid result. In `tests/design-benchmark.test.mjs`, "Critical on clean" is not proven to leave out invalid runs.
 
