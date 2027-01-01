@@ -212,6 +212,11 @@ const REASON = `Fix the failing tests from three review findings. (1) Scenario: 
 /** The point of `rounds` where the code worker fixes the findings of `quality` and `ui`, with the brief that an orchestrator gives it. */
 function buildSave(repo, swarm, exec) {
   const { cli, task } = startRun(repo, swarm);
+  // `task reopen` waits for the verdicts of all reviews.
+  for (const [kind, where, what] of [["quality", "app/tip.js", "a failed write is reported as saved"], ["ui", "app/index.html", "the label stays `Saved` after an edit, and the contrast of `#result` is too low"]]) {
+    cli("review", "start", kind, "--model", "claude:haiku");
+    fs.writeFileSync(path.join(repo, `.swarm/current/reviews/${kind}.md`), verdict(kind, false, finding(where, what, "see the reopen reason", "see the reopen reason")));
+  }
   cli("task", "reopen", "tests", "--reason", "add failing tests for three review findings");
   task("tests", { "tests/tip.test.js": TESTS + MORE_TESTS });
   cli("task", "reopen", "app", "--reason", REASON);
