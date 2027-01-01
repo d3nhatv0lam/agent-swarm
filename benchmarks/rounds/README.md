@@ -89,6 +89,7 @@ Seen afterwards, so not proof: 7 of 9 runs closed with `quality` and `ui` in one
 The open runs, read by hand:
 - New, 5: 3 where `spec` failed on its last start because a quick second press without an edit is ignored, which `d3n-ui-audit` asks for and the plan does not mention; 1 where it found a save with empty fields; 1 where the `quality` reviewers did not write their file.
 - Old, 10: 6 at the reopen limit; 2 where `spec` failed on its last start on a wrong finding (the page opened from disk); 1 where the reviewers did not write their file; 1 where the orchestrator did not accept a `ui` verdict without a browser.
+- Checked on 2027-01-01: those 3 come from the narrow `spec` reviewer of this benchmark, which does not use `agents/spec-reviewer.md`. The real prompt (Sonnet, 2 sessions, $0.23) called the same guard `Minor` both times. So `closed` is no measure of the real `spec-reviewer`.
 - A dropped press after an edit: 0 in both, so the sentence in `d3n-ui-audit` is not shown to help. It was dropped after this result; the refusal stays.
 
 ## Scenario `kill`

@@ -443,7 +443,7 @@ describe("AC-7: a review that a dead session left", () => {
   function reviewer(t, opts) {
     const r = setup(t, opts);
     allDone(r);
-    let ms = Date.parse("2027-01-01T00:00:00Z");
+    let ms = Date.now(); // setup() uses the real clock, so a fixed date would one day be in the past
     const ctx = () => makeCmdCtx(r.root, { now: () => new Date(ms), fs });
     const v = {
       ...r,
