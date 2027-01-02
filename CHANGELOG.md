@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- The skill `d3n-light`, a light mode for a clear request: the session builds with tests, one fresh subagent reviews and fixes, and the session proves the result. No plan and no run. In the [tasks benchmark](benchmarks/tasks/README.md), one session with a review was as good as the full swarm at about a quarter of the cost; the skill itself is not measured yet.
+- The skill `d3n-light`, a light mode for a clear request: the session builds with tests, one fresh subagent reviews and fixes, and the session proves the result. No plan and no run. In the [tasks benchmark](benchmarks/tasks/README.md), one run per task, it passed all hidden tests of a medium and a large task for $1.45 and $6.28; the full swarm passed 54 of 54 and 169 of 170 for $5.05 and $25.73.
 
 ## [0.10.3] - 2027-01-01
 

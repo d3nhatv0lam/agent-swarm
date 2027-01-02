@@ -16,8 +16,14 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Problem:** `hashFiles` (`scripts/lib/git.mjs`) hashes only path and content. It does not see `chmod`, a file replaced by a symlink whose target equals the file's text, a file name containing `\`, or a nested git repo. `close` accepts a `chmod` made after the reviews, and a delta `scope` does not list it.
   - **To check:** adding the file mode changes every fingerprint, so active runs need `verify` and reviews again after an upgrade.
 
+- **Make the full swarm worth its price** *(2027-01-02, from the [logs of the tasks benchmark](../benchmarks/tasks/README.md); each change needs a measurement)*
+  1. Let `spec-reviewer` and `quality-reviewer` run the program in a throwaway copy. In the two logs they only read.
+  2. A plan marks every rule that the request does not contain, and the reviewers compare with the request first. A rule that the plan added became the `Undo` defect, and a test demanded it.
+  3. No new round for a finding that is unlikely and loses nothing, and no `ui` review of a page that is only a placeholder.
+  4. One builder for code and tests when nothing can run in parallel.
+
 - **Medium-task `lite` execution profile & quota routing** *(2026-12-21)*
-  - **Status (2027-01-02):** skill `d3n-light` built and tried once, not released; open: the measurement on T2 and T3, and a try on Antigravity and Codex CLI: [`2027-01-02-light-mode`](specs/2027-01-02-light-mode/design.md).
+  - **Status (2027-01-02):** skill `d3n-light` built and tried once, measured on T2 and T3 (passed), not released; open: a try on Antigravity and Codex CLI: [`2027-01-02-light-mode`](specs/2027-01-02-light-mode/design.md).
   - See proposal: [`docs/plans/2026-12-21-lite-profile-proposal.md`](plans/2026-12-21-lite-profile-proposal.md) (covers Option A `lite` profile, Option B role-based effort tuning, and Option C planner vs dispatcher split).
 
 ## Model Routing

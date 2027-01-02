@@ -55,8 +55,8 @@ T3 (a shift planner from an empty folder: server, page, labour rules, clock chan
 
 | | Hidden tests | Cost | Minutes | Answers by a human | Defects outside the hidden tests, reproduced |
 |---|---|---|---|---|---|
-| single | 170/170 | $4.15 | 17.8 | 0 | 5 |
-| review | 170/170 | $6.01 | 25.1 | 0 | 2 |
+| single | 170/170 | $4.15 | 17.8 | 0 | 6 |
+| review | 170/170 | $6.01 | 25.1 | 0 | 3 |
 | swarm | 169/170 | $25.73 | 119.6 | 0 | 1 |
 
 The defects, none of which breaks normal use:
@@ -65,6 +65,7 @@ The defects, none of which breaks normal use:
 - **single:** if the connection drops right after an absence was saved, the form stays open, and a second `Save` stores the absence twice. The keyboard focus is lost after signing in. The review session found and fixed both.
 - **single and review:** a line break in a note that came from the API is lost when the shift is saved on the page. Found by the Claude judge.
 - **single:** when a shift was given to an employee who was added after the form had been opened, the warning about the change calls that person "Former employee". Found by the Gemini judge.
+- **single and review:** if the answer to saving an absence is lost after the server has stored it, a second `Save` stores it twice. Found on 2027-01-02 by our own script. The plan of the swarm had named this case.
 - **all three:** after a shift was moved to another week and only the new week was published, the old week still shows the shift, as it should, but with the offer of the new one. Found by the Gemini judge in review.
 
 What it says, by the rules of the plan:
@@ -78,3 +79,27 @@ Limits of this round:
 - **Each script of the Gemini judge ran against all three results.** A judge sees only one result, so a defect that it reports for one can be in the others too.
 - One report does not count: an employee can tell a shift that is not published (409) from one that does not exist (404). All three do this, and the answer sheet asks for the 409.
 - All three tasks settle nearly every rule in writing. Vague requests, and changing the code months later, were not measured.
+
+## The light mode, 2027-01-02
+
+`d3n-light` once on T2 and T3, Opus at effort `high`. The limits were fixed in the [design](../../docs/specs/2027-01-02-light-mode/design.md) before the runs. One run each is a signal, not proof.
+
+| | Hidden tests | Cost (limit) | Minutes | single + review | swarm |
+|---|---|---|---|---|---|
+| T2 | 54/54 | $1.45 ($1.59) | 5.5 | $1.27 | $5.05 |
+| T3 | 170/170 | $6.28 ($7.51) | 26.1 | $6.01 | $25.73 |
+
+- **It passed both limits.** No answers by a human, no commit, and both reviewers got the request word for word.
+- On T2 the reviewer fixed nothing, after 9,000 random operations on two servers. On T3 it reported eight fixed problems, among them lost data with an empty `PLANNER_DB`; we did not reproduce them.
+- **The known defects of T3:** two of seven are there, the offer shown in the old week and the absence stored twice after a lost answer. The name of a new employee in a conflict is not wrong, but missing ("an employee who was added in the meantime"). No blind judge looked at this result, so its number of defects cannot be compared with the others.
+- `single`, `review` and `swarm` ran a day earlier, not at the same time.
+
+## Why the swarm was not better, read in its logs on 2027-01-02
+
+Read in the logs of T2 and T3. The facts are counted; that they are the causes is an inference from one run per task, not tested.
+
+- **No room to be better.** A single session already passed every hidden test, and the swarm is built from the same models. On T3 it had fewer known defects than *single* (2 against 6) and about as many as *review* (3).
+- **The plan became the truth, also where it was wrong.** The request says that `Undo` takes back "my last change, then the one before". The plan of the swarm added that repeated presses within 500 ms do not act twice, with an exception only for the week buttons. The code followed, the test author wrote a test that demands it, and no review objected.
+- **Its `spec` and `quality` reviewers never ran the program:** 189 calls, all reading, because their role allows nothing else. The review session of *review* started the app, proved six suspected page defects with probes, and fixed them.
+- **Repairs went to unlikely cases.** Five `Critical` or `Important` findings on T3 led to repairs and repeated reviews; the reviewers rated all but the missing page icon as unlikely. The UI reviewer checked the placeholder page of the first plan three times. Useful: a `Minor` finding about lost line breaks was fixed, and the plan had thought of lost answers; *single* and *review* have both defects.
+- **Where the money went on T3** ($25.73, 30 subagents): about half paid for reading context again. Tests took 55 of 112 subagent minutes and became 3,430 lines, against 1,135 in *review*. Both plans ran one after the other.

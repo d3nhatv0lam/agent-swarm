@@ -1,6 +1,6 @@
 # Design: light mode
 
-> Status: APPROVED by the user on 2027-01-02, with the name `d3n-light` and no commit of its own under `"manual"`. Built on 2027-01-02, with one [live trial](../../../benchmarks/tasks/README.md) on Claude Code; not released. The measurement below has not run. Replaces options A to C of the [`lite` proposal](../../plans/2026-12-21-lite-profile-proposal.md).
+> Status: APPROVED by the user on 2027-01-02, with the name `d3n-light` and no commit of its own under `"manual"`. Built on 2027-01-02, with one [live trial](../../../benchmarks/tasks/README.md) on Claude Code; not released. The measurement below ran on the same day and passed both limits ([result](../../../benchmarks/tasks/README.md)). Replaces options A to C of the [`lite` proposal](../../plans/2026-12-21-lite-profile-proposal.md).
 
 ## Context
 

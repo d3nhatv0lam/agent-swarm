@@ -189,7 +189,7 @@ It protects less than a run:
 | File lanes, read-only reviewers, no unplanned packages | yes | no |
 | Goes on after a cut-off, keeps an archive and evidence of the reviews | yes | no |
 
-Take the full swarm for long runs without supervision, or when you need the audit trail. Why this mode exists: the [tasks benchmark](benchmarks/tasks/README.md).
+**Start with this mode when the request is clear.** In the [tasks benchmark](benchmarks/tasks/README.md), with one run each, it passed as many hidden tests as the full swarm for about a quarter of the cost. Take the full swarm for long runs without supervision, or when you need the audit trail.
 
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
 
