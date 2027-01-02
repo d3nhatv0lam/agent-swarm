@@ -8,9 +8,10 @@ Compares agent-swarm with one Claude Code session on whole tasks: **single**, **
 node benchmarks/tasks/score.mjs check t1                       # proves the hidden tests, free
 node benchmarks/tasks/run.mjs --bundle <dir> --task t1 --cap 5 # one round of all three ways
 node benchmarks/tasks/score.mjs report t1
+node benchmarks/tasks/judge.mjs --task t3 --results <dir> --out <new dir> # blind judges, spends quota
 ```
 
-A bundle is an unpacked npm package with a `node_modules` folder. Needs Linux, `bwrap` and a logged-in `claude`. `results/` is not committed. The remote is a local folder and `gh` is a fake, so a session cannot push anything to GitHub.
+A bundle is an unpacked npm package with a `node_modules` folder. Needs Linux, `bwrap` and a logged-in `claude`. The page tests of T3 need Chrome and `npm i --no-save --no-package-lock --prefix benchmarks/tasks playwright-core`. `results/` is not committed. The remote is a local folder and `gh` is a fake, so a session cannot push anything to GitHub.
 
 A task is a folder with `base/` (the start), `request.md` and `answers.md` (what every session gets), `hidden.test.mjs` (written by an author who saw no solution), `reference/` and `broken.mjs` (one plausible mistake per copy; the hidden tests must fail on each).
 
@@ -42,3 +43,30 @@ T2 (reservations with a waiting list for an API that runs as two servers on one 
 - The hidden tests catch all 11 broken copies, so they are not blind; Opus made none of these mistakes.
 - The request and the answer sheet settle nearly everything. This says nothing about vague requests, where planning could matter more.
 - No blind review was made, so defects that the hidden tests do not cover are not counted.
+
+## Step 1, large task, 2027-01-01
+
+T3 (a shift planner from an empty folder: server, page, labour rules, clock changes, publishing, swaps, undo) once per way, same models and version. One run each is a signal, not proof.
+
+| | Hidden tests | Cost | Minutes | Answers by a human | Defects outside the hidden tests, reproduced |
+|---|---|---|---|---|---|
+| single | 170/170 | $4.15 | 17.8 | 0 | 3 |
+| review | 170/170 | $6.01 | 25.1 | 0 | 1 |
+| swarm | 169/170 | $25.73 | 119.6 | 0 | 0 |
+
+The defects, none of which breaks normal use:
+
+- **swarm:** the page silently ignores a second press of `Undo` within half a second, because its guard against double clicks covers almost every button. This is the failed hidden test. It is marked serious there; no data is lost.
+- **single:** if the connection drops right after an absence was saved, the form stays open, and a second `Save` stores the absence twice. The keyboard focus is lost after signing in. The review session found and fixed both.
+- **single and review:** a line break in a note that came from the API is lost when the shift is saved on the page. Found by the judge.
+
+What it says, by the rules of the plan:
+
+- **Equal quality, and the swarm costs 4.3 times a single session with a review** and takes 4.8 times as long. So the plan asks for a lighter mode, or for a hint that a task does not need the swarm.
+- The review session was useful here for the first time. It reported eight fixed defects; only the two above were reproduced by us.
+
+Limits of this round:
+
+- **Only one blind judge.** Three Claude sessions ($4.65) judged one result each. The Gemini judge gave no report: its weekly quota ran out during the runs, and headless `agy` refused a command. `judge.mjs --judge gemini` has therefore never worked from start to end.
+- The judge and the builders are the same model, so they can share blind spots. "0 defects" means that none was found.
+- All three tasks settle nearly every rule in writing. Vague requests, and changing the code months later, were not measured.
