@@ -50,15 +50,17 @@ T3 (a shift planner from an empty folder: server, page, labour rules, clock chan
 
 | | Hidden tests | Cost | Minutes | Answers by a human | Defects outside the hidden tests, reproduced |
 |---|---|---|---|---|---|
-| single | 170/170 | $4.15 | 17.8 | 0 | 3 |
-| review | 170/170 | $6.01 | 25.1 | 0 | 1 |
-| swarm | 169/170 | $25.73 | 119.6 | 0 | 0 |
+| single | 170/170 | $4.15 | 17.8 | 0 | 5 |
+| review | 170/170 | $6.01 | 25.1 | 0 | 2 |
+| swarm | 169/170 | $25.73 | 119.6 | 0 | 1 |
 
 The defects, none of which breaks normal use:
 
 - **swarm:** the page silently ignores a second press of `Undo` within half a second, because its guard against double clicks covers almost every button. This is the failed hidden test. It is marked serious there; no data is lost.
 - **single:** if the connection drops right after an absence was saved, the form stays open, and a second `Save` stores the absence twice. The keyboard focus is lost after signing in. The review session found and fixed both.
-- **single and review:** a line break in a note that came from the API is lost when the shift is saved on the page. Found by the judge.
+- **single and review:** a line break in a note that came from the API is lost when the shift is saved on the page. Found by the Claude judge.
+- **single:** when a shift was given to an employee who was added after the form had been opened, the warning about the change calls that person "Former employee". Found by the Gemini judge.
+- **all three:** after a shift was moved to another week and only the new week was published, the old week still shows the shift, as it should, but with the offer of the new one. Found by the Gemini judge in review.
 
 What it says, by the rules of the plan:
 
@@ -67,6 +69,7 @@ What it says, by the rules of the plan:
 
 Limits of this round:
 
-- **Only one blind judge.** Three Claude sessions ($4.65) judged one result each. The Gemini judge gave no report: its weekly quota ran out during the runs, and headless `agy` refused a command. `judge.mjs --judge gemini` has therefore never worked from start to end.
-- The judge and the builders are the same model, so they can share blind spots. "0 defects" means that none was found.
+- **Two blind judges per result, one run each:** Claude (Opus, $4.65 for all three) and, on 2027-01-02, Gemini Helium at `high` (about 4% of a weekly quota and 8 minutes for the first result). Each found at most one minor defect per result, and never the same one. So more defects may be left.
+- **Each script of the Gemini judge ran against all three results.** A judge sees only one result, so a defect that it reports for one can be in the others too.
+- One report does not count: an employee can tell a shift that is not published (409) from one that does not exist (404). All three do this, and the answer sheet asks for the 409.
 - All three tasks settle nearly every rule in writing. Vague requests, and changing the code months later, were not measured.

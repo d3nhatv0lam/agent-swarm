@@ -17,6 +17,7 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **To check:** adding the file mode changes every fingerprint, so active runs need `verify` and reviews again after an upgrade.
 
 - **Medium-task `lite` execution profile & quota routing** *(2026-12-21)*
+  - **Status (2027-01-02):** design written after the tasks benchmark and approved: [`2027-01-02-light-mode`](specs/2027-01-02-light-mode/design.md).
   - See proposal: [`docs/plans/2026-12-21-lite-profile-proposal.md`](plans/2026-12-21-lite-profile-proposal.md) (covers Option A `lite` profile, Option B role-based effort tuning, and Option C planner vs dispatcher split).
 
 ## Model Routing

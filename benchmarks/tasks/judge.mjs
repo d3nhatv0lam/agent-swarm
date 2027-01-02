@@ -41,9 +41,10 @@ async function judge(name) {
   const box = [...sandbox(work, work, program).slice(0, -1), "--unshare-pid"];
   const gemini = path.join(os.homedir(), ".gemini"); // the login of agy
   if (!claude) box.push("--bind", gemini, gemini);
+  // Both judges may run any command: bwrap is the limit, and a headless agy stops at the first command that is not allowed.
   const args = claude
     ? ["-p", PROMPT, "--model", values.model ?? "opus", "--effort", "high", "--max-budget-usd", values.cap, "--setting-sources", "project", "--strict-mcp-config", "--disable-slash-commands", "--permission-mode", "acceptEdits", "--allowedTools", "Bash,Read,Glob,Grep,Edit,Write", "--output-format", "stream-json", "--verbose"]
-    : ["-p", PROMPT, "--model", values.model ?? "gemini-helium-high", "--no-server", "--mode", "accept-edits", "--settings", JSON.stringify({ permissions: { allow: ["command(node)", "command(ls)", "command(cat)", "command(grep)", "command(sed)", "command(mkdir)"] } })];
+    : ["-p", PROMPT, "--model", values.model ?? "gemini-helium-high", "--no-server", "--mode", "accept-edits", "--settings", JSON.stringify({ permissions: { allow: ["command(*)"] } }), "--output-format", "stream-json"];
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE")));
   const child = spawn("timeout", ["60m", "bwrap", ...box, program, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
   const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr)]);
