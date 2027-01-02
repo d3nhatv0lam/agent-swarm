@@ -11,6 +11,7 @@ readOnly: true
 owns:
   - '.swarm/current/reviews/security.md'
 commandAllowlist:
+  - '^d3n-swarm\s+try\s+--\s+\S'
   - '^git\s+(?:status|diff|log|show|grep|ls-files|rev-parse|branch)\b'
   - '^(?:rg|grep|find|ls|dir|cat|read|head|tail|wc|pwd)\b'
   - '^(?:Get-Content|Get-ChildItem|Select-String|Test-Path|Resolve-Path)\b'
@@ -40,6 +41,7 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
 1. Inspect `git diff <base>` and connected callers via `read_file`.
 2. Check injection (command, SQL, XSS, path traversal, symlink escape, SSRF), authn/authz bypass, hardcoded secrets, unsafe deserialization, ReDoS/glob DoS, and unbounded reads.
 3. Run read-only dependency audits when lockfiles are present.
+4. To show that an attack works, run it with `d3n-swarm try -- <program> [args]`, in a throwaway copy of the repo and for 100 seconds at most. A script goes in on stdin: `d3n-swarm try -- node --input-type=module - <<'EOF'`. Attack only the copy, never another host.
 
 ## Verdict File (`.swarm/current/reviews/security.md`)
 Write your verdict via `write_file` (full overwrite):
@@ -58,5 +60,5 @@ Evidence:
 - <`cmd` -> exit N | audited path:line>
 ```
 
-- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a severity that a skill sets.
+- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a `BLOCKER` of a skill; a `MAJOR` of a skill can become `Minor`.
 - Never mutate repo files via shell (`commandAllowlist` enforced) or exfiltrate repo data over the network.

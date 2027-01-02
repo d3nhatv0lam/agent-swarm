@@ -16,7 +16,13 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
   - **Problem:** `hashFiles` (`scripts/lib/git.mjs`) hashes only path and content. It does not see `chmod`, a file replaced by a symlink whose target equals the file's text, a file name containing `\`, or a nested git repo. `close` accepts a `chmod` made after the reviews, and a delta `scope` does not list it.
   - **To check:** adding the file mode changes every fingerprint, so active runs need `verify` and reviews again after an upgrade.
 
+- **Make the full swarm worth its price** *(2027-01-02, from the [logs of the tasks benchmark](../benchmarks/tasks/README.md))*
+  - **Status:** built, not measured with live agents: `d3n-swarm try` for reviewers, `(added by the plan)` marks, `Minor` for unlikely and harmless findings of a skill, no `ui` review of a placeholder. Instead of one builder for code and tests, plans without parallel work go to `d3n-light`.
+  - **Open:** run T3 again with the full swarm (the last run cost $25.73) and compare the defects, the price and how often the reviewers run the program.
+  - **Open:** measure that the `Undo` exception in `d3n-ui-audit` keeps the 20 of 20 of the double-click benchmark.
+
 - **Medium-task `lite` execution profile & quota routing** *(2026-12-21)*
+  - **Status (2027-01-02):** skill `d3n-light` built and tried once, measured on T2 and T3 (passed), not released; open: a try on Antigravity and Codex CLI: [`2027-01-02-light-mode`](specs/2027-01-02-light-mode/design.md).
   - See proposal: [`docs/plans/2026-12-21-lite-profile-proposal.md`](plans/2026-12-21-lite-profile-proposal.md) (covers Option A `lite` profile, Option B role-based effort tuning, and Option C planner vs dispatcher split).
 
 ## Model Routing
@@ -86,7 +92,9 @@ Plans of finished specs are removed from the tree; read an old one with `git sho
       - **Known test gaps that are not the seeded problem:** in `case-12`, two guards against a race (`mkdir` of the target, the empty old value of `update-ref`); in `case-15`, the order of the checks and their messages.
   - **Level 2:** designs with seeded defects, to decide whether the design challenge stays.
     - **Ran as a pilot on 2026-12-23:** a one-sentence prompt found every seeded problem on both models (Opus and Sonnet) in all three rounds, so the full set was skipped. Results are in [`benchmarks/design/README.md`](../benchmarks/design/README.md).
-  - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing.
+  - **Level 3:** the swarm against a single agent on whole tasks, for the README. Only once the workflow stops changing. **Planned on 2027-01-01:** [`2027-01-01-swarm-vs-single-agent`](plans/2027-01-01-swarm-vs-single-agent.md). **Ran on a small, a medium and a large task, once each:** equal quality every time, and the swarm cost about 4 times a single session with a review ([results](../benchmarks/tasks/README.md)).
+    - **Next, to decide:** a lighter mode, or a hint in `agent-swarm` that a task does not need the swarm.
+    - **Found on the way:** the swarm's page ignored a quick second press of `Undo`. Check whether the double-click rule of `d3n-ui-audit` should leave out buttons that are meant to be pressed repeatedly.
   - **Rules:** the user starts each run because it uses quota; never in CI. One run per case is a signal, not proof. Add every real defect that slips past a review; the misspelled `"manual"` is the first.
   - **Fix before the runners are used again** (Minor review findings, not rechecked since): in `benchmarks/design/run.mjs`, `--all --case <unknown>` starts all paid reviews, `--budget` is not validated, and a `bwrap` that cannot start saves an invalid run with an unknown cost. In `benchmarks/review/run.mjs`, one output line that is not JSON discards the whole stream, also a paid result. In `tests/design-benchmark.test.mjs`, "Critical on clean" is not proven to leave out invalid runs.
 

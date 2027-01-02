@@ -5,6 +5,7 @@
 import os from "node:os";
 import path from "node:path";
 import { COMMA, PS_DRIVE, TOO_LARGE, cmdletTargets, copied, isHookDir, isUpdate, plain, psProgram, scan, scanPowerShell, trimmed, unjoined, withDrivePaths, workLimit } from "./shell-scan.mjs";
+import { ALIAS, VALUE_OPTS, positionals } from "./positionals.mjs";
 import { progOf, wrapperLength } from "./wrappers.mjs";
 
 export { withDrivePaths };
@@ -17,6 +18,7 @@ const OPT_IN = /^(\$env:AGENT_SWARM_ALLOW_PUBLISH(=|$)|AGENT_SWARM_ALLOW_PUBLISH
 const LAUNCHER_OPTS = { sudo: /^-[ug]$/, timeout: /^(-s|--signal)$/, xargs: /^-[Ida]$/, env: /^-[uC]$/, npx: /^(-p|--package)$/ };
 const TWO_WORD = { pnpm: /^(dlx|exec)$/, yarn: /^(dlx|exec)$/, npm: /^(exec|x)$/, bun: /^x$/, uv: /^run$/, pipx: /^run$/, poetry: /^run$/, rtk: /^bypass$/ };
 
+const TRY_DIR = "/d3n-swarm-try"; // stands for the copy of the repo that `d3n-swarm try` makes
 /** Drops keywords, NAME=value, launchers and declared wrappers; returns [program, ...args]. */
 function argvOf(list, wrappers) {
   for (let i = 0; i < list.length;) {
@@ -39,26 +41,6 @@ function argvOf(list, wrappers) {
     else return [prog, ...list.slice(i + 1)];
   }
   return [];
-}
-
-// Options that take a value, per program. Everything else starting with "-" is a flag.
-const VALUE_OPTS = {
-  git: "-C -c --git-dir --work-tree --namespace --exec-path --config-env", gh: "-R --repo", npm: "-w --workspace --prefix -C --registry --tag --otp --access",
-  pnpm: "-F --filter -C --dir --registry --tag", yarn: "--cwd", bun: "--cwd", cargo: "--manifest-path --color --config -Z", docker: "-H --host -c --context --config -f --file -p --project-name --env-file",
-  kubectl: "-n --namespace --context --kubeconfig --cluster --user", helm: "-n --namespace --kube-context --kubeconfig", gcloud: "--project --account --configuration", firebase: "-P --project",
-  fly: "-a --app -c --config", vercel: "--cwd --scope -t --token", netlify: "--filter", uv: "--directory --project", poetry: "-C --directory -P --project", dotnet: ""
-};
-for (const k in VALUE_OPTS) VALUE_OPTS[k] = new Set(words(VALUE_OPTS[k]));
-const ALIAS = { podman: "docker", flyctl: "fly", gradlew: "gradle", mvnw: "mvn", pip3: "pip" };
-
-/** Positional words before `--`, skipping flags and known value options. */
-function positionals(prog, args, skip = (a) => VALUE_OPTS[prog]?.has(a)) {
-  const out = [];
-  for (let i = 0; i < args.length; i++) {
-    if (prog && args[i] === "--") break;
-    if (args[i].startsWith("-")) { if (skip(args[i], args[i + 1])) i++; } else out.push(args[i]);
-  }
-  return out;
 }
 
 // program: [verb paths matched at the first positionals]
@@ -257,6 +239,13 @@ export function inspect(command, { repoRoot = null, protectedRoots = [], cwd = n
         const to = located(args.find((a) => !a.startsWith("-")) ?? "~", curDir, ps);
         base = keepBase(path.posix.normalize(base && !isRooted(to) ? `${base}/${to}` : to).replace(/(.)\/$/, "$1"));
         curDir = /^(~|\$HOME|\$\{HOME\})/.test(to) ? to : normDir(to.startsWith("/") || DRIVE.test(to) || !curDir ? to : `${curDir}/${to}`);
+        continue;
+      }
+      if (prog === "d3n-swarm" && args[0] === "try" && depth < 3) { // in the copy relative writes are free, all other rules hold
+        const from = writes.length, at = seg.words.indexOf("--");
+        visit([{ words: at < 0 ? [] : seg.words.slice(at + 1), redirects: [] }], depth + 1, TRY_DIR, TRY_DIR, ps);
+        const paths = writes.splice(from); // writeEntries has one entry for each
+        writeEntries.splice(from).forEach((e, i) => inRoot(e.target, TRY_DIR) || (writes.push(paths[i]), writeEntries.push(e)));
         continue;
       }
       if (starts.some((entry) => entry.every((w, i) => argv[i]?.replace(/^\.\//, "") === w.replace(/^\.\//, "")))) hits.push({ group: "release", argv });

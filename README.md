@@ -171,6 +171,26 @@ When a `design.md` exists, `/d3n-plan-intake` writes plans from it only if its s
 
 The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes (by default, code tasks wait for the tests of their criteria), checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"` or `"full"`. Once `docs/LESSONS.md` has 40 lessons, `close` also prints a reminder with the path of [`spec/DISTILL.md`](spec/DISTILL.md). It never blocks: the agent passes it on and distills only when you ask, and you approve the table of proposed actions before any edit.
 
+#### Light mode
+
+```text
+/d3n-light <a clear request>
+```
+
+For a request that one session can hold, without a plan and without a run. The session writes code, tests and docs itself. One new subagent, which gets your request word for word and no summary, reviews the change and fixes what it finds. Then the session runs the tests again and reports, also what nobody checked. It commits only when you ask, or when [`autonomy`](#hands-off-runs-autonomy) is `"auto"` or `"full"`.
+
+It protects less than a run:
+
+| | Full swarm | Light mode |
+| :--- | :--- | :--- |
+| Push to a protected branch, merge, release, publish and deploy need you (the repo has `.swarm/`, the harness has hooks) | yes | yes |
+| Writes to hook configs and the installed bundle are refused | yes | yes |
+| `git reset --hard`, `git stash` and early commits are refused | yes | no, only the prompt says so |
+| File lanes, read-only reviewers, no unplanned packages | yes | no |
+| Goes on after a cut-off, keeps an archive and evidence of the reviews | yes | no |
+
+**Start with this mode when the request is clear.** In the [tasks benchmark](benchmarks/tasks/README.md), with one run each, it passed as many hidden tests as the full swarm for about a quarter of the cost. Take the full swarm for long runs without supervision, or when you need the audit trail.
+
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
 
 ```bash
@@ -320,6 +340,7 @@ flowchart LR
 | `d3n-swarm task done <id> --token <token>` | Lock `task.files` and unlock dependent tasks |
 | `d3n-swarm task fail <id> --exit <quota\|model-unavailable\|error> --token <token>` | Record a task failure (quota/model-unavailable and error exits use separate caps). With `full`, a task that becomes `blocked` gets a `hint` with the next command |
 | `d3n-swarm task reopen <id> [--reason "<text>"] --token <token>` | Reopen a `done` task after a failed review (checked against `maxReopens`; once `spec` has passed, it waits for the verdicts of the other required reviews) |
+| `d3n-swarm try -- <program> [args]` | Run one command in a throwaway copy of the repo, for 100 seconds at most; works without a run too. Reviewers use it to run the program. Ignored files are not copied, `node_modules` is linked. It is no sandbox: see [the tool policy](spec/TOOL_POLICY.md) |
 | `d3n-swarm verify --token <token>` | Run the [test command](#test-command-and-generated-files) and save `run.verify`. A run that does not pass exits with `1` and also shows why: a program that did not start, the files that the tests changed (20 at most, with a hint), and the last 10 lines of the log. With `--json`: `changedFiles`, `changedCount` and `startError` |
 | `d3n-swarm review start <spec\|quality\|security\|ui> --model <model> [--effort <level>] [--full] --token <token>` | Start a read-only review after all tasks are `done` with model diversity checks. Returns `dispatch` (model and effort), `scope` (a repeated review lists only the files changed since the last one, unless `--full` is given), and any configured `skills` |
 | `d3n-swarm close --token <token>` | Verify reviews, `handover.md`, and `docs/LESSONS.md`, then archive the run and return `autonomy` and `lessons` (the number of lessons), plus from 40 up `distill`, the path of `spec/DISTILL.md`, which never blocks. A `PASS` without an `Evidence:` list is refused (`MISSING_EVIDENCE`) |
@@ -708,6 +729,7 @@ Agents cannot change the config during a run, through a shell command, from a su
 | `d3n-brainstorm` | Business context and design interview, 6-dimension audit, ADRs, `design.md`, and a challenge of the design by a subagent |
 | `d3n-plan-intake` | Turns designs into `contracts.md` and validated execution plans (`plan.json` + `plan.md`) |
 | `agent-swarm` | Runs a `READY` plan end-to-end through `d3n-swarm` |
+| `d3n-light` | Light mode: build, one review by a fresh subagent that also fixes, proof. See [Light mode](#light-mode) |
 | `d3n-nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
 | `d3n-ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
 | `d3n-ui-design` | What a screen is for, what comes first and where the rest goes, before and while a UI is built |

@@ -9,6 +9,7 @@ tools:
   - run_command
 readOnly: true
 commandAllowlist:
+  - '^d3n-swarm\s+try\s+--\s+\S'
   - '^git\s+(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
   - '^(?:cat|read)\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
   - '^(?:cat|read)\s+(?:\./)?\.swarm/current/reviews/spec\.prev\.md$'
@@ -43,10 +44,14 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
 1. Read repo `AGENTS.md`, the plan (`plan.md` / `plan.json`), contracts, and inspect all workspace changes since the run's base commit via `git status`, `git diff <base>`, and `read_file`.
 2. **Delta Spec Audit (`[ADDED]` / `[MODIFIED]` / `[REMOVED]`):** Verify every `[ADDED]` behavior exists, every `[MODIFIED]` contract matches the new spec without breaking preserved behavior, and every `[REMOVED]` behavior/field is cleanly retired.
 3. Verify nothing is missing and nothing is out of scope across every AC and Contract. Label every finding: `missing` (not done), `partial` (done in part), `contradicts` (does something else than the plan says) or `unrequested` (not in the plan). When package.json changed, compare its new dependencies with the packages of the plan's tasks; one that no task lists is Important.
-4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff. You cannot run tests: only read-only `git` commands, `cd`, and plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc`, `cut`, `echo`, `Get-Content`, `Get-ChildItem`, `Select-String`) on files inside the repo or the installed bundle are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
+4. Independently verify worker claims against concrete `file:line` code and test evidence — never trust summaries without reading the diff. On the repo itself, only read-only `git` commands, `cd`, and plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc`, `cut`, `echo`, `Get-Content`, `Get-ChildItem`, `Select-String`) on files inside the repo or the installed bundle are allowed. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 5. Flag any weakened, skipped, commented-out, or deleted test assertions as `[Critical]`/`[Important]`.
 6. **Docs sync:** For each changed behavior, command, option, config key or public name, search `README.md`, `CHANGELOG.md` and the docs for it. Docs that are now wrong, or a user-visible change with no docs, are `[Important]`. Internal-only changes need none.
 7. When auditing a plan before start, answer the questions in section 3 of `<bundle>/skills/d3n-test-audit/SKILL.md`, and inspect repo paths, 6 edge-case groups, source-grounded signatures (`UNVERIFIED` resolved), NFR verification layers (`<bundle>/skills/d3n-nfr-audit/SKILL.md`), and lane soundness. List broken Goal → AC links: a goal without an AC, and an AC that serves no goal.
+
+**Request first:** read what the user asked for (`request.md` of the spec, else `design.md` or `## Objective`) before the plan. A rule marked `(added by the plan)` is a guess of the planner: if it makes something that the request asks for worse in normal use, that is a finding of "Normal use" below, and its cause is the plan, also when a test demands the rule.
+
+**Run what changed, do not only read it:** before a `PASS`, try the likely cases of "Normal use" on the program itself. `d3n-swarm try -- <program> [args]` runs one command in a throwaway copy of the repo, for 100 seconds at most, and then stops what it left running. A script goes in on stdin, for example `d3n-swarm try -- node --input-type=module - <<'EOF'`. Use relative paths, start a server and ask it in the same script, end that script with `process.exit()` (it would wait for the server), and keep its data inside the copy. If the change cannot be run, say so under `Evidence:`.
 
 **Normal use:** A likely case in which somebody who uses the change as intended stores a wrong value, changes the wrong item or loses data without a clear sign is at least `[Important]`, also when the plan or a contract asks for it. Only when the plan names this very effect as accepted by the user, it is `[Minor]`. Try the same action twice in a row, each way in which people write an input, and leaving or cancelling while something runs. When the plan is the cause, cite its line and say that the plan must change: before `start` by an edit, during a run with `plan amend`.
 
@@ -67,7 +72,7 @@ Evidence:
 - <`cmd` -> exit N | path:line>
 ```
 
-- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a severity that a skill sets.
+- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a `BLOCKER` of a skill; a `MAJOR` of a skill can become `Minor`.
 - Never `SKIPPED`. `PASS` requires ≥ 1 concrete `Evidence:` entry.
 - `Critical` or `Important` findings require `Verdict: FAIL`. `INCONCLUSIVE` blocks close like `FAIL`.
 - Never edit repo files, run mutating shell commands, invoke subagents, or run `git commit`/`git push`.

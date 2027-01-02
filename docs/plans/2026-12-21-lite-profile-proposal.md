@@ -1,7 +1,7 @@
 # Proposal: Medium-Task Execution Profile (`lite` vs `strict`) & Orchestrator/Reviewer Quota Optimization
 
 - **Date:** 2026-12-21
-- **Status:** Draft / For Deeper Architecture Review
+- **Status:** Replaced on 2027-01-02 by the design of [`2027-01-02-light-mode`](../specs/2027-01-02-light-mode/design.md)
 - **Related Prior ADRs:**
   - [`ADR-0009`](../specs/2026-12-20-agent-swarm-v3.0/decisions/0009-drop-fast-executor.md) — Drop `fast-executor`; explicitly **rejected merging `spec-reviewer` and `quality-reviewer`** to preserve the independent second opinion.
   - [`ADR-0012`](../specs/2026-12-20-agent-swarm-v3.0/decisions/0012-models-weights-quota.md) — Task weights (`heavy` / `normal` / `light`), model lists in `models.json`, reactive quota fallback.

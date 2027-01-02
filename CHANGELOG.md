@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- The skill `d3n-light`, a light mode for a clear request: the session builds with tests, one fresh subagent reviews and fixes, and the session proves the result. No plan and no run. In the [tasks benchmark](benchmarks/tasks/README.md), one run per task, it passed all hidden tests of a medium and a large task for $1.45 and $6.28; the full swarm passed 54 of 54 and 169 of 170 for $5.05 and $25.73.
+- `d3n-swarm try -- <program> [args]` runs one command in a throwaway copy of the repo. `spec-reviewer`, `quality-reviewer` and `security-agent` can use it during a run and try the likely cases before a `PASS`. Before, they could only read, and did not run the program once in the two logs of the benchmark.
+
+### Changed
+- Plans keep the request word for word and mark rules that nobody asked for with `(added by the plan)`. `spec-reviewer` reads the request before the plan.
+- A finding that is unlikely and loses nothing is `Minor` also when a skill rates it `MAJOR`, so it starts no new round. Plans ask for no `ui` review of a placeholder page.
+- `d3n-plan-intake` and `agent-swarm` offer `d3n-light` first when the request fits one session or nothing in the plan can run at the same time.
+- `d3n-ui-audit`: the guard against double clicks leaves out controls that people press quickly on purpose, such as `Undo`.
+
 ## [0.10.3] - 2027-01-01
 
 ### Changed

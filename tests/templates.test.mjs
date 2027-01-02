@@ -56,7 +56,7 @@ test("TC-04: all 8 v3 agents/*.md are concise (<= 90 lines) and review prompts d
   }
 });
 
-test("TC-05: all 7 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in d3n-plan-intake", () => {
+test("TC-05: all 8 skills/*/SKILL.md have valid frontmatter, zero model names, and no /grill-me in d3n-plan-intake", () => {
   for (const { name, maxLines } of [
     { name: "agent-swarm", maxLines: 80 },
     { name: "d3n-plan-intake", maxLines: null },
@@ -64,6 +64,7 @@ test("TC-05: all 7 skills/*/SKILL.md have valid frontmatter, zero model names, a
     { name: "d3n-nfr-audit", maxLines: 120 },
     { name: "d3n-ui-audit", maxLines: 120 },
     { name: "d3n-ui-design", maxLines: 120 },
+    { name: "d3n-light", maxLines: 80 },
     { name: "d3n-test-audit", maxLines: 90 }
   ]) {
     const raw = fs.readFileSync(path.join(repoRoot, "skills", name, "SKILL.md"), "utf8");
@@ -91,6 +92,18 @@ test("TC-15: generic AGENTS.md export references v3 review paths and ui-agent", 
 });
 
 const readRepo = (...parts) => fs.readFileSync(path.join(repoRoot, ...parts), "utf8").replace(/\r\n/g, "\n");
+
+test("d3n-light keeps the review independent, never claims a review that did not happen, and never publishes", () => {
+  const raw = readRepo("skills", "d3n-light", "SKILL.md");
+  assert.match(raw, /^description:.*agent-swarm/m, "loose-skill cleanup recognizes our skill by this word");
+  const [, prompt] = raw.match(/```text\n([\s\S]*?)```/);
+  assert.match(prompt, /git diff <base>[\s\S]*fix every problem[\s\S]*Never delete, weaken or skip a test[\s\S]*word for word/);
+  assert.match(raw, /Do not add a summary, your doubts or your decisions/);
+  assert.match(raw, /the work is \*\*not reviewed\*\*\. Say so in the first line of the report/);
+  assert.match(raw, /Run the whole test command again\. A result from before the review does not count/);
+  assert.match(raw, /With `autonomy` missing or `"manual"`, leave the changes uncommitted/);
+  assert.match(raw, /Never merge, release, publish, deploy or push to a protected branch/);
+});
 
 test("d3n-test-audit has the 8 problem types, the strength check and the requirement questions", () => {
   const raw = readRepo("skills", "d3n-test-audit", "SKILL.md");

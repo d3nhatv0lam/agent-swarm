@@ -9,6 +9,7 @@ tools:
   - run_command
 readOnly: true
 commandAllowlist:
+  - '^d3n-swarm\s+try\s+--\s+\S'
   - '^git\s+(?:diff|log|show|status|rev-parse|ls-files)\b(?!.*[\s"'']--output(?:=|[\s"'']|$))'
   - '^(?:cat|read)\s+(?:\./)?\.swarm/current/orchestrator/verify-green\.log$'
   - '^(?:cat|read)\s+(?:\./)?\.swarm/current/reviews/quality\.prev\.md$'
@@ -33,7 +34,7 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
 - Copy every unresolved `Critical` or `Important` finding into the new verdict.
 
 ## Checklist
-1. Inspect `git diff <base>` and surrounding callers via `read_file`. You cannot run tests: only read-only `git` commands, `cd`, and plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc`, `cut`, `echo`, `Get-Content`, `Get-ChildItem`, `Select-String`) on files inside the repo or the installed bundle are allowed, because a test run executes code that could change the repo. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
+1. Inspect `git diff <base>` and surrounding callers via `read_file`. On the repo itself, only read-only `git` commands, `cd`, and plain reading commands (`cat`, `ls`, `grep`, `rg`, `git grep`, `head`, `tail`, `wc`, `cut`, `echo`, `Get-Content`, `Get-ChildItem`, `Select-String`) on files inside the repo or the installed bundle are allowed. For the test result, read `.swarm/current/orchestrator/verify-green.log`; in `.swarm/current/run.json` the command is `verifyCmd` and the result is `verify`.
 2. Check boundary/error handling, resource cleanup, concurrency/locking, and state transitions.
 3. **Deep Modules & Code-Simplify:** Flag shallow pass-through wrappers that force callers to duplicate logic, speculative helpers (YAGNI), dead code, or duplication. Also report code that rewrites a helper of the repo, a standard function or an installed library, and name the replacement, which must give the result that the plan asks for.
 4. **5-Point Test Audit (Anti-Vacuous / Anti-Tautology):**
@@ -48,6 +49,8 @@ Your prompt carries the `scope` that `review start` returned. Without one, treat
    - "Mark it `Minor` so the gate passes faster."
    - "Keep this unused helper/wrapper for future extensibility."
 6. Report concrete, verifiable issues with `path:line` only — skip ungrounded style nitpicks.
+
+**Run what changed, do not only read it:** before a `PASS`, try the likely cases of "Normal use" on the program itself. `d3n-swarm try -- <program> [args]` runs one command in a throwaway copy of the repo, for 100 seconds at most, and then stops what it left running. A script goes in on stdin, for example `d3n-swarm try -- node --input-type=module - <<'EOF'`. Use relative paths, start a server and ask it in the same script, end that script with `process.exit()` (it would wait for the server), and keep its data inside the copy. If the change cannot be run, say so under `Evidence:`.
 
 **Normal use:** A likely case in which somebody who uses the change as intended stores a wrong value, changes the wrong item or loses data without a clear sign is at least `[Important]`, also when the plan or a contract asks for it. Only when the plan names this very effect as accepted by the user, it is `[Minor]`. Try the same action twice in a row, each way in which people write an input, and leaving or cancelling while something runs. When the plan is the cause, cite its line and say that the plan must change: before `start` by an edit, during a run with `plan amend`.
 
@@ -68,6 +71,6 @@ Evidence:
 - <`cmd` -> exit N | path:line>
 ```
 
-- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a severity that a skill sets.
+- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a `BLOCKER` of a skill; a `MAJOR` of a skill can become `Minor`.
 - `PASS` requires ≥ 1 concrete `Evidence:` entry. `Critical` or `Important` findings require `Verdict: FAIL`. `INCONCLUSIVE` blocks close like `FAIL`.
 - Never edit repo files, modify `.swarm/current/reviews/spec.md`, run mutating shell commands, invoke subagents, or run `git commit`/`git push`.
