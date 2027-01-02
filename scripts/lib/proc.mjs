@@ -44,7 +44,7 @@ function assertAllowedCommand(argv) {
 
 export async function runArgv(
   argv,
-  { cwd, env = process.env, timeoutMs, logFile, append = false } = {}
+  { cwd, env = process.env, timeoutMs, logFile, append = false, stdin = "ignore", killGroup = false } = {}
 ) {
   assertAllowedCommand(argv);
   const resolved = resolveArgv(argv);
@@ -102,7 +102,7 @@ export async function runArgv(
         cwd,
         env,
         detached: IS_POSIX,
-        stdio: fd === null ? ["ignore", "ignore", "ignore"] : ["ignore", fd, fd]
+        stdio: fd === null ? [stdin, "ignore", "ignore"] : [stdin, fd, fd]
       });
     } catch (err) {
       if (err?.code === "ENOENT") {
@@ -139,6 +139,12 @@ export async function runArgv(
     });
 
     child.on("exit", (code, signal) => {
+      // shortcut: a server that the program left behind is stopped only on POSIX; Windows needs a job object
+      if (killGroup && IS_POSIX) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {} // nothing was left
+      }
       if (code !== null) {
         settle({ exit: code, timedOut: false });
         return;

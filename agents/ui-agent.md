@@ -62,7 +62,7 @@ Evidence:
 - <scratch path | measured latency ms | path:line>
 ```
 
-- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a severity that a skill sets.
+- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a `BLOCKER` of a skill; a `MAJOR` of a skill can become `Minor`.
 - `BLOCKER` → `[Critical]` + `FAIL`, `MAJOR` → `[Important]` + `FAIL`, `MINOR` → `[Minor]`.
 - `PASS` requires ≥ 1 concrete `Evidence:` entry. `INCONCLUSIVE` blocks close like `FAIL`. `SKIPPED` is valid only when UI review is not required.
 - Never edit repo UI files or write `.swarm/current/reviews/ui.md` via shell.

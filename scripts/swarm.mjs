@@ -53,6 +53,7 @@ function formatCliHelp() {
     "  task fail <id> --exit <quota|model-unavailable|error>   Record a task failure",
     "  task reopen <id> [--reason <text>] --token <t>          Reopen a done task after a failed review",
     "  verify --token <t>                                      Run configured test suite and record verification",
+    "  try -- <program> [args]                                 Run a command in a throwaway copy of the repo (100 seconds at most)",
     "  review start <spec|quality|security|ui> --model <m>     Start an independent read-only review",
     "    [--effort <lvl>] [--full] --token <t>                 (a repeat covers only what changed, unless --full)",
     "  escalate --reason <text> --token <t>                    One more round after a retry cap, once per run (autonomy full)",
@@ -104,6 +105,11 @@ async function runUpdate(rest, ctx) {
 
 async function runVerify(rest, ctx) {
   const mod = await import("./lib/cmd/verify.mjs");
+  return mod.run(rest, ctx);
+}
+
+async function runTry(rest, ctx) {
+  const mod = await import("./lib/cmd/try.mjs");
   return mod.run(rest, ctx);
 }
 
@@ -220,6 +226,7 @@ const COMMANDS = {
   finish: runFinish,
   auto: runAuto,
   verify: runVerify,
+  try: runTry,
   update: runUpdate,
   init: runInit
 };
@@ -497,6 +504,11 @@ async function formatHumanSuccess(subcmd, rest, result, changedPaths) {
       }
       return lines.length > 0 ? `${lines.join("\n")}\n` : `${JSON.stringify(result)}\n`;
     }
+    case "try": {
+      const notes = [result.timedOut && "timed out (a script that started a server must end itself)", result.repoChanged && "the real repo changed while it ran"].filter(Boolean);
+      const cut = result.truncated ? "(only the end of the output)\n" : "";
+      return `${cut}${result.output}${result.output && !result.output.endsWith("\n") ? "\n" : ""}${[`exit: ${result.exit}`, ...notes].join(", ")}\n`;
+    }
     case "verify": {
       const lines = [];
       if (result.mode !== undefined) lines.push(`mode: ${result.mode}`);
@@ -622,10 +634,13 @@ function formatHumanFailure(subcmd, rest, result) {
   return `${lines.map(clean).join("\n")}\n`; // here, so no line above can forget it
 }
 
+/** Without the command that `try` runs, which may have a `--json` of its own. */
+const ownArgs = (argv) => (argv[0] === "try" && argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv);
+
 async function main(argv = process.argv.slice(2)) {
   const subcmd = argv[0];
   const rest = argv.slice(1);
-  const wantsJson = argv.includes("--json");
+  const wantsJson = ownArgs(argv).includes("--json");
 
   if (subcmd === "-h" || subcmd === "--help" || subcmd === "help") {
     if (wantsJson) {
@@ -663,8 +678,8 @@ async function main(argv = process.argv.slice(2)) {
       "E_USAGE",
       { command: subcmd ?? null },
       subcmd
-        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init`
-        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init"
+        ? `Unknown command "${subcmd}". Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|try|update|init`
+        : "Missing command. Expected: start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|try|update|init"
     );
     const res = envelope(err);
     if (wantsJson) {
@@ -701,7 +716,7 @@ async function main(argv = process.argv.slice(2)) {
 try {
   await main();
 } catch (err) {
-  if (process.argv.slice(2).includes("--json")) {
+  if (ownArgs(process.argv.slice(2)).includes("--json")) {
     process.stdout.write(
       `${JSON.stringify({
         ok: false,

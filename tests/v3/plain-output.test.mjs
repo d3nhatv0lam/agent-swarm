@@ -413,7 +413,7 @@ describe("AC-7 (TC-13): close and task done name each failure and file", () => {
 });
 
 describe("AC-7 (TC-12, TC-14): the message of every refusal", () => {
-  const COMMANDS = "start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|update|init";
+  const COMMANDS = "start|status|close|resume|pause|takeover|abort|task|review|plan|spec|halt|escalate|park|settle|finish|auto|verify|try|update|init";
   const repo = (t, config = null) => makeTestFirstRepo(t, { config, withSpecJson: true }).repoRoot;
   const cli = (root, ...args) => runSwarmCli(args, { cwd: root });
   const START = ["start", PLAN, "--as", "claude"];

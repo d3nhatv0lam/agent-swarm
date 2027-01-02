@@ -16,7 +16,7 @@ const FOUR = [
   "  Cause: <path:line and why | unknown>",
   "  Risk: <likely|unlikely>; <what is lost>"
 ];
-const C02 = "- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a severity that a skill sets.";
+const C02 = "- `Critical` and `Important` findings need all four lines; a `Minor` is one sentence. Write `ran` only for what you ran in this review. A wrong behavior that is unlikely in normal use and costs no more than a retry or a small cleanup is `Minor`; for untrusted input, judge what an attacker can do. This never lowers an unmet acceptance criterion or contract, a weak test, or a `BLOCKER` of a skill; a `MAJOR` of a skill can become `Minor`.";
 const C03 = "Put the `Scenario` and `Cause` of the finding into `--reason`; the cause is a claim that the worker checks. Do not reopen a task for a `Minor` alone: write it into `## Known Gaps & Deferred` of the handover.";
 const C04 = "Stop when the Test Matrix and these cases are covered: write any further problem under `GAPS` with how likely it is, instead of searching on.";
 
