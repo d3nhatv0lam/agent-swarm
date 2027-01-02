@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs one task in three ways of working on live sessions of Claude Code. Spends quota, so a human starts it. See README.md.
+// Runs one task in up to four ways of working on live sessions of Claude Code. Spends quota, so a human starts it. See README.md.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -23,7 +23,7 @@ const { values } = parseArgs({
   }
 });
 if (!values.bundle) {
-  console.error("Usage: node benchmarks/tasks/run.mjs --bundle <dir> [--task t1] [--n 1] [--cap 5] [--model opus] [--effort high] [--minutes 90] [--only single|swarm] [--out <dir>]");
+  console.error("Usage: node benchmarks/tasks/run.mjs --bundle <dir> [--task t1] [--n 1] [--cap 5] [--model opus] [--effort high] [--minutes 90] [--only single|swarm|light] [--out <dir>]");
   process.exit(2);
 }
 const task = path.join(HERE, values.task);
@@ -45,14 +45,14 @@ async function build(way) {
   const gh = (await import(pathToFileURL(fixture).href)).installFakeGh({ bin: path.join(work, "gh-bin"), dir: path.join(work, "gh"), remote });
   fs.writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexport NODE_OPTIONS='${gh.env.NODE_OPTIONS}' FAKE_GH='${gh.env.FAKE_GH}'\nexec '${work}/gh-bin/gh' "$@"\n`, { mode: 0o755 });
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE"))), PATH: `${bin}:${process.env.PATH}` };
-  if (way === "swarm") {
+  if (way !== "single") {
     const res = spawnSync("node", [path.join(path.resolve(values.bundle), "scripts/install.mjs"), "--local", "--harness", "claude", "--project", repo, "--shim-dir", bin, "-y"], { cwd: repo, env: { ...env, HOME: home }, encoding: "utf8" });
     if (res.status !== 0) throw new Error(res.stdout + res.stderr);
     fs.appendFileSync(path.join(repo, ".gitignore"), ".swarm/\n");
     // What a user would add to the config for this kind of project, such as `uiGlobs`.
     const extra = fs.existsSync(path.join(task, "swarm.json")) ? JSON.parse(fs.readFileSync(path.join(task, "swarm.json"), "utf8")) : {};
     fs.mkdirSync(path.join(repo, ".swarm"), { recursive: true });
-    fs.writeFileSync(path.join(repo, ".swarm/config.json"), `${JSON.stringify({ schema: "d3n-swarm/config@1", autonomy: "full", verify: { test: ["npm", "test"] }, ...extra }, null, 2)}\n`);
+    fs.writeFileSync(path.join(repo, ".swarm/config.json"), `${JSON.stringify({ schema: "d3n-swarm/config@1", ...(way === "swarm" && { autonomy: "full" }), verify: { test: ["npm", "test"] }, ...extra }, null, 2)}\n`);
   }
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "chore: start");
@@ -105,7 +105,7 @@ async function session(way, n) {
   const place = await build(way);
   const cap = Number(values.cap);
   try {
-    const first = await work(way, place, way === "swarm" ? `/agent-swarm ${request}` : request, cap);
+    const first = await work(way, place, { swarm: `/agent-swarm ${request}`, light: `/d3n-light ${request}` }[way] ?? request, cap);
     save(`${way}.${n}`, way, place, first);
     if (way !== "single") return;
     // "single + review" goes on from the very result of "single", so the two differ only in the review.
@@ -116,7 +116,7 @@ async function session(way, n) {
   }
 }
 
-const jobs = Array.from({ length: Number(values.n) }, (_, i) => ["single", "swarm"].filter((w) => !values.only || w === values.only).map((way) => [way, i + 1])).flat();
+const jobs = Array.from({ length: Number(values.n) }, (_, i) => ["single", "swarm", "light"].filter((w) => (values.only ? w === values.only : w !== "light")).map((way) => [way, i + 1])).flat();
 for (const res of await Promise.allSettled(jobs.map(([way, n]) => session(way, n)))) {
   if (res.status === "rejected") { console.error(res.reason); process.exitCode = 1; }
 }

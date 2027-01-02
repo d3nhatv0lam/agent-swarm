@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- The skill `d3n-light`, a light mode for a clear request: the session builds with tests, one fresh subagent reviews and fixes, and the session proves the result. No plan and no run. In the [tasks benchmark](benchmarks/tasks/README.md), one session with a review was as good as the full swarm at about a quarter of the cost; the skill itself is not measured yet.
+
 ## [0.10.3] - 2027-01-01
 
 ### Changed

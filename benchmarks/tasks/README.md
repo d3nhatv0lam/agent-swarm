@@ -7,6 +7,7 @@ Compares agent-swarm with one Claude Code session on whole tasks: **single**, **
 ```bash
 node benchmarks/tasks/score.mjs check t1                       # proves the hidden tests, free
 node benchmarks/tasks/run.mjs --bundle <dir> --task t1 --cap 5 # one round of all three ways
+node benchmarks/tasks/run.mjs --bundle <dir> --task t2 --only light --cap 4 # only the light mode (`d3n-light`)
 node benchmarks/tasks/score.mjs report t1
 node benchmarks/tasks/judge.mjs --task t3 --results <dir> --out <new dir> # blind judges, spends quota
 ```
@@ -28,6 +29,10 @@ T1 once per way, Opus at effort `high`, agent-swarm 0.10.3. It tested the setup 
 - **T1 is too easy to tell the three apart.** By the rule of the plan it has to be replaced or left out.
 - The setup works: the cost of the swarm includes its subagents, its plan audit and both reviews ran, and the plan was closed with a (fake) draft PR.
 - No blind review was made, because the plan starts it with step 1.
+
+## Trial of the light mode, 2027-01-02
+
+T1 once with `d3n-light`, before its release: 30/30 hidden tests, $0.89, 2.3 minutes, no answers by a human ("single + review" cost $0.76). It shows that the skill runs as written: one review by a `general-purpose` subagent with the request word for word, which corrected one sentence of the docs, then the tests again and no commit. T1 is too easy to say anything about quality; the measurement on T2 and T3 is planned in the [design](../../docs/specs/2027-01-02-light-mode/design.md).
 
 ## Step 1, medium task, 2027-01-01
 

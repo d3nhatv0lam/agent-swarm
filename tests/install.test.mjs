@@ -115,7 +115,7 @@ test("TC-01a: exported constants and detectInstalledHarnesses detect markers acc
   assert.equal(BUNDLE_SOURCE_ROOT, path.resolve(repoRoot));
   assert.deepEqual(LOCAL_HARNESSES, ["claude", "codex", "generic"]);
   assert.deepEqual(GLOBAL_HARNESSES, ["agy", "claude", "codex"]);
-  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit", "d3n-light", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   for (const c of [LOCAL_HARNESSES, GLOBAL_HARNESSES, LOOSE_SKILL_NAMES]) {
     assert.equal(Object.isFrozen(c), true);
   }
@@ -904,7 +904,7 @@ test("TC-10a: package.json metadata and skills/{agent-swarm,d3n-plan-intake}/SKI
 });
 
 test("TC-09 (v2.2): LOOSE_SKILL_NAMES has current and retired names, local install rejects escaping .claude/skills/d3n-brainstorm symlink, and --clean-loose-skills removes all of ours while preserving unrelated siblings", async (t) => {
-  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
+  assert.deepEqual(LOOSE_SKILL_NAMES, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit", "d3n-light", "plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
   assert.equal(Object.isFrozen(LOOSE_SKILL_NAMES), true);
 
   const srcRepo = makeSourceRepo(t);

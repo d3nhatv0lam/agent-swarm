@@ -171,6 +171,26 @@ When a `design.md` exists, `/d3n-plan-intake` writes plans from it only if its s
 
 The orchestrator validates the plan, starts a run, dispatches `test-agent`, `code-agent`, and `docs-agent` workers inside their file lanes (by default, code tasks wait for the tests of their criteria), checks that docs match the change, runs verification, invokes the reviewers, and writes handover notes and lessons before closing. After `close` it hands over to you, unless [`autonomy`](#hands-off-runs-autonomy) is `"auto"` or `"full"`. Once `docs/LESSONS.md` has 40 lessons, `close` also prints a reminder with the path of [`spec/DISTILL.md`](spec/DISTILL.md). It never blocks: the agent passes it on and distills only when you ask, and you approve the table of proposed actions before any edit.
 
+#### Light mode
+
+```text
+/d3n-light <a clear request>
+```
+
+For a request that one session can hold, without a plan and without a run. The session writes code, tests and docs itself. One new subagent, which gets your request word for word and no summary, reviews the change and fixes what it finds. Then the session runs the tests again and reports, also what nobody checked. It commits only when you ask, or when [`autonomy`](#hands-off-runs-autonomy) is `"auto"` or `"full"`.
+
+It protects less than a run:
+
+| | Full swarm | Light mode |
+| :--- | :--- | :--- |
+| Push to a protected branch, merge, release, publish and deploy need you (the repo has `.swarm/`, the harness has hooks) | yes | yes |
+| Writes to hook configs and the installed bundle are refused | yes | yes |
+| `git reset --hard`, `git stash` and early commits are refused | yes | no, only the prompt says so |
+| File lanes, read-only reviewers, no unplanned packages | yes | no |
+| Goes on after a cut-off, keeps an archive and evidence of the reviews | yes | no |
+
+Take the full swarm for long runs without supervision, or when you need the audit trail. Why this mode exists: the [tasks benchmark](benchmarks/tasks/README.md).
+
 ### 2. Direct CLI Lifecycle (`d3n-swarm`)
 
 ```bash
@@ -708,6 +728,7 @@ Agents cannot change the config during a run, through a shell command, from a su
 | `d3n-brainstorm` | Business context and design interview, 6-dimension audit, ADRs, `design.md`, and a challenge of the design by a subagent |
 | `d3n-plan-intake` | Turns designs into `contracts.md` and validated execution plans (`plan.json` + `plan.md`) |
 | `agent-swarm` | Runs a `READY` plan end-to-end through `d3n-swarm` |
+| `d3n-light` | Light mode: build, one review by a fresh subagent that also fixes, proof. See [Light mode](#light-mode) |
 | `d3n-nfr-audit` | NFR, scale, pagination, and hot-path budget audit |
 | `d3n-ui-audit` | UI/UX edge-case, accessibility, and latency budget audit |
 | `d3n-ui-design` | What a screen is for, what comes first and where the rest goes, before and while a UI is built |

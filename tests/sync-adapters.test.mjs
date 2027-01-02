@@ -681,8 +681,8 @@ test("TC-03: preferAbsolute emits absolute POSIX bundle paths for global exports
   assert.ok(fs.readFileSync(spacedGeneric.planIntakeFile, "utf8").includes(`node "${spacedPosix}/scripts/swarm.mjs"`));
 });
 
-test("TC-06 (v2.2): EXPORTED_SKILLS is a frozen 7-skill list, exportAdapters writes all 7 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
-  assert.deepEqual(EXPORTED_SKILLS, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit"]);
+test("TC-06 (v2.2): EXPORTED_SKILLS is a frozen 8-skill list, exportAdapters writes all 8 across claude/codex/generic, lists them in AGENTS.md, and completes single-call smoke per target", (t) => {
+  assert.deepEqual(EXPORTED_SKILLS, ["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit", "d3n-light"]);
   assert.equal(Object.isFrozen(EXPORTED_SKILLS), true);
 
   const targets = [
@@ -709,7 +709,7 @@ test("TC-06 (v2.2): EXPORTED_SKILLS is a frozen 7-skill list, exportAdapters wri
     const res = exportAdapters({ target, outDir, bundleRoot });
 
     assert.equal(Array.isArray(res.skillFiles), true, `${target} must return skillFiles array`);
-    assert.equal(res.skillFiles.length, 7, `${target} skillFiles.length`);
+    assert.equal(res.skillFiles.length, 8, `${target} skillFiles.length`);
     checkPrimary(res);
 
     const expected = expectedPaths(outDir);
@@ -772,7 +772,7 @@ test("TC-07 (v2.2): INV-09 regression — d3n-plan-intake exported bytes equal r
   assert.equal(goldenActual, goldenExpected, "exported claude d3n-plan-intake/SKILL.md must match tests/fixtures/skills/d3n-plan-intake.expected.md");
 });
 
-test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports other 6 skills, emits 1 warning naming d3n-ui-audit, and does not throw", (t) => {
+test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports other 7 skills, emits 1 warning naming d3n-ui-audit, and does not throw", (t) => {
   const scratch = tempOut(t);
   const partialBundle = path.join(scratch, "partial-bundle");
   for (const rel of [
@@ -783,7 +783,8 @@ test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports ot
     path.join("skills", "d3n-brainstorm", "SKILL.md"),
     path.join("skills", "d3n-nfr-audit", "SKILL.md"),
     path.join("skills", "d3n-ui-design", "SKILL.md"),
-    path.join("skills", "d3n-test-audit", "SKILL.md")
+    path.join("skills", "d3n-test-audit", "SKILL.md"),
+    path.join("skills", "d3n-light", "SKILL.md")
   ]) {
     const src = path.join(bundleRoot, rel);
     const dst = path.join(partialBundle, rel);
@@ -794,7 +795,7 @@ test("TC-08 (v2.2): missing skill source (skills/d3n-ui-audit absent) exports ot
   for (const target of ["claude", "codex", "generic"]) {
     const outDir = tempOut(t);
     const res = exportAdapters({ target, outDir, bundleRoot: partialBundle });
-    assert.equal(res.skillFiles.length, 6, `${target} should export 6 remaining skills`);
+    assert.equal(res.skillFiles.length, 7, `${target} should export 7 remaining skills`);
     const uiWarnings = res.warnings.filter((w) => /d3n-ui-audit/i.test(w));
     assert.equal(uiWarnings.length, 1, `${target} should emit exactly 1 warning naming d3n-ui-audit: ${res.warnings.join("; ")}`);
     assert.equal(res.warnings.length, 1, `${target} should emit no unexpected extra warnings: ${res.warnings.join("; ")}`);

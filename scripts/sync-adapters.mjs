@@ -33,7 +33,7 @@ const CLAUDE_BODY_NAMES = [
 
 export const GENERIC_MARKER_START = "<!-- agent-swarm:start -->";
 export const GENERIC_MARKER_END = "<!-- agent-swarm:end -->";
-export const EXPORTED_SKILLS = Object.freeze(["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit"]);
+export const EXPORTED_SKILLS = Object.freeze(["agent-swarm", "d3n-plan-intake", "d3n-brainstorm", "d3n-nfr-audit", "d3n-ui-audit", "d3n-ui-design", "d3n-test-audit", "d3n-light"]);
 /** Skill names used up to 0.1.x; our copies are removed on upgrade. */
 export const RETIRED_SKILLS = Object.freeze(["plan-intake", "brainstorm", "nfr-audit", "ui-audit"]);
 /** Agent dropped in v3; older installs still have it. */

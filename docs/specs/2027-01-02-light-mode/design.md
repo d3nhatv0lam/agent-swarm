@@ -1,6 +1,6 @@
 # Design: light mode
 
-> Status: APPROVED by the user on 2027-01-02, with the name `d3n-light` and no commit of its own under `"manual"`. Replaces options A to C of the [`lite` proposal](../../plans/2026-12-21-lite-profile-proposal.md).
+> Status: APPROVED by the user on 2027-01-02, with the name `d3n-light` and no commit of its own under `"manual"`. Built on 2027-01-02, with one [live trial](../../../benchmarks/tasks/README.md) on Claude Code; not released. The measurement below has not run. Replaces options A to C of the [`lite` proposal](../../plans/2026-12-21-lite-profile-proposal.md).
 
 ## Context
 
@@ -77,7 +77,7 @@ The README has to show this table, so that nobody takes light for the full proce
 
 ### ADR-03: The harness's general subagent, not `code-agent`
 - **Decision:** use the general-purpose subagent of the harness. `code-agent` may not touch tests or docs.
-- **Trade-off:** its name differs per harness. Claude Code has `general-purpose`; Antigravity and Codex CLI have to be checked. Where none can edit, the skill says so and tells the user to start the review in a new session.
+- **Trade-off:** its name differs per harness. Claude Code has `general-purpose`. Antigravity has `self`, by its own answer in one session, not tried in a review. Codex CLI was not checked. Where none can edit, the skill says so and tells the user to start the review in a new session.
 
 ### ADR-04: The full swarm stays the meaning of `/agent-swarm`
 - **Decision:** a new name, and no change of what an existing command does.
